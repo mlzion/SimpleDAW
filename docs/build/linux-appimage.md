@@ -27,7 +27,7 @@ To keep a reusable extraction, open a terminal in an empty user-owned directory 
 ./squashfs-root/AppRun
 ```
 
-Both fallback modes work with no FUSE device and require no development packages or administrator privileges. Removal consists of deleting the AppImage or extracted directory. Tracktion settings and temporary data remain under `${XDG_CONFIG_HOME:-$HOME/.config}/SimpleDAW`. Window and panel preferences use `$HOME/.SimpleDAW/SimpleDAW.settings`. Save projects and their media to a writable folder you choose. Projects refer to bundled drum samples by library name, so moving the AppImage or extracting it again does not invalidate those references.
+Both fallback modes work with no FUSE device and require no development packages or administrator privileges. Removal consists of deleting the AppImage or extracted directory. Tracktion settings and temporary data remain under `$HOME/.config/SimpleDAW`. Window and panel preferences use `$HOME/.SimpleDAW/SimpleDAW.settings`. Save projects and their media to a writable folder you choose. Projects refer to bundled drum samples by library name, so moving the AppImage or extracting it again does not invalidate those references.
 
 ## Audio and MIDI
 

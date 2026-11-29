@@ -116,7 +116,7 @@ fi
 wait "$app_pid"
 app_pid=
 cat "$base/app.log"
-test -d "$XDG_CONFIG_HOME/SimpleDAW"
+test -d "$HOME/.config/SimpleDAW"
 manifest_after=$(find "$appdir" -type f -exec sha256sum {} + | sort | sha256sum)
 test "$manifest_before" = "$manifest_after"
 chmod -R u+w "$appdir"
