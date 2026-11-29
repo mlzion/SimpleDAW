@@ -80,6 +80,23 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+      - name: Download the uploaded bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/simpledaw/downloaded
+
+      - name: Verify the downloaded AppImage and corresponding source
+        working-directory: ${{ runner.temp }}/simpledaw/downloaded
+        run: |
+          sha256sum -c "$ARTIFACT_NAME.AppImage.sha256" "$ARTIFACT_NAME-source.tar.gz.sha256"
+          tar -xOzf "$ARTIFACT_NAME-source.tar.gz" ./SOURCE-REVISIONS.txt > source-revisions.txt
+          grep -Fx "SimpleDAW $SOURCE_COMMIT" source-revisions.txt
+          chmod u+x "$ARTIFACT_NAME.AppImage"
+          "./$ARTIFACT_NAME.AppImage" --appimage-extract >/dev/null
+          grep -Fx "$SOURCE_COMMIT" squashfs-root/usr/share/doc/SimpleDAW-source-commit.txt
+          diff -qr "$GITHUB_WORKSPACE/source/assets/Drum Samples" 'squashfs-root/usr/bin/Drum Samples'
+
       - name: Link the verified download
         env:
           ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
