@@ -14,7 +14,7 @@ chmod u+x SimpleDAW-v0.26.3-Linux-x86_64.AppImage
 
 The AppImage can also be launched using its absolute path from another working directory. It includes the ten drum WAVs, their licence, an icon and desktop metadata. Startup requires a working X11 display. On a KDE Plasma Wayland session that display comes from XWayland. Keep the AppImage on a filesystem that permits execution.
 
-The type-2 runtime normally mounts the image using FUSE and a usable FUSE mount helper. If mounting fails, use the built-in extract-and-run mode. It needs executable temporary storage and enough free space to extract the image.
+The type-2 runtime normally mounts the image using the host kernel’s FUSE device and the `fusermount` helper. If mounting fails, use the built-in extract-and-run mode. It needs executable temporary storage and enough free space to extract the image.
 
 ```sh
 APPIMAGE_EXTRACT_AND_RUN=1 /absolute/path/SimpleDAW-v0.26.3-Linux-x86_64.AppImage
@@ -31,7 +31,7 @@ Both fallback modes work with no FUSE device and require no development packages
 
 ## Audio and MIDI
 
-Select **Setup → Audio and MIDI Devices** to choose the ALSA input and output for the interface and enable the MIDI controller. Use a direct hardware PCM when possible for the channel isolation check. The device dialog presents input and output enablement in stereo pairs. With a fresh Tracktion configuration, the track Inspector offers its wave input routes individually when the selected device exposes them. Confirm both routes and their recorded signals on the owner interface. The **Refresh Devices** button rescans devices.
+Select **Options → Audio and MIDI Devices** to choose the ALSA input and output for the interface and enable the MIDI controller. Choose **ALSA HW** for direct hardware or **ALSA** for configured PCMs. Use the direct USB hardware device for the channel isolation check. The device dialog presents input and output enablement in stereo pairs. With a fresh Tracktion configuration, the track Inspector offers its wave input routes individually when the selected device exposes them. Confirm both routes and their recorded signals on the owner interface. The **Refresh Devices** button rescans devices.
 
 The pinned JUCE build uses its ALSA audio and ALSA sequencer MIDI implementations. JACK is available in JUCE as a compile-time backend, disabled in this release. There is no native PipeWire backend in the pinned JUCE revision. An ALSA PCM exposed by the host's PipeWire or PulseAudio compatibility layer may be usable, subject to the host configuration. PipeWire's JACK compatibility layer does not enable JACK in this build. ALSA depends on the host for real device access, permissions and any sound-server plugins. If a direct hardware endpoint is busy, check which application or sound server owns it.
 
@@ -59,17 +59,21 @@ for session in x11 xwayland; do
   docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,mode=1777 \
     -v "$work/dist/$image:/test.AppImage:ro" \
     -v "$repo/scripts/linux/verify.sh:/verify.sh:ro" simpledaw-l0-test \
-    bash -ec 'if [ "$1" = x11 ]; then
-      exec runuser -u nobody -- xvfb-run -a -s "-screen 0 1600x1000x24" /verify.sh /test.AppImage x11
-    else
-      exec runuser -u nobody -- /verify.sh /test.AppImage xwayland
-    fi' _ "$session"
+    bash -ec '
+      install -d -m1777 /tmp/.X11-unix
+      install -m755 /verify.sh /tmp/verify.sh
+      install -m755 /test.AppImage /tmp/test.AppImage
+      if [ "$1" = x11 ]; then
+        exec runuser -u nobody -- xvfb-run -a -s "-screen 0 1600x1000x24" /tmp/verify.sh /tmp/test.AppImage x11
+      fi
+      exec runuser -u nobody -- /tmp/verify.sh /tmp/test.AppImage xwayland
+    ' _ "$session"
 done
 ```
 
 On hosts with a rootful Docker daemon, make the output directory user-writable or run the build container with your UID and GID and a writable `HOME`. In GitHub Actions the build and runtime containers can be invoked as sequential steps and the `dist` directory uploaded in one artifact. No workflow is installed by this change.
 
-The scripts pin JUCE and Tracktion through CMake and check the AppImage tools by SHA-256. The tool downloads currently use upstream continuous release URLs. If upstream replaces their assets, use the verified cached downloads or update the recorded hashes after reviewing the new release. Ubuntu base image digests are pinned. APT packages resolve against the Ubuntu update repositories, so rebuilding at a later date can produce different bytes.
+The scripts pin JUCE and Tracktion through CMake and check the AppImage tools by SHA-256. The scripts use appimagetool 1.9.1 and type-2 runtime 20251108 from tagged upstream releases. Cache the checksum-verified binaries for builds without tool downloads. Ubuntu base image digests are pinned. APT packages resolve against the Ubuntu update repositories, so rebuilding at a later date can produce different bytes.
 
 The matching source archive contains the exact SimpleDAW, JUCE and Tracktion trees, including the patches applied by SimpleDAW at configure time. To rebuild and test with the archived dependency sources, extract the archive and run the following inside the Ubuntu 22.04 build image:
 
