@@ -69,6 +69,55 @@ echo "Checking native window and normal exit"
 "$appdir/AppRun" > "$base/app.log" 2>&1 &
 app_pid=$!
 window=$(timeout 20 xdotool search --sync --onlyvisible --all --pid "$app_pid" --name 'SimpleDAW v0\.26\.3' | head -n1)
+if [[ "$mode" == x11 ]]; then
+    python3 "$(dirname -- "$0")/verify-audio.py" "$appdir/AppRun"
+    cp "$appdir/usr/bin/Drum Samples/Kick_Classic.wav" chooser.wav
+    printf '\x4d\x54\x68\x64\x00\x00\x00\x06\x00\x00\x00\x01\x00\x60\x4d\x54\x72\x6b\x00\x00\x00\x0c\x00\x90\x3c\x64\x60\x80\x3c\x00\x00\xff\x2f\x00' > chooser.mid
+
+    file_dialog() {
+        local position=$1 title=$2 choice=$3 dialog
+        xdotool mousemove --window "$window" 34 16 click 1 sleep .2 key --repeat "$position" Down key Return
+        dialog=$(timeout 5 xdotool search --sync --onlyvisible --name "^$title$" | head -1)
+        if [[ -n "$choice" ]]; then
+            xdotool mousemove --window "$dialog" 220 431 click 1 key ctrl+a type "$choice"
+            xdotool key Return
+        else
+            xdotool key Escape
+        fi
+        for ((attempt=0; attempt<30; attempt++)); do
+            if ! xdotool search --onlyvisible --name "^$title$" >/dev/null; then
+                printf 'PASS dialog %s (%s)\n' "$title" "${choice:-cancelled}"
+                return
+            fi
+            sleep .1
+        done
+        echo "Dialog did not close: $title" >&2
+        return 1
+    }
+
+    file_dialog 1 'Create project' ''
+    file_dialog 1 'Create project' chooser.tracktionedit
+    test -s chooser.tracktionedit
+    file_dialog 4 'Save project as' ''
+    file_dialog 4 'Save project as' chooser-copy.tracktionedit
+    test -s chooser-copy.tracktionedit
+    file_dialog 2 'Open project' ''
+    file_dialog 2 'Open project' chooser.tracktionedit
+    xdotool getwindowname "$window" | grep -F -- '- chooser.tracktionedit'
+    file_dialog 5 'Import WAV at the edit cursor' ''
+    file_dialog 5 'Import WAV at the edit cursor' chooser.wav
+    xdotool mousemove --window "$window" 177 16 click 1 sleep .2 key Down Down Return
+    sleep .3
+    file_dialog 6 'Import MIDI at the edit cursor' ''
+    file_dialog 6 'Import MIDI at the edit cursor' chooser.mid
+    xdotool key ctrl+s
+    for ((attempt=0; attempt<30; attempt++)); do
+        if grep -qi '<AUDIOCLIP' chooser.tracktionedit && grep -qi '<MIDICLIP' chooser.tracktionedit; then break; fi
+        sleep .1
+    done
+    grep -qi '<AUDIOCLIP' chooser.tracktionedit
+    grep -qi '<MIDICLIP' chooser.tracktionedit
+fi
 python3 - "$window" <<'PY_CLOSE'
 # Send the same WM_DELETE_WINDOW protocol message as an X11 window manager.
 import ctypes as c

@@ -10,6 +10,8 @@ Debian 13 x64 Release under Xvfb passed all 18 CTests. Regression coverage inclu
 
 Linux L0 packaging is ready for owner live acceptance on the separate `packaging/linux-appimage-v0.26.3` branch. The AppImage at `6c4c9d8` uses Ubuntu 22.04 with generic x86-64 instructions. All 18 Linux CTests passed. Clean offline Ubuntu 26.04.1 tests passed for native startup and shutdown on X11 and Weston/XWayland, FUSE-free fallback, project round-trip, bundled drum rendering and editor regressions. Physical USB audio and MIDI, Plasma Wayland pointer behavior and direct FUSE mounting await owner acceptance. [Build and verification report](docs/build/linux-appimage-verification.md) · [Linux owner checklist](docs/testing/v0.26.3-linux-live-test.md)
 
+Linux L0 Corrective Build 1 replaces the process-wide library override with relative ELF RUNPATHs, uses host ALSA and JACK, and uses the internal JUCE chooser on Linux. Owner reports L12–L14 are tracked in the [Linux owner checklist](docs/testing/v0.26.3-linux-live-test.md). Corrective hardware acceptance remains pending.
+
 ## v0.26.2 — Context UI Move CUI2 — ACCEPTED EXPERIMENTAL MILESTONE
 
 The owner accepted `a8fcd4b` as `v0.26.2-experimental`. All A–J Windows live checks passed except G05. F01–F06 are closed. W01–W05 are accepted with one W03 exception, F07 (Timeline ruler interaction isolation), deferred to v0.26.3. [Acceptance record](docs/testing/context-ui-move.md#final-owner-acceptance) · [Accepted Windows ZIP and matching source](https://github.com/mlzion/SimpleDAW/actions/runs/45890602357/artifacts/15152520441)

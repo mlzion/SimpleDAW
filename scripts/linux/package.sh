@@ -17,7 +17,7 @@ if [[ $(cat "$build/SimpleDAW-tested-source-commit") != "$source_commit" ]]; the
     exit 1
 fi
 version=$(sed -n 's/^project(SimpleDAW VERSION \([^ ]*\) .*/\1/p' "$root/CMakeLists.txt")
-name="SimpleDAW-v${version}-Linux-x86_64"
+name="SimpleDAW-v${version}-Linux-x86_64-L0-CB1"
 exe="$build/SimpleDAW_artefacts/Release/SimpleDAW"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
@@ -34,10 +34,6 @@ ln -s ../../../simpledaw.desktop "$app/usr/share/applications/simpledaw.desktop"
 install -m644 "$root/scripts/linux/simpledaw.svg" "$app/simpledaw.svg"
 ln -s simpledaw.svg "$app/.DirIcon"
 ln -s ../../../../../../simpledaw.svg "$app/usr/share/icons/hicolor/scalable/apps/simpledaw.svg"
-# Some minimal systems have no ALSA configuration data. Prefer the host data
-# for its device and sound-server integration, with an in-image fallback.
-cp -a /usr/share/alsa "$app/usr/share/"
-install -m644 /usr/share/doc/libasound2-data/copyright "$app/usr/share/doc/libasound2-data.copyright"
 cp -a "$root/"{COPYRIGHT,LICENSE,LICENSES,THIRD_PARTY_NOTICES.md} "$app/usr/share/doc/"
 printf '%s\n' "$source_commit" > "$app/usr/share/doc/SimpleDAW-source-commit.txt"
 
@@ -60,7 +56,7 @@ awk '$2 == "=>" && $3 ~ /^\// {print $1, $3}' "$dependencies" | sort -u |
 while read -r soname path; do
     case "$soname" in
         libc.so.*|libm.so.*|libdl.so.*|libpthread.so.*|librt.so.*|libresolv.so.*|libutil.so.*|\
-        libGL.so.*|libGLX.so.*|libGLdispatch.so.*|libEGL.so.*) continue ;;
+        libasound.so.*|libstdc++.so.*|libgcc_s.so.*|libGL.so.*|libGLX.so.*|libGLdispatch.so.*|libEGL.so.*) continue ;;
     esac
     install -m644 "$(readlink -f -- "$path")" "$app/usr/lib/$soname"
     resolved=$(readlink -f -- "$path")
@@ -69,7 +65,13 @@ while read -r soname path; do
     install -m644 "/usr/share/doc/$package/copyright" "$app/usr/share/doc/$package.copyright"
     dpkg-query -W -f='${binary:Package} ${Version} (${source:Package} ${source:Version})\n' "$package"
 done | sort -u > "$app/usr/share/doc/Linux-runtime-packages.txt"
-dpkg-query -W -f='${binary:Package} ${Version} (${source:Package} ${source:Version})\n' libasound2-data     >> "$app/usr/share/doc/Linux-runtime-packages.txt"
+# Use host ALSA, its configuration and PCM plugins together. The host C++
+# runtime also serves dynamically loaded sound providers and plugins.
+patchelf --set-rpath '$ORIGIN/../lib' "$app/usr/bin/SimpleDAW"
+for library in "$app/usr/lib/"*.so.*; do
+    patchelf --set-rpath '$ORIGIN' "$library"
+done
+readelf -d "$app/usr/bin/SimpleDAW" | grep -F '(RUNPATH)'
 
 export ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1
 export SOURCE_DATE_EPOCH=$(git -C "$root" show -s --format=%ct "$source_commit")

@@ -354,6 +354,67 @@ bool DeviceSetup::test(te::Engine& engine)
     return manager.getCurrentAudioDevice() && manager.getAudioDeviceSetup() == beforeRefresh;
 }
 
+#if JUCE_LINUX
+// Used by the offline ALSA fixture. The device manager mixes its test sound
+// after the registered callback, so the fixture verifies it at the PCM sink.
+static bool testLinuxAlsa(bool duplex)
+{
+    ju::AudioDeviceManager manager;
+    ju::AudioDeviceManager::AudioDeviceSetup setup;
+    setup.outputDeviceName = "SimpleDAW L0 Output";
+    setup.inputDeviceName = duplex ? "SimpleDAW L0 Input" : "";
+    setup.sampleRate = 48000;
+    setup.bufferSize = 256;
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = false;
+    setup.inputChannels.setRange(0, duplex ? 2 : 0, true);
+    setup.outputChannels.setRange(0, 2, true);
+    (void) manager.getAvailableDeviceTypes();
+    manager.setCurrentAudioDeviceType("ALSA", false);
+    const auto error = manager.setAudioDeviceSetup(setup, true);
+    auto* device = manager.getCurrentAudioDevice();
+    if (error.isNotEmpty() || device == nullptr || !device->isOpen())
+    {
+        std::fprintf(stderr, "ALSA fixture could not open: %s\n", error.toRawUTF8());
+        return false;
+    }
+
+    struct Counter final : ju::AudioIODeviceCallback
+    {
+        std::atomic<int> blocks { 0 };
+        void audioDeviceAboutToStart(ju::AudioIODevice*) override {}
+        void audioDeviceStopped() override {}
+        void audioDeviceIOCallbackWithContext(const float* const*, int, float* const* output,
+                                              int outputs, int frames,
+                                              const ju::AudioIODeviceCallbackContext&) override
+        {
+            for (int channel = 0; channel < outputs; ++channel)
+                if (output[channel] != nullptr)
+                    ju::FloatVectorOperations::clear(output[channel], frames);
+            ++blocks;
+        }
+    } counter;
+    manager.addAudioCallback(&counter);
+    const auto rate = device->getCurrentSampleRate();
+    const auto buffer = device->getCurrentBufferSizeSamples();
+    const auto inputs = device->getActiveInputChannels().countNumberOfSetBits();
+    const auto outputs = device->getActiveOutputChannels().countNumberOfSetBits();
+    const auto wait = [](int ms) { ju::MessageManager::getInstance()->runDispatchLoopUntil(ms); };
+    wait(100);
+    const auto before = counter.blocks.load();
+    manager.playTestSound();
+    wait(650);
+    const auto midway = counter.blocks.load();
+    wait(650);
+    const auto after = counter.blocks.load();
+    manager.removeAudioCallback(&counter);
+    manager.closeAudioDevice();
+    std::fprintf(stderr, "ALSA %s: %.0f Hz / %d frames, %d inputs / %d outputs, callbacks %d -> %d -> %d\n",
+                 duplex ? "duplex" : "output-only", rate, buffer, inputs, outputs, before, midway, after);
+    return rate == setup.sampleRate && buffer == setup.bufferSize && inputs == (duplex ? 2 : 0)
+        && outputs == 2 && before > 0 && midway > before && after > midway;
+}
+#endif
+
 #include "../tests/DrumMaster.inc"
 #include "EffectsEditor.h"
 #include "ContextToolbar.h"
@@ -387,7 +448,7 @@ private:
     void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action)
     {
         chooser = std::make_unique<ju::FileChooser>(title,
-            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter);
+            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter, !JUCE_LINUX);
         chooser->launchAsync(flags, [action = std::move(action)](const ju::FileChooser& dialog) {
             if (auto file = dialog.getResult(); file != ju::File{})
                 action(file);
@@ -894,6 +955,14 @@ public:
         if (te::PluginManager::startChildProcessPluginScan(command))
             return;
 
+#if JUCE_LINUX
+        if (command == "--linux-alsa-output-test" || command == "--linux-alsa-duplex-test")
+        {
+            setApplicationReturnValue(testLinuxAlsa(command == "--linux-alsa-duplex-test") ? 0 : 1);
+            quit();
+            return;
+        }
+#endif
         const bool testing = command == "--smoke-test" || command == "--gui-test"
             || command == "--correction-test" || command == "--uat-test" || command == "--context-toolbar-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"

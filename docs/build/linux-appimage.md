@@ -7,9 +7,9 @@ The owner-test build targets Linux x86-64. It uses the Ubuntu 22.04 user-space b
 Save the AppImage and its checksum in a user-owned directory. In that directory, run:
 
 ```sh
-sha256sum -c SimpleDAW-v0.26.3-Linux-x86_64.AppImage.sha256
-chmod u+x SimpleDAW-v0.26.3-Linux-x86_64.AppImage
-./SimpleDAW-v0.26.3-Linux-x86_64.AppImage
+sha256sum -c SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage.sha256
+chmod u+x SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
+./SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
 ```
 
 The AppImage can also be launched using its absolute path from another working directory. It includes the ten drum WAVs, their licence, an icon and desktop metadata. Startup requires a working X11 display. On a KDE Plasma Wayland session that display comes from XWayland. Keep the AppImage on a filesystem that permits execution.
@@ -17,13 +17,13 @@ The AppImage can also be launched using its absolute path from another working d
 The type-2 runtime normally mounts the image using the host kernel’s FUSE device and the `fusermount` helper. If mounting fails, use the built-in extract-and-run mode. It needs executable temporary storage and enough free space to extract the image.
 
 ```sh
-APPIMAGE_EXTRACT_AND_RUN=1 /absolute/path/SimpleDAW-v0.26.3-Linux-x86_64.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 /absolute/path/SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
 ```
 
 To keep a reusable extraction, open a terminal in an empty user-owned directory and run:
 
 ```sh
-/absolute/path/SimpleDAW-v0.26.3-Linux-x86_64.AppImage --appimage-extract
+/absolute/path/SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage --appimage-extract
 ./squashfs-root/AppRun
 ```
 
@@ -33,7 +33,7 @@ Both fallback modes work with no FUSE device and require no development packages
 
 Select **Options → Audio and MIDI Devices** to choose the ALSA input and output for the interface and enable the MIDI controller. Choose **ALSA HW** for direct hardware or **ALSA** for configured PCMs. Use the direct USB hardware device for the channel isolation check. The device dialog presents input and output enablement in stereo pairs. With a fresh Tracktion configuration, the track Inspector offers its wave input routes individually when the selected device exposes them. Confirm both routes and their recorded signals on the owner interface. The **Refresh Devices** button rescans devices.
 
-The pinned JUCE build uses its ALSA audio and ALSA sequencer MIDI implementations. JACK is available in JUCE as a compile-time backend, disabled in this release. There is no native PipeWire backend in the pinned JUCE revision. An ALSA PCM exposed by the host's PipeWire or PulseAudio compatibility layer may be usable, subject to the host configuration. PipeWire's JACK compatibility layer does not enable JACK in this build. ALSA depends on the host for real device access, permissions and any sound-server plugins. If a direct hardware endpoint is busy, check which application or sound server owns it.
+This corrective AppImage uses the host ALSA library with the host's matching configuration and PCM modules. It also loads the host JACK provider at runtime when available, including the PipeWire JACK compatibility library. PipeWire can expose ALSA PCMs through the host configuration. Use the Audio Device Type chooser to select ALSA HW, ALSA or JACK. The JACK server determines its sample rate and buffer size. A running JACK server is needed only for JACK operation. Linux project and media dialogs use JUCE's internal chooser.
 
 ## Rebuild and verify
 
@@ -54,14 +54,15 @@ docker run --rm --platform linux/amd64 \
   '
 docker build --platform linux/amd64 -t simpledaw-l0-test \
   -f scripts/linux/RuntimeTest.Dockerfile scripts/linux
-image=SimpleDAW-v0.26.3-Linux-x86_64.AppImage
+image=SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
 for session in x11 xwayland; do
   docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,mode=1777 \
     -v "$work/dist/$image:/test.AppImage:ro" \
-    -v "$repo/scripts/linux/verify.sh:/verify.sh:ro" simpledaw-l0-test \
+    -v "$repo/scripts/linux:/checks:ro" simpledaw-l0-test \
     bash -ec '
       install -d -m1777 /tmp/.X11-unix
-      install -m755 /verify.sh /tmp/verify.sh
+      install -m755 /checks/verify.sh /tmp/verify.sh
+      install -m644 /checks/verify-audio.py /tmp/verify-audio.py
       install -m755 /test.AppImage /tmp/test.AppImage
       if [ "$1" = x11 ]; then
         exec runuser -u nobody -- xvfb-run -a -s "-screen 0 1600x1000x24" /tmp/verify.sh /tmp/test.AppImage x11
@@ -71,7 +72,7 @@ for session in x11 xwayland; do
 done
 ```
 
-On hosts with a rootful Docker daemon, make the output directory user-writable or run the build container with your UID and GID and a writable `HOME`. In GitHub Actions the build and runtime containers can be invoked as sequential steps and the `dist` directory uploaded in one artifact. No workflow is installed by this change.
+On hosts with a rootful Docker daemon, make the output directory user-writable or run the build container with your UID and GID and a writable `HOME`. The Linux AppImage workflow uploads the build and corresponding source as one artifact. On draft PR #32, applying the `run-linux-appimage` label starts the workflow.
 
 The scripts pin JUCE and Tracktion through CMake and check the AppImage tools by SHA-256. The scripts use appimagetool 1.9.1 and type-2 runtime 20251108 from tagged upstream releases. Cache the checksum-verified binaries for builds without tool downloads. Ubuntu base image digests are pinned. APT packages resolve against the Ubuntu update repositories, so rebuilding at a later date can produce different bytes.
 
