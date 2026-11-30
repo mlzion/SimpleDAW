@@ -447,8 +447,13 @@ private:
 
     void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action)
     {
+#if JUCE_LINUX
+        constexpr bool useNativeChooser = false;
+#else
+        constexpr bool useNativeChooser = true;
+#endif
         chooser = std::make_unique<ju::FileChooser>(title,
-            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter, !JUCE_LINUX);
+            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter, useNativeChooser);
         chooser->launchAsync(flags, [action = std::move(action)](const ju::FileChooser& dialog) {
             if (auto file = dialog.getResult(); file != ju::File{})
                 action(file);
