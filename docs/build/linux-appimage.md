@@ -7,9 +7,9 @@ The owner-test build targets Linux x86-64. It uses the Ubuntu 22.04 user-space b
 Save the AppImage and its checksum in a user-owned directory. In that directory, run:
 
 ```sh
-sha256sum -c SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage.sha256
-chmod u+x SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
-./SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
+sha256sum -c SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2.AppImage.sha256
+chmod u+x SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2.AppImage
+./SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2.AppImage
 ```
 
 The AppImage can also be launched using its absolute path from another working directory. It includes the ten drum WAVs, their licence, an icon and desktop metadata. Startup requires a working X11 display. On a KDE Plasma Wayland session that display comes from XWayland. Keep the AppImage on a filesystem that permits execution.
@@ -17,13 +17,13 @@ The AppImage can also be launched using its absolute path from another working d
 The type-2 runtime normally mounts the image using the host kernel’s FUSE device and the `fusermount` helper. If mounting fails, use the built-in extract-and-run mode. It needs executable temporary storage and enough free space to extract the image.
 
 ```sh
-APPIMAGE_EXTRACT_AND_RUN=1 /absolute/path/SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
+APPIMAGE_EXTRACT_AND_RUN=1 /absolute/path/SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2.AppImage
 ```
 
 To keep a reusable extraction, open a terminal in an empty user-owned directory and run:
 
 ```sh
-/absolute/path/SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage --appimage-extract
+/absolute/path/SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2.AppImage --appimage-extract
 ./squashfs-root/AppRun
 ```
 
@@ -54,7 +54,7 @@ docker run --rm --platform linux/amd64 \
   '
 docker build --platform linux/amd64 -t simpledaw-l0-test \
   -f scripts/linux/RuntimeTest.Dockerfile scripts/linux
-image=SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1.AppImage
+image=SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2.AppImage
 for session in x11 xwayland; do
   docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,mode=1777 \
     -v "$work/dist/$image:/test.AppImage:ro" \
@@ -62,7 +62,7 @@ for session in x11 xwayland; do
     bash -ec '
       install -d -m1777 /tmp/.X11-unix
       install -m755 /checks/verify.sh /tmp/verify.sh
-      install -m644 /checks/verify-audio.py /tmp/verify-audio.py
+      install -m644 /checks/verify-audio.py /checks/verify-chooser.py /tmp/
       install -m755 /test.AppImage /tmp/test.AppImage
       if [ "$1" = x11 ]; then
         exec runuser -u nobody -- xvfb-run -a -s "-screen 0 1600x1000x24" /tmp/verify.sh /tmp/test.AppImage x11

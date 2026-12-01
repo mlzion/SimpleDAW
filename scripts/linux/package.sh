@@ -17,7 +17,7 @@ if [[ $(cat "$build/SimpleDAW-tested-source-commit") != "$source_commit" ]]; the
     exit 1
 fi
 version=$(sed -n 's/^project(SimpleDAW VERSION \([^ ]*\) .*/\1/p' "$root/CMakeLists.txt")
-name="SimpleDAW-v${version}-Linux-x86_64-L0-CB1"
+name="SimpleDAW-v${version}-Linux-x86_64-L0-CB2"
 exe="$build/SimpleDAW_artefacts/Release/SimpleDAW"
 scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT

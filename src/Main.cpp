@@ -448,16 +448,35 @@ private:
     void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action)
     {
 #if JUCE_LINUX
-        constexpr bool useNativeChooser = false;
-#else
-        constexpr bool useNativeChooser = true;
-#endif
+        jassert(ju::MessageManager::getInstance()->isThisTheMessageThread());
+        if (chooser)
+            return;
+
+        // The internal chooser stays in this component's peer on Linux, so
+        // opening it does not map another compositor-managed X11 window.
         chooser = std::make_unique<ju::FileChooser>(title,
-            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter, useNativeChooser);
+            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter, false, false, this);
+        const ju::Component::SafePointer<MainGui> owner(this);
+        chooser->launchAsync(flags, [owner, action = std::move(action)](const ju::FileChooser& dialog) {
+            // The pinned JUCE implementation still holds its modal component
+            // during this callback. Complete after that callback unwinds.
+            ju::MessageManager::callAsync([owner, file = dialog.getResult(), action] {
+                if (auto* gui = owner.getComponent())
+                {
+                    gui->chooser.reset();
+                    if (file != ju::File{})
+                        action(file);
+                }
+            });
+        });
+#else
+        chooser = std::make_unique<ju::FileChooser>(title,
+            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter);
         chooser->launchAsync(flags, [action = std::move(action)](const ju::FileChooser& dialog) {
             if (auto file = dialog.getResult(); file != ju::File{})
                 action(file);
         });
+#endif
     }
 
     void chooseProject(bool create)

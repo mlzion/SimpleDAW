@@ -21,7 +21,7 @@ jobs:
     timeout-minutes: 40
     env:
       SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
-      ARTIFACT_NAME: SimpleDAW-v0.26.3-Linux-x86_64-L0-CB1
+      ARTIFACT_NAME: SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2
     steps:
       - name: Check out the corrective packaging source
         uses: actions/checkout@v4
@@ -64,7 +64,7 @@ jobs:
               -v "$GITHUB_WORKSPACE/source/scripts/linux:/checks:ro" simpledaw-l0-test bash -ec '
                 install -d -m1777 /tmp/.X11-unix
                 install -m755 /checks/verify.sh /tmp/verify.sh
-                install -m644 /checks/verify-audio.py /tmp/verify-audio.py
+                install -m644 /checks/verify-audio.py /checks/verify-chooser.py /tmp/
                 install -m755 /test.AppImage /tmp/test.AppImage
                 if [ "$1" = x11 ]; then
                   exec runuser -u nobody -- xvfb-run -a -s "-screen 0 1600x1000x24" /tmp/verify.sh /tmp/test.AppImage x11

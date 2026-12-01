@@ -74,61 +74,7 @@ if [[ "$mode" == x11 ]]; then
     cp "$appdir/usr/bin/Drum Samples/Kick_Classic.wav" chooser.wav
     printf '\x4d\x54\x68\x64\x00\x00\x00\x06\x00\x00\x00\x01\x00\x60\x4d\x54\x72\x6b\x00\x00\x00\x0c\x00\x90\x3c\x64\x60\x80\x3c\x00\x00\xff\x2f\x00' > chooser.mid
 
-    choose_menu_row() {
-        local menu_x=$1 row=$2 menu
-        xdotool mousemove --window "$window" "$menu_x" 16 click 1
-        menu=$(timeout 5 xdotool search --sync --onlyvisible --name '^menu$' | head -1)
-        local left top
-        read -r left top < <(xwininfo -id "$menu" | awk '/Absolute upper-left X:/ {x=$NF} /Absolute upper-left Y:/ {print x, $NF}')
-        xdotool mousemove "$((left + 42))" "$((top + 13 + (row - 1) * 22))" sleep .25 click 1
-    }
-
-    file_dialog() {
-        local position=$1 title=$2 choice=$3 dialog
-        choose_menu_row 34 "$position"
-        dialog=$(timeout 5 xdotool search --sync --onlyvisible --name "^$title$" | head -1)
-        if [[ -n "$choice" ]]; then
-            xdotool mousemove --window "$dialog" 220 431 click 1 key ctrl+a type "$choice"
-            xdotool key Return
-        else
-            xdotool key Escape
-        fi
-        for ((attempt=0; attempt<30; attempt++)); do
-            if ! xdotool search --onlyvisible --name "^$title$" >/dev/null; then
-                sleep .25
-                printf 'PASS dialog %s (%s)\n' "$title" "${choice:-cancelled}"
-                return
-            fi
-            sleep .1
-        done
-        echo "Dialog did not close: $title" >&2
-        return 1
-    }
-
-    file_dialog 1 'Create project' ''
-    file_dialog 1 'Create project' chooser.tracktionedit
-    test -s chooser.tracktionedit
-    file_dialog 4 'Save project as' ''
-    file_dialog 4 'Save project as' chooser-copy.tracktionedit
-    test -s chooser-copy.tracktionedit
-    file_dialog 2 'Open project' ''
-    file_dialog 2 'Open project' chooser.tracktionedit
-    xdotool getwindowname "$window" | grep -F -- '- chooser.tracktionedit'
-    choose_menu_row 177 1
-    sleep .3
-    file_dialog 5 'Import WAV at the edit cursor' ''
-    file_dialog 5 'Import WAV at the edit cursor' chooser.wav
-    choose_menu_row 177 2
-    sleep .3
-    file_dialog 6 'Import MIDI at the edit cursor' ''
-    file_dialog 6 'Import MIDI at the edit cursor' chooser.mid
-    xdotool key ctrl+s
-    for ((attempt=0; attempt<30; attempt++)); do
-        if grep -qi '<AUDIOCLIP' chooser.tracktionedit && grep -qi '<MIDICLIP' chooser.tracktionedit; then break; fi
-        sleep .1
-    done
-    grep -qi '<AUDIOCLIP' chooser.tracktionedit
-    grep -qi '<MIDICLIP' chooser.tracktionedit
+    python3 "$(dirname -- "$0")/verify-chooser.py" "$window"
 fi
 python3 - "$window" <<'PY_CLOSE'
 # Send the same WM_DELETE_WINDOW protocol message as an X11 window manager.
