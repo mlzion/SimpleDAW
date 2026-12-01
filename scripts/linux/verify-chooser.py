@@ -2,7 +2,6 @@
 """Drive the packaged chooser through X11 menu and keyboard events."""
 
 import ctypes as c
-import hashlib
 import shutil
 import subprocess
 import sys
@@ -46,7 +45,7 @@ def header():
         raise RuntimeError("Could not read the main X11 window")
     try:
         pixels = [x.XGetPixel(image, col, row) for row in range(0, 60, 2) for col in range(0, 584, 3)]
-        return hashlib.sha256(repr(pixels).encode()).digest(), len(set(pixels))
+        return pixels, len(set(pixels))
     finally:
         x.XDestroyImage(image)
 
@@ -80,13 +79,21 @@ def show_chooser(open_dialog, title):
     return before, header()[0], windows
 
 
+def chooser_dismissed(shown):
+    current, _ = header()
+    # Most of the sampled header is the chooser background and glyphs.
+    # Compare against the painted chooser because the editor behind it can
+    # independently repaint as waveforms and device state settle.
+    return sum(a != b for a, b in zip(current, shown)) > len(shown) // 4
+
+
 def chooser(row, title, cancel="Escape", *, open_dialog=None):
-    before, _, windows = show_chooser(open_dialog or (lambda: menu_row(34, row)), title)
+    _, shown, windows = show_chooser(open_dialog or (lambda: menu_row(34, row)), title)
     if cancel == "Cancel":
-        xd("mousemove", "--window", window, left + 470, top + 476, "click", 1)
+        xd("mousemove", "--window", window, left + 455, top + 476, "click", 1)
     else:
         xd("key", "Escape")
-    until(f"{title}: {cancel} did not restore the underlying editor", lambda: header()[0] == before)
+    until(f"{title}: {cancel} did not restore the underlying editor", lambda: chooser_dismissed(shown))
     until(f"{title}: focus did not return to the main window",
           lambda: int(xd("getwindowfocus")) == window and top_level_windows() == windows)
 
@@ -96,7 +103,7 @@ def accept_chooser(row, title, choice, *, open_dialog=None):
     xd("mousemove", "--window", window, left + 220, top + 431, "click", 1,
        "key", "ctrl+a", "type", choice)
     xd("key", "Return")
-    until(f"{title}: chooser did not accept", lambda: header()[0] != shown)
+    until(f"{title}: chooser did not accept", lambda: chooser_dismissed(shown))
     until(f"{title}: focus did not return",
           lambda: int(xd("getwindowfocus")) == window and top_level_windows() == windows)
     print(f"PASS {title} accepted {choice}", flush=True)
