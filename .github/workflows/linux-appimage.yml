@@ -1,0 +1,107 @@
+name: Linux AppImage x86-64
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  linux-appimage:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.repository == 'mlzion/SimpleDAW' &&
+       github.event.pull_request.number == 32 &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.head.ref == 'packaging/linux-appimage-v0.26.3' &&
+       github.event.label.name == 'run-linux-appimage')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      ARTIFACT_NAME: SimpleDAW-v0.26.3-Linux-x86_64-L0-CB2
+    steps:
+      - name: Check out the corrective packaging source
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SOURCE_COMMIT }}
+          path: source
+          persist-credentials: false
+
+      - name: Prepare the Ubuntu 22.04 build environment
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "$SOURCE_COMMIT"
+          test -z "$(git -C source status --porcelain)"
+          mkdir -p "$RUNNER_TEMP/simpledaw"
+          source/scripts/linux/fetch-tools.sh "$RUNNER_TEMP/simpledaw/tools"
+          docker build --platform linux/amd64 -t simpledaw-l0-build \
+            -f source/scripts/linux/Dockerfile source/scripts/linux
+
+      - name: Build, run CTests, and package matching source
+        run: |
+          docker run --rm --platform linux/amd64 \
+            -v "$GITHUB_WORKSPACE/source:/src:ro" \
+            -v "$RUNNER_TEMP/simpledaw:/work" simpledaw-l0-build bash -ec '
+              git config --global --add safe.directory /src
+              /src/scripts/linux/build.sh /work/build
+              xvfb-run -a python3 /src/scripts/linux/verify-audio.py /work/build/SimpleDAW_artefacts/Release/SimpleDAW
+              /src/scripts/linux/package.sh /work/build /work/tools /work/dist
+              /src/scripts/linux/archive-source.sh /work/build/_deps/juce-src /work/build/_deps/tracktion-src /work/dist
+            '
+          cd "$RUNNER_TEMP/simpledaw/dist"
+          sha256sum -c ./*.sha256
+          grep -Fx "SimpleDAW packaging commit $SOURCE_COMMIT" "$ARTIFACT_NAME-source.txt"
+
+      - name: Verify offline startup under X11 and XWayland
+        run: |
+          docker build --platform linux/amd64 -t simpledaw-l0-test \
+            -f source/scripts/linux/RuntimeTest.Dockerfile source/scripts/linux
+          for session in x11 xwayland; do
+            docker run --rm --network none --read-only --tmpfs /tmp:rw,exec,mode=1777,size=512m \
+              -v "$RUNNER_TEMP/simpledaw/dist/$ARTIFACT_NAME.AppImage:/test.AppImage:ro" \
+              -v "$GITHUB_WORKSPACE/source/scripts/linux:/checks:ro" simpledaw-l0-test bash -ec '
+                install -d -m1777 /tmp/.X11-unix
+                install -m755 /checks/verify.sh /tmp/verify.sh
+                install -m644 /checks/verify-audio.py /checks/verify-chooser.py /tmp/
+                install -m755 /test.AppImage /tmp/test.AppImage
+                if [ "$1" = x11 ]; then
+                  exec runuser -u nobody -- xvfb-run -a -s "-screen 0 1600x1000x24" /tmp/verify.sh /tmp/test.AppImage x11
+                fi
+                exec runuser -u nobody -- /tmp/verify.sh /tmp/test.AppImage xwayland
+              ' _ "$session"
+          done
+
+      - name: Upload the AppImage and matching source
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/simpledaw/dist/
+          if-no-files-found: error
+          compression-level: 0
+
+      - name: Download the uploaded bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.ARTIFACT_NAME }}
+          path: ${{ runner.temp }}/simpledaw/downloaded
+
+      - name: Verify the downloaded AppImage and corresponding source
+        working-directory: ${{ runner.temp }}/simpledaw/downloaded
+        run: |
+          sha256sum -c "$ARTIFACT_NAME.AppImage.sha256" "$ARTIFACT_NAME-source.tar.gz.sha256"
+          tar -xOzf "$ARTIFACT_NAME-source.tar.gz" ./SOURCE-REVISIONS.txt > source-revisions.txt
+          grep -Fx "SimpleDAW $SOURCE_COMMIT" source-revisions.txt
+          chmod u+x "$ARTIFACT_NAME.AppImage"
+          "./$ARTIFACT_NAME.AppImage" --appimage-extract >/dev/null
+          grep -Fx "$SOURCE_COMMIT" squashfs-root/usr/share/doc/SimpleDAW-source-commit.txt
+          diff -qr "$GITHUB_WORKSPACE/source/assets/Drum Samples" 'squashfs-root/usr/bin/Drum Samples'
+
+      - name: Link the verified download
+        env:
+          ARTIFACT_URL: ${{ steps.upload.outputs.artifact-url }}
+        run: |
+          printf '[Download %s.zip](%s)\n\nSource commit `%s`\n' \
+            "$ARTIFACT_NAME" "$ARTIFACT_URL" "$SOURCE_COMMIT" >> "$GITHUB_STEP_SUMMARY"

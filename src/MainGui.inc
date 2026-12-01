@@ -2645,9 +2645,24 @@ private:
         inputs.removeIf([](auto* input) { return input->getInputDevice().getDeviceType() != te::InputDevice::waveDevice; });
         if (inputs.isEmpty())
             return false;
-        auto& input = *inputs.getFirst();
+        auto& input = *inputs[0];
         auto& first = *tracks[0];
         auto& second = *tracks[1];
+#if JUCE_LINUX
+        if (inputs.size() < 2)
+            return false;
+        auto& otherInput = *inputs[1];
+        const auto* mono1 = dynamic_cast<const te::WaveInputDevice*>(&input.getInputDevice());
+        const auto* mono2 = dynamic_cast<const te::WaveInputDevice*>(&otherInput.getInputDevice());
+        if (!mono1 || !mono2 || mono1->getChannels().size() != 1 || mono2->getChannels().size() != 1
+            || mono1->getChannels()[0].indexInDevice == mono2->getChannels()[0].indexInDevice)
+            return false;
+        if (toggleInput(input, first).failed() || toggleInput(otherInput, second).failed()
+            || !isArmed(input, first.itemID) || !isArmed(otherInput, second.itemID)
+            || isArmed(input, second.itemID) || isArmed(otherInput, first.itemID)
+            || toggleInput(input, first).failed() || toggleInput(otherInput, second).failed())
+            return false;
+#endif
         input.getInputDevice().setMonitorMode(te::InputDevice::MonitorMode::automatic);
         std::fprintf(stderr, "Assigning two hosted routes\n");
         if (toggleInput(input, first).failed() || toggleInput(input, second).failed()
