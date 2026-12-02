@@ -66,7 +66,17 @@
             return false;
         gui.actionSelection.selectTrack({});
         gui.addTrack(true);
-        if (!check(gui.actionTrack() == gui.visibleTracks().getLast(), "empty selection inserts at the bottom"))
+        auto* last = gui.actionTrack();
+        if (!check(last == gui.visibleTracks().getLast(), "empty selection inserts at the bottom"))
+            return false;
+        auto* secondClip = te::insertMIDIClip(*last, "WF2 lowest clip", { te::TimePosition{}, te::TimePosition::fromSeconds(2.0) }).get();
+        if (!secondClip)
+            return false;
+        gui.actionSelection.setClips({ clip->itemID, secondClip->itemID });
+        gui.actionSelection.requestedArea = EditingArea::timeline;
+        gui.addTrack(false);
+        if (!check(gui.visibleTracks().indexOf(gui.actionTrack()) == gui.visibleTracks().indexOf(last) + 1,
+                   "cross-track clip groups insert below the lowest parent"))
             return false;
         if (!check(gui.heightButton->getX() == gui.arrangement.getX()
                 && gui.heightButton->getWidth() == headerWidth
@@ -127,7 +137,7 @@
                    "MIDI transpose and velocity return to neutral model values"))
             return false;
 
-        while (gui.canAddTrack())
+        for (int remaining = maxTracks; remaining > 0 && gui.canAddTrack(); --remaining)
             gui.addTrack(false);
         const auto count = gui.trackCount();
         gui.addTrack(true);

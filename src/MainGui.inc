@@ -5143,7 +5143,8 @@ private:
             if (drumMaster::isDrum(*track))
                 if (auto* master = drumMaster::find(*edit))
                     track = master;
-            return te::TrackInsertPoint(*track, false);
+            const auto* parent = track->getParentTrack();
+            return { parent ? parent->itemID : te::EditItemID{}, track->itemID };
         }
         return te::TrackInsertPoint::getEndOfTracks(*edit);
     }
