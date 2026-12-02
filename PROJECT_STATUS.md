@@ -1,12 +1,10 @@
 # SimpleDAW project status
 
-## v0.26.4 — WF1B musical editor workflow
+## v0.26.4 — WF1B accepted
 
-Draft PR #33 contains the scoped W01–W07 musical editor and ruler changes. The Linux candidate at `e644bf9` passed 18/18 CTests, native X11 editor workflows, and packaged startup recovery and audio fixtures. Playback structural edits remain guarded pending WF6 qualification. WF1B awaits owner live acceptance. [WF1B changes, verification and owner checklist](docs/testing/wf1b.md)
+The owner accepted W01–W07 on WF1B CB1 build `63e0d7e`. The original candidate `4a3988d` passed 26/27 owner live checks. CB1 resolved the functional W03 failure. The owner accepted flashing and a white border on selected tracks and clips regardless of Inspector or editor activity, and a faint, steady border on contextual parents. The accepted Drum Draw delay remains in the baseline. CB1 previously passed 18/18 Linux CTests and packaged X11 verification. Draft PR #33 stays open and unmerged. [Acceptance, artifact and source](docs/testing/wf1b.md#wf1b-cb1-acceptance-closeout)
 
-The owner approved a common Piano Roll and Drum Pattern Editor mouse standard. This supersedes the previous W02 and W04 gestures. Candidate `4a3988d` passed 18/18 Linux CTests and packaged X11 interactions after a follow-up fix for rapid velocity presses. The owner passed 26/27 live checks on this build. W03 alone failed, and the Drum Draw timing was accepted. The measured isolated Drum Draw click delay was 477–505 ms. Horizontal wheel events are unavailable through the pinned X11 backend. [Approved addendum](docs/specifications/musical-editor-mouse-interaction.md) · [Compliance matrix](docs/testing/wf1b.md#approved-mouse-standard-verification-amendment)
-
-WF1B CB1 candidate `63e0d7e` corrects W03. Track and clip selections are exclusive. Selected-clip parents receive a steady contextual outline, and the Inspector or focused musical editor pulses only its associated object. The candidate passed 18/18 Linux CTests and targeted packaged X11 W03 verification. It awaits owner retest in draft PR #33. [CB1 retest and download](docs/testing/wf1b.md#wf1b-cb1-owner-retest)
+WF2 awaits explicit authorization. The accepted source and carry-forward items are recorded in the current development plan. [Development plan](docs/specifications/README.md#current-development-plan--wf1b-to-wf2)
 
 ## v0.26.4 — WF1A CB1 accepted
 

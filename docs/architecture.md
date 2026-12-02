@@ -20,7 +20,7 @@ Setup uses JUCE’s device selector and lists OS-visible MIDI inputs. The select
 
 The three fixed 2×2 action groups use the same dispatcher as the Edit menu. The global UNDO and REDO buttons use the project's Tracktion UndoManager through the same history handler as the menu. Both are available independently of editing area while transport is stopped. The Delete shortcut also clears the ruler range when the Timeline has focus and its clip selection is empty.
 
-The dispatcher uses the active editing area. Timeline, Track List, Piano Roll, and Drum Pattern Editor retain separate selections. Toolbar clicks preserve that focus. The Inspector shows the current track or clip and owns its property controls. Clipboard data stays in the current project. Selection, transport state, valid placement, and bounds determine which commands are enabled.
+The dispatcher uses the active editing area. Track and clip selections are mutually exclusive. A focused Piano Roll or Drum Pattern Editor retains its associated clip context. Toolbar clicks preserve focus. Selected tracks and clips flash with a white focus border. Selected-clip parents show a faint, steady contextual border. [Final WF1B W03 conventions](specifications/wf1b-w03-editing-focus.md) The Inspector shows the current track or clip and owns its property controls. Clipboard data stays in the current project. Selection, transport state, valid placement, and bounds determine which commands are enabled.
 
 | UAT group | Timeline | Piano Roll | Drum Pattern Editor |
 | --- | --- | --- | --- |

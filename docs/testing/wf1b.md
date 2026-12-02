@@ -1,6 +1,6 @@
 # SimpleDAW v0.26.4 WF1B musical editor workflow
 
-## Accepted baseline
+## Starting baseline (WF1A CB1)
 
 The accepted WF1A CB1 AppImage embeds `86e831f235aa356b6289c9ef3c50edab3dc97463`. The package checksum, corresponding source revision and branch ancestry were verified before editing. The branch already included the documentation-only follow-up `62d8cb2`. Draft PR #33 remains the integration vehicle.
 
@@ -8,17 +8,17 @@ The owner passed CB1 R01–R09 and R11. R10 was N/A because no crash occurred. J
 
 The authoritative WF0 foundation audit and complete W01–W29 workflow register have been requested. The current repository register records historical material and partial reconciliation. The WF1B identifiers below follow the owner's WF1B authorization.
 
-## Completion and playback restrictions
+## Accepted W01–W07 and playback restrictions
 
-| ID | Implemented behavior | Transport |
-| --- | --- | --- |
-| W01 | A new drum hit uses the editor's last committed velocity. A group drag remembers the final velocity of the directly adjusted step. The preference survives clip and editor changes within the current project and resets to the existing drum default of 100 on project change. Subdivisions retain their step velocity. | Stopped, existing velocity guard |
-| W02 | Draw left-click inserts or deletes the targeted event. Left-drag moves or resizes. Select left-click selects. Plain drum double-click opens subdivisions without changing hits. Piano Roll double-click is reserved. | Stopped, existing edit guard |
-| W03 | Exclusive track or clip focus, including groups. Outline all selected-clip parents without selecting them. Flash only the active Inspector or musical editor object. | Selection and indication are UI-only. Existing mutation guards apply. |
-| W04 | Both modes support left-click selection, right-click toggle, either-button velocity drag and left-drag marquee from empty velocity panel space. Group changes use one bounded relative delta and one Undo transaction. | Stopped, existing editing guard |
-| W05 | Right-click the existing time window badge to fit selected clips to their exact outer bounds. Selection, cursor and focus are unchanged. The operation uses the existing stopped-state range setter and retains loop and punch rules. | Stopped |
-| W06 | The pressed ruler control uses amber until release, cancellation or target loss. The independent playback cursor keeps its existing treatment. | Stopped for active ruler gestures; passive playback cursor unchanged |
-| W07 | Opening the Drum Pattern Editor reveals its parent row above the dock and brings the clip into view where possible. Track List and Timeline remain vertically synchronized. Closing restores the previous arrangement zoom and scroll position. | Existing editor navigation and reveal behavior; no new model edits during playback or recording |
+| ID | Accepted behavior | Transport | Status |
+| --- | --- | --- | --- |
+| W01 | A new drum hit uses the editor's last committed velocity. A group drag remembers the final velocity of the directly adjusted step. The preference survives clip and editor changes within the current project and resets to the existing drum default of 100 on project change. Subdivisions retain their step velocity. | Stopped, existing velocity guard | Accepted |
+| W02 | Draw left-click inserts or deletes the targeted event. Left-drag moves or resizes. Select left-click selects. Plain drum double-click opens subdivisions without changing hits. Piano Roll double-click is reserved. | Stopped, existing edit guard | Accepted |
+| W03 | Exclusive track or clip focus, including groups. Selected tracks and clips flash with a white focus border regardless of Inspector or editor activity. Selected-clip parents show a faint, steady contextual border. | Selection and indication are UI-only. Existing mutation guards apply. | Accepted |
+| W04 | Both modes support left-click selection, right-click toggle, either-button velocity drag and left-drag marquee from empty velocity panel space. Group changes use one bounded relative delta and one Undo transaction. | Stopped, existing editing guard | Accepted |
+| W05 | Right-click the existing time window badge to fit selected clips to their exact outer bounds. Selection, cursor and focus are unchanged. The operation uses the existing stopped-state range setter and retains loop and punch rules. | Stopped | Accepted |
+| W06 | The pressed ruler control uses amber until release, cancellation or target loss. The independent playback cursor keeps its existing treatment. | Stopped for active ruler gestures; passive playback cursor unchanged | Accepted |
+| W07 | Opening the Drum Pattern Editor reveals its parent row above the dock and brings the clip into view where possible. Track List and Timeline remain vertically synchronized. Closing restores the previous arrangement zoom and scroll position. | Existing editor navigation and reveal behavior; no new model edits during playback or recording | Accepted |
 
 Note and hit mutations run on the message thread through the shared linked MIDI mutation model. Native interaction and current regression tests qualify the changed gestures while stopped. The existing audition test verifies note-off when switching editor context or starting playback. Playback qualification of structural mutations, including active MIDI note termination on deletion or linked modification, remains open for WF6. Recording protections stay in force.
 
@@ -26,7 +26,7 @@ Note and hit mutations run on the message thread through the shared linked MIDI 
 
 1. Draw a drum hit, adjust it, and draw another. Change a group and verify new hits use the directly adjusted hit's final value. Close and reopen the editor, then open a different project to check the reset.
 2. In Draw, single-click an event to delete it, then confirm Undo/Redo and linked propagation. Drag instead and verify movement or edge resizing. In both modes, double-click an occupied drum step without modifiers and verify that subdivisions open with the pattern intact. Verify that Select clicks leave events intact.
-3. Select a clip, open its editor, and click a track. Check the light blue parent outline, active area and Inspector context. Try UAT commands in each area.
+3. Select a clip, open its editor, and click a track. Check the faint, steady parent border, the selected item’s white border and flash, the active area and Inspector context. Try UAT commands in each area.
 4. Marquee two different-velocity bars from empty panel space. Drag one selected bar to each velocity limit and check both values, common delta, one Undo and linked propagation.
 5. With a visible time window, right-click its badge for one and several off-grid selected clips. Verify exact bounds, unchanged cursor and focus, and no change when no clips are selected. Hold each ruler handle, then release or press Escape to check the amber indication.
 6. Open a drum clip with the arrangement scrolled or zoomed in. Verify the Master row stays visible above the editor and closing restores the view. Check ordinary JACK or PipeWire recording, playback, and restart on the owner interface.
@@ -81,14 +81,16 @@ Three isolated clicks for insertion repainted in 484, 488 and 505 ms. Three clic
 
 For acceptance, repeat the velocity panel gestures in both modes. Check that each drag changes only the intended event or selected group, then verify that one Undo restores the values. Confirm middle-click has no editing effect and that both wheel axes navigate over the grid and velocity panel. Cancel a pending drum Draw click with Escape and a velocity drag by leaving editor focus.
 
-## WF1B CB1 owner retest
+## WF1B CB1 acceptance closeout
 
-The owner passed 26/27 live checks on `4a3988d`. W03 alone failed. The owner accepted the Drum Draw click delay. [Approved W03 correction](../specifications/wf1b-w03-editing-focus.md)
+The original candidate `4a3988d` passed 26/27 owner live checks. W03 alone failed. The owner accepted the Drum Draw click delay. On CB1 build `63e0d7e`, the owner passed functional focus, selection, UAT dispatch and ruler isolation and accepted W01–W07. The owner explicitly accepted two visual deviations as the final W03 design. Selected tracks and clips flash and show a white focus border regardless of Inspector or editor activity. Contextual parent tracks show a faint, steady border in place of a background highlight. [Final W03 Master Design](../specifications/wf1b-w03-editing-focus.md)
 
-The corrective AppImage was built from `63e0d7e5f0a47924b71d40fa0b08d91f874b3470`. Linux CTest passed 18/18. Packaged X11 testing verified both focus directions, group selection across tracks, contextual parent outlines, Track and Clip Inspector pulses, Inspector visibility, Piano Roll and Drum Pattern Editor pulse ownership, and closing an inactive editor. A cross-track clip group moved through permanent UAT and one Undo restored the original clips. Native assertions sampled repaint colors across the existing one-second animation.
+The corrective AppImage was built from `63e0d7e5f0a47924b71d40fa0b08d91f874b3470`. Linux CTest passed 18/18. Packaged X11 testing verified both focus directions, group selection across tracks, contextual parent outlines, Inspector association and visibility, both musical editor associations, and closing an inactive editor. A cross-track clip group moved through permanent UAT and one Undo restored the original clips. The original CB1 automated and native visual assertions sampled repaint colors and checked pulse ownership and Inspector visibility against the pre-closeout expectation. Those checks remain historical execution evidence. The owner’s live acceptance governs the final visual conventions. No test code changed and no application build or runtime tests ran for the closeout.
 
 Track List right-click uses group toggle. Track-targeted actions that require one target stay disabled for track groups. Timeline UAT operates on the clip group. Existing ruler gestures preserve the active selection. The accepted editor gesture timers and velocity arbitration retain their prior implementation.
 
 The packaged offline suite passed 100 New and 100 Open cancellation cycles, import and export, sample relinking, and New/Open after backend switching. The packaged native regression also covered editor movement and sizing, remembered drum velocity, linked editing, group velocity limits, both velocity panel modes, subdivision arbitration, Undo/Redo, ruler isolation and the VST3 chooser. JACK dummy-device tests passed monitoring, asymmetric mono and stereo recording, playback, project reopen, backend switching and restart. Software ALSA output-only and duplex tests and startup recovery passed. The earlier limits for direct hardware ALSA, third-party VST3 loading, structural editing during playback and horizontal wheel events on pinned JUCE X11 still apply.
 
 The [Linux CB1 ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/d5dc44697953534b14c84f528d330b8d54623dcc/SimpleDAW-v0.26.4-Linux-x86_64-WF1B-CB1.zip) includes the AppImage, matching source, debug symbols, checksums and a focused owner checklist. The packaged executable and symbols share GNU build ID `7661f6b2f6ce680223944cf577e1ede8a890a937`. The ZIP SHA-256 is `8493ebdf4afb118dc67d3f2c69952f548b3b2bc09b29479d9a6136dac7607f78`.
+
+[Accepted source revision](https://github.com/mlzion/SimpleDAW/tree/63e0d7e5f0a47924b71d40fa0b08d91f874b3470) · [Previous CB1 retest record](https://github.com/mlzion/SimpleDAW/blob/6637ff7/docs/testing/wf1b.md#wf1b-cb1-owner-retest)

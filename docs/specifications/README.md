@@ -8,8 +8,9 @@ The dated PDFs are historical reference documents. The index records subsequent 
 | [Universal Actions Integration Specification](SimpleDAW_Universal_Actions_Integration_Spec.pdf) | Integration draft and decision register, 20 November 2026; separates accepted principles, pending details and recommendations. 3 pages. |
 | [Development Phase Plan — Draft 0.1](SimpleDAW_Development_Phase_Plan_Draft_0_1.pdf) | Preliminary phases 0–12, dependencies and acceptance criteria, 20 November 2026. Phase identifiers are not application versions. 3 pages. |
 
-## Current Master Specification amendment
-- [WF1B W03 exclusive editing focus](wf1b-w03-editing-focus.md) (owner-approved CB1 correction)
+## Current Master Specification amendments
+
+- [WF1B W03 exclusive editing focus and selection indication](wf1b-w03-editing-focus.md) (final owner-accepted CB1 conventions)
 
 - [Musical Editor Mouse Interaction Standard](musical-editor-mouse-interaction.md) (owner-approved WF1B addendum)
 
@@ -58,6 +59,19 @@ Drum Mixer remains sequenced after the normal Mixer. MDT recording and monitorin
 ## WF1A integration direction
 
 The owner approved direct clip and note sizing in place of the permanent Size group, with permanent Universal Actions retained for the other editing operations. The WF1A record reconciles the historical documents and describes the current transport permissions. [WF1A reconciliation](../testing/wf1a-integration.md#master-design-reconciliation)
+
+## Current development plan — WF1B to WF2
+
+| Work package | Status |
+| --- | --- |
+| WF1B W01–W07 | Owner-accepted on CB1, source `63e0d7e`. Draft PR #33 remains open and unmerged. |
+| WF2 | Handoff prepared from the accepted WF1B baseline. Await explicit owner authorization and authoritative scope before implementation. |
+| WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
+
+- **Baseline:** [Accepted source](https://github.com/mlzion/SimpleDAW/tree/63e0d7e5f0a47924b71d40fa0b08d91f874b3470) and [CB1 artifact, checksums and acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout).
+- **Platform qualification:** Direct hardware ALSA and the original startup failure remain open. Carry forward physical audio/MIDI and sparse channel mask checks, Plasma Wayland, direct FUSE, third-party Linux VST3 loading, and native horizontal wheel input on pinned JUCE X11. Retain prior PipeWire-mediated ALSA and JACK acceptance evidence. [WF1A CB1](../testing/wf1a-cb1.md) · [WF1B evidence](../testing/wf1b.md)
+- **Build infrastructure:** Docker VFS container creation hit the disk-space limit. The RAM-backed Ubuntu toolchain recovery is recorded. Reusable build capacity remains an infrastructure follow-up. Windows qualification requires separate authorization. [Recovery record](../testing/wf1b.md#candidate-and-recovery-evidence)
+- **Historical records:** Recover the original WF0 audit and authoritative W01–W29 workflow register when available. Preserve the partial register and existing acceptance history. [Workflow register](../WORKFLOW_IMPROVEMENT_LOG.md)
 
 ## Deferred integration — MX0 Mixer Foundation
 

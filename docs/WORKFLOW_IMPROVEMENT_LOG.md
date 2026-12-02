@@ -1,6 +1,6 @@
 # WF1A workflow register
 
-WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The separately authorized [WF1B W01–W07 scope](testing/wf1b.md) awaits owner live acceptance. W08–W29 remain outside this implementation. The complete WF0 audit and authoritative W01–W29 register have been requested for reconciliation. Existing experimental decisions are available in the [CB2 history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md).
+WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The separately authorized [WF1B W01–W07 scope](testing/wf1b.md) is owner-accepted on CB1 build `63e0d7e`. W08–W29 remain outside this implementation. The complete WF0 audit and authoritative W01–W29 register have been requested for reconciliation. Existing experimental decisions are available in the [CB2 history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md).
 
 | ID | Existing baseline carried into WF1A | Status |
 | --- | --- | --- |
@@ -14,11 +14,16 @@ WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The 
 
 [WF1A design reconciliation and owner acceptance](testing/wf1a-integration.md)
 
-## Authorized WF1B amendments
+## Accepted WF1B workflow register
 
-| WF1B entry | Current owner-approved requirement |
-| --- | --- |
-| W02 | Draw-mode click insertion and deletion. Reserve Piano Roll double-click and retain unmodified drum double-click for subdivisions. |
-| W04 | Common velocity panel click, marquee, drag and navigation gestures in both editor modes. |
+| WF1B entry | Owner-accepted behavior | Status |
+| --- | --- | --- |
+| W01 | Remembered drum hit velocity | Accepted |
+| W02 | Draw-mode event insertion and deletion and drum subdivision access | Accepted |
+| W03 | Exclusive track and clip editing focus, selection indication and contextual parent outlines | Accepted with final visual conventions |
+| W04 | Common velocity panel selection, drag and navigation gestures | Accepted |
+| W05 | Fit time window to selected clips | Accepted |
+| W06 | Active ruler control highlighting | Accepted |
+| W07 | Drum Pattern Editor arrangement reveal and restoration | Accepted |
 
-The original WF1A entries above retain their historical numbering. The full authoritative W01–W29 register is still required from the owner. [Approved addendum](specifications/musical-editor-mouse-interaction.md)
+The original WF1A entries above retain their historical numbering. The full authoritative W01–W29 register is still required from the owner. [Mouse standard](specifications/musical-editor-mouse-interaction.md) · [W03 Master Design](specifications/wf1b-w03-editing-focus.md)
