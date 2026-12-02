@@ -15,3 +15,24 @@ simpledaw_patch_midi("playback/tracktion_DeviceManager.cpp" [=[
             }
             else if (audioXml != nullptr)
                 error = deviceManager.initialise]=])
+
+# Keep established mono and stereo route names (Tracktion hashes them into
+# project route IDs). Linux exposes both forms when both channels are active.
+simpledaw_patch_midi("playback/tracktion_DeviceManager.cpp" [=[
+            if (canBeStereo && (isInput ? dm.isDeviceInChannelStereo (i)
+                                        : dm.isDeviceOutChannelStereo (i)))]=] [=[
+           #if JUCE_LINUX
+            if (isInput)
+            {
+                descriptions.emplace_back (channelNames[i], i, -1, isDeviceEnabled (i));
+
+                const auto active = device.getActiveInputChannels();
+                if (canBeStereo && i % 2 == 0 && active[i] && active[i + 1])
+                    descriptions.emplace_back (mergeTwoNames (channelNames[i], channelNames[i + 1]),
+                                               i, i + 1, isDeviceEnabled (i) && isDeviceEnabled (i + 1));
+                continue;
+            }
+           #endif
+
+            if (canBeStereo && (isInput ? dm.isDeviceInChannelStereo (i)
+                                        : dm.isDeviceOutChannelStereo (i)))]=])

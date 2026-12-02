@@ -2599,6 +2599,19 @@ private:
         inputs.removeIf([](auto* input) { return input->getInputDevice().getDeviceType() != te::InputDevice::waveDevice; });
         if (inputs.isEmpty())
             return false;
+#if JUCE_LINUX
+        const auto stereoRoute = std::find_if(inputs.begin(), inputs.end(), [](auto* route) {
+            const auto* wave = dynamic_cast<const te::WaveInputDevice*>(&route->getInputDevice());
+            return wave && wave->getChannels().size() == 2;
+        });
+        if (stereoRoute == inputs.end())
+            return false;
+        auto* stereo = inputs.removeAndReturn(inputs.indexOf(*stereoRoute));
+        const auto* pair = stereo ? dynamic_cast<const te::WaveInputDevice*>(&stereo->getInputDevice()) : nullptr;
+        if (!pair || pair->getChannels()[0].indexInDevice != 0 || pair->getChannels()[1].indexInDevice != 1
+            || inputs.size() < 2)
+            return false;
+#endif
         auto& input = *inputs[0];
         auto& first = *tracks[0];
         auto& second = *tracks[1];
@@ -5463,6 +5476,30 @@ private:
         return ju::Result::ok();
     }
 
+    ju::String inputRouteLabel(const te::InputDevice& input) const
+    {
+#if JUCE_LINUX
+        if (const auto* wave = dynamic_cast<const te::WaveInputDevice*>(&input);
+            wave && input.getDeviceType() == te::InputDevice::waveDevice)
+        {
+            const auto& channels = wave->getChannels();
+            ju::String label = input.getName();
+            if (const auto* device = engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+            {
+                const auto names = device->getInputChannelNames();
+                ju::StringArray routeNames;
+                for (const auto& channel : channels)
+                    if (const auto name = names[channel.indexInDevice]; name.isNotEmpty())
+                        routeNames.add(name);
+                if (static_cast<size_t>(routeNames.size()) == channels.size())
+                    label = routeNames.joinIntoString(" + ");
+            }
+            return label + (channels.size() == 2 ? " (Stereo)" : " (Mono)");
+        }
+#endif
+        return input.getName();
+    }
+
     void chooseInspectorInput()
     {
         auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
@@ -5498,7 +5535,7 @@ private:
             if (device.getDeviceType() == kind && device.isEnabled())
             {
                 devices.add(device.getDeviceID());
-                menu.addItem(devices.size() + 1, device.getName(), true, input->getTargets().contains(id));
+                menu.addItem(devices.size() + 1, inputRouteLabel(device), true, input->getTargets().contains(id));
             }
         }
         const auto choice = menu.show();
@@ -7011,7 +7048,7 @@ private:
             ju::StringArray assigned;
             for (auto* input : edit->getAllInputDevices())
                 if (input->getTargets().contains(inspectorTrack->itemID))
-                    assigned.add(input->getInputDevice().getName());
+                    assigned.add(inputRouteLabel(input->getInputDevice()));
             static_cast<ju::Button*>(trackInputButtons[0])->setButtonText(
                 assigned.isEmpty() ? ju::String("INPUT") : assigned.joinIntoString(", "));
             static_cast<ju::Button*>(trackInputButtons[1])->setToggleState(trackIsArmed(*inspectorTrack),

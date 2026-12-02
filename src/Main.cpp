@@ -631,7 +631,7 @@ private:
             {
                 choices.add(device.getDeviceID());
                 const bool armed = isArmed(*instance, trackID);
-                menu.addItem(choices.size(), device.getName(), !playing || armed, armed);
+                menu.addItem(choices.size(), inputRouteLabel(device), !playing || armed, armed);
             }
         }
 
