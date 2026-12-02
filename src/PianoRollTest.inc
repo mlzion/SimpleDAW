@@ -430,6 +430,8 @@
         auto& parentSequence = parent.getSequence();
         constexpr int controller = 11, value = 7500;
         parentSequence.addControllerEvent(beat(2.5), controller, value, nullptr);
+        gui.actionSelection.setClips({ parent.itemID });
+        gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.addTrack(true);
         gui.actionSelection.setClips({ parent.itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
