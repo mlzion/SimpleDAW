@@ -424,6 +424,7 @@ static bool testLinuxAlsa(bool duplex)
 #endif
 
 #include "../tests/DrumMaster.inc"
+#include "ParameterSlider.h"
 #include "EffectsEditor.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
@@ -911,21 +912,25 @@ private:
 
     void loadVst3()
     {
-        if (!actionTrack())
+        if (!editingStopped() || !actionTrack())
             return;
+        auto* project = edit.get();
+        const auto target = actionSelection.singleTrack();
 
         chooseFile("Select an installed VST3", "*.vst3",
             ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles
                 | ju::FileBrowserComponent::canSelectDirectories,
-            [this](const ju::File& file) {
+            [this, project, target](const ju::File& file) {
                 auto* track = actionTrack();
-                if (!track || !file.hasFileExtension("vst3"))
+                if (edit.get() != project || !editingStopped() || !track || track->itemID != target
+                    || !file.hasFileExtension("vst3"))
                     return;
 
                 auto& manager = engine.getPluginManager();
                 ju::OwnedArray<ju::PluginDescription> descriptions;
                 for (auto* format : manager.pluginFormatManager.getFormats())
                     if (format->getName() == "VST3")
+                        if (format->getName() == "VST3")
                         manager.knownPluginList.scanAndAddFile(file.getFullPathName(), false, descriptions, *format);
 
                 if (descriptions.isEmpty())
@@ -937,8 +942,11 @@ private:
 
                 if (const int choice = menu.show(); choice > 0)
                 {
-                    if (drumMaster::isDrum(*track) && descriptions[choice - 1]->isInstrument)
-                        return report("Drum Master accepts audio effects only");
+                    if (edit.get() != project || !editingStopped() || actionTrack() != track
+                        || actionSelection.singleTrack() != target)
+                        return;
+                    if (descriptions[choice - 1]->isInstrument && !canInsertInstrument(*track))
+                        return report("An instrument needs an ordinary MIDI track without a synth");
                     if (!descriptions[choice - 1]->isInstrument && audioInserts(track).size() >= 8)
                         return report("The track has eight or more audio inserts");
                     auto plugin = edit->getPluginCache().createNewPlugin(
@@ -950,6 +958,7 @@ private:
                     track->pluginList.insertPlugin(plugin,
                         descriptions[choice - 1]->isInstrument ? 0 : audioInsertIndex(*track), nullptr);
                     report("Inserted " + descriptions[choice - 1]->name);
+                    updateControls();
                 }
             });
     }

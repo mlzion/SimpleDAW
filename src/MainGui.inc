@@ -5,7 +5,7 @@
     {
         newProject = 100, openProject, saveProject, saveProjectAs, importAudio, exportAudio, exitApp,
         undo, redo, cut, copy, paste, duplicate, deleteItem,
-        audioTrack, midiTrack, midiItem, devices, about, armAudio, armMidi, synth, reverb, vst3,
+        audioTrack, midiTrack, midiItem, devices, about,
         locateFile, monitoringReport, playStop, startRecording, importMidiFile, cancelRulerGesture
     };
 
@@ -558,6 +558,7 @@ public:
         inspectorVolume.setScrollWheelEnabled(false);
         inspectorVolume.setRange(-60, 6, 0.1);
         inspectorVolume.setTextValueSuffix(" dB");
+        inspectorVolume.setDoubleClickReturnValue(true, 0);
         inspectorPan.setRange(-100, 100, 1);
         inspectorPan.setDoubleClickReturnValue(true, 0);
         inspectorPan.textFromValueFunction = [](double value) {
@@ -576,7 +577,10 @@ public:
         inspectorGain.setTextValueSuffix(" dB");
         inspectorGain.setDoubleClickReturnValue(true, 0);
         for (auto* fade : { &inspectorFadeIn, &inspectorFadeOut })
+        {
             fade->setTextValueSuffix(" s");
+            fade->setDoubleClickReturnValue(true, 0);
+        }
         for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain,
                              &inspectorVelocity, &inspectorTranspose })
             configureLiveSlider(*slider);
@@ -709,13 +713,32 @@ public:
         };
         inspectorControls.addChildComponent(eqBypass);
         button(effectButtons, "ADD EFFECT", [this] {
-            const auto track = actionSelection.singleTrack();
+            auto* track = actionTrack();
+            if (!track || !editingStopped() || inspectorContext != EditingArea::tracks)
+                return;
+            const auto id = track->itemID;
             auto* project = edit.get();
+            const auto hasRoom = audioInserts(track).size() < 8;
             ju::PopupMenu menu;
-            menu.addItem(1, "Reverb");
-            menu.addItem(2, "Compressor");
+            menu.addItem(1, "Reverb", hasRoom);
+            menu.addItem(2, "Compressor", hasRoom);
+            if (trackType(*track) == TrackType::midi && !drumMaster::isDrum(*track))
+                menu.addItem(3, "Add MIDI Synth", canInsertInstrument(*track));
+            menu.addItem(4, "Load VST3", hasRoom || canInsertInstrument(*track));
             const auto choice = menu.show();
-            if (choice && edit.get() == project && actionSelection.singleTrack() == track)
+            if (!choice || edit.get() != project || !editingStopped()
+                || inspectorContext != EditingArea::tracks || actionTrack() != track
+                || actionSelection.singleTrack() != id)
+                return;
+            if (choice == 4)
+                loadVst3();
+            else if (choice == 3 && canInsertInstrument(*track))
+            {
+                edit->getUndoManager().beginNewTransaction("Add MIDI Synth");
+                report(insertBuiltIn<te::FourOscPlugin>(*track, true) ? "Synth inserted" : "Could not insert synth");
+                updateControls();
+            }
+            else if (choice == 1 || choice == 2)
                 editInspectorEffect(0, choice == 2);
         });
         button(effectButtons, "DELETE", [this] { editInspectorEffect(1); });
@@ -739,7 +762,11 @@ public:
                 updateControls();
             }
         };
-        heightButton = &button(navigation, "MIN", [this] {
+        button(trackCreationButtons, "+ Audio", [this] { addTrack(false); });
+        button(trackCreationButtons, "+ MIDI", [this] { addTrack(true); });
+        for (auto* control : trackCreationButtons)
+            arrangement.addAndMakeVisible(control);
+        heightButton = &button(workspaceHeightButtons, "MIN", [this] {
             panels.tallTracks = !panels.tallTracks;
             saveLayout();
         });
@@ -934,6 +961,7 @@ public:
             editor->setBounds(editingPanelArea.getLocalBounds());
         }
         arrangement.setBounds(arrangementArea);
+        layoutRow(trackCreationButtons, { 7, 57, headerWidth - 14, 32 });
         if (drumEditor.isVisible())
         {
             fitDrumViewport(drumViewStart);
@@ -1101,7 +1129,7 @@ public:
         if (!clip || clip->getMidiChannel() != te::MidiChannel(drumMaster::midiChannel))
             return fail(__LINE__);
 
-        gui.menuItemSelected(enableDrumMasterMenuItem, 5);
+        gui.menuItemSelected(enableDrumMasterMenuItem, 3);
         if (gui.trackCount() != maxTracks || master->isProcessing(false)
             || gui.trackAt(0) != first || gui.ordinaryTrackNumber(*last) != 24)
             return fail(__LINE__);
@@ -2847,12 +2875,13 @@ private:
 
     void layoutNavigation(ju::Rectangle<int> bounds)
     {
+        heightButton->setBounds(bounds.removeFromLeft(headerWidth));
         if (!pianoRollHasFocus())
-            return layoutRow(navigation, bounds, { 8, 8, 8, 8, 8, 8, 8, 8, 13, 13 }, { 4, 6, 8 });
+            return layoutRow(navigation, bounds, { 8, 8, 8, 8, 8, 8, 8, 8, 13 }, { 4, 6, 8 });
 
         auto controls = navigation;
-        controls.insert(controls.end() - 2, pitchNavigation.begin(), pitchNavigation.end());
-        layoutRow(controls, bounds, { 8, 8, 8, 8, 8, 8, 8, 8, 10, 10, 13, 13 }, { 4, 6, 8, 10 });
+        controls.insert(controls.end() - 1, pitchNavigation.begin(), pitchNavigation.end());
+        layoutRow(controls, bounds, { 8, 8, 8, 8, 8, 8, 8, 8, 10, 10, 13 }, { 4, 6, 8, 10 });
     }
 
     void navigateTime(int direction, bool byScreen)
@@ -2943,7 +2972,7 @@ private:
 #include "DrumInspector.inc"
 #include "DrumGrid.inc"
 
-    ju::StringArray getMenuBarNames() override { return { "FILE", "EDIT", "INSERT", "OPTIONS", "HELP", "SETTINGS" }; }
+    ju::StringArray getMenuBarNames() override { return { "FILE", "EDIT", "INSERT", "SETTINGS", "HELP" }; }
 
     ju::PopupMenu getMenuForIndex(int index, const ju::String&) override
     {
@@ -2965,20 +2994,17 @@ private:
                     lengths.addItem(midiLengthMenuBase + bars, ju::String(bars) + (bars == 1 ? " bar" : " bars"),
                                     true, bars == midiInsertBars);
                 menu.addSubMenu("MIDI Clip", lengths, canInsertMidi);
-                add({ synth, reverb, vst3 });
                 break;
             }
             case 3:
-                add({ devices, armAudio, armMidi, monitoringReport });
-                break;
-            case 4: add({ about }); break;
-            case 5:
             {
+                add({ devices, monitoringReport });
                 auto* master = edit ? drumMaster::find(*edit) : nullptr;
                 menu.addItem(enableDrumMasterMenuItem, "Enable Drum Master", master && editingStopped(),
                              master && master->isProcessing(false));
                 break;
             }
+            case 4: add({ about }); break;
             default: break;
         }
         return menu;
@@ -2994,7 +3020,7 @@ private:
                 updateControls();
             return;
         }
-        if (menu != 5 || item != enableDrumMasterMenuItem || !editingStopped())
+        if (menu != 3 || item != enableDrumMasterMenuItem || !editingStopped())
             return;
         auto* master = drumMaster::find(*edit);
         if (!master)
@@ -3033,7 +3059,6 @@ private:
             "New", "Open", "Save", "Save As", "Import Audio", "Export Audio", "Exit",
             "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete",
             "Audio Track", "MIDI Track", "MIDI Item", "Audio and MIDI Devices", "About SimpleDAW",
-            "Arm Audio Input", "Arm MIDI Input", "Add MIDI Synth", "Add Reverb", "Load VST3",
             "Locate File", "Audio Monitoring Report", "Play / Stop", "Record", "Import MIDI", "Cancel ruler gesture"
         };
         if (id < newProject || id > cancelRulerGesture)
@@ -3045,8 +3070,6 @@ private:
         info.setInfo(name, name, "SimpleDAW", 0);
         const auto stopped = edit && !edit->getTransport().isPlaying();
         const auto* track = trackAt(selection);
-        const auto* target = actionTrack();
-        const bool ordinaryTrack = target && !drumMaster::isDrum(*target);
         switch (id)
         {
             case saveProject: case saveProjectAs: case exportAudio: info.setActive(stopped); break;
@@ -3061,14 +3084,10 @@ private:
             case locateFile:
                 info.setActive(stopped && activeEditingArea() == EditingArea::timeline && missingWave(selectedClip()));
                 break;
-            case audioTrack: case midiTrack: info.setActive(stopped && canAddTrack()); break;
-            case armAudio: info.setActive(edit && !edit->getTransport().isRecording() && ordinaryTrack); break;
+            case audioTrack: case midiTrack: info.setActive(editingStopped() && canAddTrack()); break;
             case importMidiFile: info.setActive(stopped && track); break;
             case importAudio: info.setActive(stopped && track && !drumMaster::isDrum(*track)); break;
-            case armMidi: case synth: info.setActive(stopped && ordinaryTrack); break;
             case midiItem: info.setActive(stopped && track && !drumMaster::isLane(*track)); break;
-            case reverb: case vst3:
-                info.setActive(stopped && target); break;
             case playStop: case startRecording: info.setActive(edit != nullptr); break;
             case cancelRulerGesture:
                 info.setActive(draggingRange || pressedRulerHandle != RulerHandle::none);
@@ -3129,26 +3148,6 @@ private:
             case monitoringReport: showMonitoringReport(); break;
             case about: ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon,
                 "About SimpleDAW", ju::String(applicationTitle) + "\nJUCE and Tracktion Engine"); break;
-            case armAudio: armInput(false); break;
-            case armMidi: armInput(true); break;
-            case synth:
-                if (auto* track = actionTrack(); track && !drumMaster::isDrum(*track))
-                    report(insertBuiltIn<te::FourOscPlugin>(*track, true) ? "Synth inserted" : "Could not insert synth");
-                break;
-            case reverb:
-                if (auto* track = actionTrack())
-                {
-                    if (audioInserts(track).size() >= 8)
-                        report("The track has eight or more audio inserts");
-                    else
-                    {
-                        edit->getUndoManager().beginNewTransaction("Add Reverb");
-                        report(insertBuiltIn<te::ReverbPlugin>(*track, false, audioInsertIndex(*track))
-                            ? "Reverb inserted" : "Could not insert reverb");
-                    }
-                }
-                break;
-            case vst3: loadVst3(); break;
             case playStop: if (edit && edit->getTransport().isPlaying()) stop(); else play(); break;
             case startRecording: record(); break;
             default: return false;
@@ -4854,6 +4853,16 @@ private:
         updateControls();
     }
 
+    static bool canInsertInstrument(te::AudioTrack& track)
+    {
+        if (drumMaster::isDrum(track) || trackType(track) != TrackType::midi)
+            return false;
+        for (auto* plugin : track.pluginList)
+            if (plugin->isSynth())
+                return false;
+        return true;
+    }
+
     static int audioInsertIndex(te::AudioTrack& track)
     {
         auto* eq = trackEQ(&track);
@@ -5121,9 +5130,25 @@ private:
         return ju::Colour(colours[index % static_cast<int>(std::size(colours))]);
     }
 
+    te::TrackInsertPoint newTrackInsertPoint()
+    {
+        const auto tracks = visibleTracks();
+        for (int row = tracks.size(); --row >= 0;)
+        {
+            auto* track = tracks[row];
+            if (!actionSelection.tracks.contains(track->itemID) && !trackHasClipContext(*track))
+                continue;
+            if (drumMaster::isDrum(*track))
+                if (auto* master = drumMaster::find(*edit))
+                    track = master;
+            return te::TrackInsertPoint(*track, false);
+        }
+        return te::TrackInsertPoint::getEndOfTracks(*edit);
+    }
+
     void addTrack(bool midi)
     {
-        if (!ready())
+        if (!ready() || !editingStopped())
             return;
         const auto tracks = visibleTracks();
         const auto count = std::count_if(tracks.begin(), tracks.end(),
@@ -5131,7 +5156,7 @@ private:
         if (!canAddTrack())
             return report("Track limit reached");
         edit->getUndoManager().beginNewTransaction(midi ? "Add MIDI track" : "Add audio track");
-        if (auto track = edit->insertNewAudioTrack(te::TrackInsertPoint::getEndOfTracks(*edit), nullptr))
+        if (auto track = edit->insertNewAudioTrack(newTrackInsertPoint(), nullptr))
         {
             track->state.setProperty(trackTypeProperty, trackTypeName(midi ? TrackType::midi : TrackType::audio),
                                      &edit->getUndoManager());
@@ -6220,7 +6245,7 @@ private:
         g.fillRect(0, 0, width, rulerHeight);
         g.setFont(ju::FontOptions(14.0f, ju::Font::bold));
         g.setColour(ju::Colours::white);
-        g.drawText("TRACKS", 10, 0, headerWidth, rulerHeight, ju::Justification::centredLeft);
+        g.drawText("TRACKS", 10, 0, headerWidth, 56, ju::Justification::centredLeft);
         if (!edit)
         {
             g.drawText("Choose File > New or Open", area, ju::Justification::centred);
@@ -7016,6 +7041,8 @@ private:
         loopButton->setToggleState(edit && edit->getTransport().looping.get(), ju::dontSendNotification);
         clickButton->setToggleState(edit && edit->clickTrackEnabled.get(), ju::dontSendNotification);
         countButton->setToggleState(edit && edit->getCountInMode() != te::Edit::CountIn::none, ju::dontSendNotification);
+        for (auto* control : trackCreationButtons)
+            control->setEnabled(editingStopped() && canAddTrack());
         heightButton->setButtonText(panels.tallTracks ? "MAX" : "MIN");
         followButton->setToggleState(follow, ju::dontSendNotification);
         if (edit)
@@ -7064,6 +7091,12 @@ private:
             inspectorDetails = "CLIP";
         auto* inspectorTrack = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
         auto* inspectorClip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
+        const auto trackState = inspectorTrack ? inspectorTrack->state : ju::ValueTree{};
+        const auto clipState = inspectorClip ? inspectorClip->state : ju::ValueTree{};
+        for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorEQ[0], &inspectorEQ[1], &inspectorEQ[2] })
+            slider->setParameterContext(trackState);
+        for (auto* slider : { &inspectorGain, &inspectorFadeIn, &inspectorFadeOut, &inspectorVelocity, &inspectorTranspose })
+            slider->setParameterContext(clipState);
         const auto inspectorRole = inspectorClip ? cloneRole(*inspectorClip) : CloneRole::independent;
         if (inspectorTrack)
         {
@@ -7422,11 +7455,11 @@ private:
     ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;
     ju::ComboBox inspectorOutput, inspectorAutomation;
-    std::array<ju::Slider, 3> inspectorEQ;
+    std::array<ParameterSlider, 3> inspectorEQ;
     std::vector<ju::Component*> trackInputButtons, heightInspectorButtons, colourInspectorButtons;
     std::vector<ju::Component*> trackInspectorToggles;
-    ju::Slider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
-    ju::Slider inspectorVelocity, inspectorTranspose;
+    ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
+    ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
     ju::ImageComponent outgoingEditor;
     EffectsEditor effectsEditor { [this] { return edit.get(); }, [this] { closeEffectsEditor(); } };
@@ -7456,6 +7489,7 @@ private:
         *clickButton = nullptr, *countButton = nullptr, *heightButton = nullptr, *followButton = nullptr;
     ju::TextButton *undoButton = nullptr, *redoButton = nullptr;
     std::vector<ju::Component*> first, second, panelButtons, historyButtons, inspectorButtons, navigation, pitchNavigation;
+    std::vector<ju::Component*> trackCreationButtons, workspaceHeightButtons;
     ju::Rectangle<int> navigationBounds;
     std::array<ActionGroup, 3> actionGroups;
     std::vector<ActionButton> actionButtons;
