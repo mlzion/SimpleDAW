@@ -323,6 +323,7 @@ public:
             stopAudition();
         if (!editable || (active && !focused))
         {
+            previousClick = {};
             stopAudition();
             if (gesture != Gesture::none || (active && !focused))
                 cancelGesture();
@@ -1135,6 +1136,7 @@ private:
     {
         if (!isVisible())
         {
+            previousClick = {};
             stopAudition();
             cancelGesture();
             playbackCursor.reset();

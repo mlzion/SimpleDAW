@@ -101,7 +101,7 @@
         ju::ValueTree velocityTarget;
         bool velocityBox = false;
         bool rightPress = false, rightPan = false, rightWheel = false, dragged = false, selecting = false;
-        std::optional<DrumStep> pressedStep;
+        std::optional<DrumStep> pressedStep, previousClick, deleteStep;
         std::vector<GridNote> velocityOriginals, velocityPreview;
         std::vector<GridNote> movePreview;
         std::vector<ju::ValueTree> displaced;
@@ -141,7 +141,7 @@
             drumPreviousTimelineScale = pixelsPerSecond;
             drumPreviousFirstRow = firstRow;
         }
-        hideDrumEditor();
+        hideDrumEditor(false);
         drumPatternID = clip.itemID;
         actionSelection.clips = { clip.itemID };
         inspectorContext = EditingArea::timeline;
@@ -165,7 +165,7 @@
             slideEditorIn(drumEditor);
     }
 
-    void hideDrumEditor()
+    void hideDrumEditor(bool restoreView = true)
     {
         if (!drumPatternID.isValid())
             return;
@@ -174,10 +174,18 @@
         drumPatternID = {};
         drumSteps.clear();
         drumPasteStep.reset();
+        drumEditor.previousClick.reset();
         resetDrumGesture();
         closeDrumPopup();
         if (actionSelection.requestedArea == EditingArea::window)
             actionSelection.requestedArea = EditingArea::timeline;
+        if (restoreView)
+        {
+            viewStart = drumPreviousViewStart;
+            pixelsPerSecond = drumPreviousTimelineScale;
+            firstRow = drumPreviousFirstRow;
+            resized();
+        }
     }
 
     void closeDrumEditor()
@@ -185,10 +193,6 @@
         const auto id = drumPatternID;
         const auto outgoing = drumEditor.createComponentSnapshot(drumEditor.getLocalBounds());
         hideDrumEditor();
-        viewStart = drumPreviousViewStart;
-        pixelsPerSecond = drumPreviousTimelineScale;
-        firstRow = drumPreviousFirstRow;
-        resized();
         actionSelection.requestedArea = EditingArea::timeline;
         if (edit)
             if (auto* clip = te::findClipForID(*edit, id))
@@ -238,6 +242,7 @@
         if (!editingStopped())
         {
             closeDrumPopup();
+            drumEditor.previousClick.reset();
             if (drumAnchor)
                 resetDrumGesture();
         }
@@ -877,6 +882,7 @@
         drumAnchor.reset();
         drumSelectionBox = {};
         drumEditor.pressedStep.reset();
+        drumEditor.deleteStep.reset();
         drumEditor.velocityStep.reset();
         drumEditor.velocityTarget = {};
         drumEditor.velocityBox = false;
@@ -893,6 +899,7 @@
     void drumMouseDown(const ju::MouseEvent& event)
     {
         resetDrumGesture();
+        const auto previousClick = std::exchange(drumEditor.previousClick, std::nullopt);
         auto* clip = selectedDrumPattern();
         if (!clip)
             return;
@@ -938,7 +945,13 @@
                 drumLaneID = lane->itemID;
         if (cell && event.getNumberOfClicks() > 1)
         {
-            openDrumPopup(*cell);
+            if (event.mods.isShiftDown())
+                openDrumPopup(*cell);
+            else if (hit && previousClick == hit)
+            {
+                drumAnchor = point;
+                drumEditor.deleteStep = hit;
+            }
             return;
         }
         drumEditor.velocityBox = grid && point.y >= drumEditor.rowBottom() && !laneHit;
@@ -1043,7 +1056,7 @@
     void drumDrag(ju::Point<int> point)
     {
         auto* clip = selectedDrumPattern();
-        if (!clip || !drumAnchor || !editingStopped())
+        if (!clip || !drumAnchor || !editingStopped() || drumEditor.deleteStep)
             return;
         if (drumEditor.velocityStep)
         {
@@ -1111,7 +1124,12 @@
             auto model = makeDrumEditor(*clip);
             const DrumPattern pattern(*clip, model);
             const auto dragged = drumEditor.dragged || event.getDistanceFromDragStart() >= 4;
-            if (dragged)
+            if (const auto step = drumEditor.deleteStep)
+            {
+                if (!dragged && !pattern.hits(*step).empty() && pattern.toggle(*step))
+                    drumSteps.erase(*step);
+            }
+            else if (dragged)
             {
                 drumDrag(event.getPosition());
                 if (!drumEditor.velocityPreview.empty())
@@ -1131,7 +1149,11 @@
                     drumSteps.insert(*step);
             }
             else if (drumEditor.pressedStep)
+            {
                 drumSteps = { *drumEditor.pressedStep };
+                if (!drumEditor.velocityStep)
+                    drumEditor.previousClick = drumEditor.pressedStep;
+            }
             else if (!drumEditor.selecting && !drumEditor.velocityStep)
                 if (const auto cell = drumCellAt(*drumAnchor); cell && pattern.hits(cell->step).empty())
                     drumEditor.drawPreview.insert(cell->step);

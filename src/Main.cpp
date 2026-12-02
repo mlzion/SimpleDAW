@@ -1100,6 +1100,14 @@ private:
     {
         Window() : DocumentWindow(applicationTitle, ju::Colours::black, allButtons) {}
         void closeButtonPressed() override { ju::JUCEApplication::getInstance()->systemRequestedQuit(); }
+        void activeWindowStatusChanged() override
+        {
+            ju::DocumentWindow::activeWindowStatusChanged();
+            if (!isActiveWindow())
+                if (auto* gui = dynamic_cast<MainGui*>(getContentComponent()))
+                    gui->cancelRulerInteraction();
+        }
+
     };
 
     std::unique_ptr<te::Engine> engine;

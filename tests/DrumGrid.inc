@@ -120,10 +120,10 @@
             return false;
 
         gesture(cell, cell, left);
-        gesture(cell, cell, left, 2);
+        gesture(cell, cell, left | ju::ModifierKeys::shiftModifier, 2);
         settle();
         if (!check(gui.drumPopup.isVisible() && gui.drumSubdivisionButtons[0].getToggleState()
-            && !gui.drumSubdivisionButtons[1].getToggleState(), "double-click opens subdivisions without deleting the hit"))
+            && !gui.drumSubdivisionButtons[1].getToggleState(), "Shift double-click opens subdivisions without deleting the hit"))
             return false;
         gui.drumSubdivisionButtons[1].onClick();
         const auto hitState = [&] {
@@ -139,6 +139,24 @@
         if (!check(hitState().size() == 1 && hitState().front().length == DrumPattern::step, "subdivision undo is atomic"))
             return false;
         gui.useHistory(true);
+
+        gui.drumEditor.mode.setToggleState(true, ju::dontSendNotification);
+        gesture(cell, cell, left);
+        gesture(cell, cell, left, 2);
+        if (!check(hitState().empty() && clip->getSequence().getNotes().size() == 1,
+                   "double-click deletes only the targeted step and its subdivisions in Select"))
+            return false;
+        gui.useHistory(false);
+        if (!check(hitState().size() == 2, "one Undo restores both subdivisions"))
+            return false;
+        gui.drumEditor.mode.setToggleState(false, ju::dontSendNotification);
+        const auto emptyStep = visible[4].bounds.getCentre();
+        gesture(emptyStep, emptyStep, left);
+        gesture(emptyStep, emptyStep, left, 2);
+        if (!check(clip->getSequence().getNotes().size() == 4,
+                   "double-click empty space performs only the normal first insertion"))
+            return false;
+        gui.useHistory(false);
 
         const auto unchanged = gui.makeDrumEditor(*clip).notes();
         gui.drumEditor.mouseWheelMove(event(next, next, 0), { 0.05f, 1.0f, false, false, false });

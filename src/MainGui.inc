@@ -781,6 +781,15 @@ public:
         host.addKeyListener(commandManager.getKeyMappings());
     }
 
+    void cancelRulerInteraction()
+    {
+        if (!draggingRange && pressedRulerHandle == RulerHandle::none)
+            return;
+        resetRulerDrag();
+        arrangement.repaint();
+        commandManager.commandStatusChanged();
+    }
+
     void showAudioStartupStatus(const ju::String& message) { report(message); }
 
     bool prepareToQuit()
@@ -3066,8 +3075,7 @@ private:
         switch (invocation.commandID)
         {
             case cancelRulerGesture:
-                resetRulerDrag();
-                arrangement.repaint();
+                cancelRulerInteraction();
                 break;
             case newProject: chooseProject(true); break;
             case openProject: chooseProject(false); break;
