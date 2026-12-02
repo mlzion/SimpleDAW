@@ -10,6 +10,8 @@ The dated PDFs are historical reference documents. The index records subsequent 
 
 ## Current Master Specification amendment
 
+- [Musical Editor Mouse Interaction Standard](musical-editor-mouse-interaction.md) (owner-approved WF1B addendum)
+
 - [MIDI track routing](midi-track-routing.md) — approved amendment to Master Specification sections 8 and 14. Governs Setup, both Inspectors, Piano Roll audition, MIDI import and saved-project compatibility.
 
 ## Implementation status and historical handoffs

@@ -13,3 +13,12 @@ WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The 
 | W07–W29 | Source register unavailable in the repository | Deferred. Restore authoritative entries when available. |
 
 [WF1A design reconciliation and owner acceptance](testing/wf1a-integration.md)
+
+## Authorized WF1B amendments
+
+| WF1B entry | Current owner-approved requirement |
+| --- | --- |
+| W02 | Draw-mode click insertion and deletion. Reserve Piano Roll double-click and retain unmodified drum double-click for subdivisions. |
+| W04 | Common velocity panel click, marquee, drag and navigation gestures in both editor modes. |
+
+The original WF1A entries above retain their historical numbering. The full authoritative W01–W29 register is still required from the owner. [Approved addendum](specifications/musical-editor-mouse-interaction.md)

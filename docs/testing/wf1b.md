@@ -13,9 +13,9 @@ The authoritative WF0 foundation audit and complete W01–W29 workflow register 
 | ID | Implemented behavior | Transport |
 | --- | --- | --- |
 | W01 | A new drum hit uses the editor's last committed velocity. A group drag remembers the final velocity of the directly adjusted step. The preference survives clip and editor changes within the current project and resets to the existing drum default of 100 on project change. Subdivisions retain their step velocity. | Stopped, existing velocity guard |
-| W02 | Plain double-click deletes the note or drum step targeted by the first click. A drum step includes its subdivisions. Shift+double-click retains the drum subdivision popup. The first click on an occupied target only performs ordinary selection and audition. An empty-space double-click has only the ordinary first-click behavior. | Stopped, existing edit guard |
+| W02 | Draw left-click inserts or deletes the targeted event. Left-drag moves or resizes. Select left-click selects. Plain drum double-click opens subdivisions without changing hits. Piano Roll double-click is reserved. | Stopped, existing edit guard |
 | W03 | A light blue inner outline identifies the parent of selected clips or the focused editor clip. The active editing area retains its existing border, independent selection, Inspector context and UAT dispatch. | Passive display and existing focus behavior in all states |
-| W04 | Drag from empty velocity-panel space to select visible bars and the underlying events. Dragging a bar retains velocity adjustment. Group changes use one bounded relative delta and one undo transaction. | Stopped, existing editing guard |
+| W04 | Both modes support left-click selection, right-click toggle, either-button velocity drag and left-drag marquee from empty velocity panel space. Group changes use one bounded relative delta and one Undo transaction. | Stopped, existing editing guard |
 | W05 | Right-click the existing time window badge to fit selected clips to their exact outer bounds. Selection, cursor and focus are unchanged. The operation uses the existing stopped-state range setter and retains loop and punch rules. | Stopped |
 | W06 | The pressed ruler control uses amber until release, cancellation or target loss. The independent playback cursor keeps its existing treatment. | Stopped for active ruler gestures; passive playback cursor unchanged |
 | W07 | Opening the Drum Pattern Editor reveals its parent row above the dock and brings the clip into view where possible. Track List and Timeline remain vertically synchronized. Closing restores the previous arrangement zoom and scroll position. | Existing editor navigation and reveal behavior; no new model edits during playback or recording |
@@ -25,7 +25,7 @@ Note and hit mutations run on the message thread through the shared linked MIDI 
 ## Owner acceptance checklist
 
 1. Draw a drum hit, adjust it, and draw another. Change a group and verify new hits use the directly adjusted hit's final value. Close and reopen the editor, then open a different project to check the reset.
-2. In both Draw and Select, double-click an existing note and an existing drum step. Verify only the targeted event is deleted, including subdivisions in the targeted drum step, and test Undo/Redo and a linked clip. Double-click empty space and drag the second press to check cancellation. Use Shift+double-click to open drum subdivisions.
+2. In Draw, single-click an event to delete it, then confirm Undo/Redo and linked propagation. Drag instead and verify movement or edge resizing. In both modes, double-click an occupied drum step without modifiers and verify that subdivisions open with the pattern intact. Verify that Select clicks leave events intact.
 3. Select a clip, open its editor, and click a track. Check the light blue parent outline, active area and Inspector context. Try UAT commands in each area.
 4. Marquee two different-velocity bars from empty panel space. Drag one selected bar to each velocity limit and check both values, common delta, one Undo and linked propagation.
 5. With a visible time window, right-click its badge for one and several off-grid selected clips. Verify exact bounds, unchanged cursor and focus, and no change when no clips are selected. Hold each ruler handle, then release or press Escape to check the amber indication.
@@ -50,3 +50,20 @@ The AppImage, source archive and debug symbols were produced from `e644bf9072365
 - The offline X11 package suite passed 100 New and 100 Open cancellation cycles, native startup/shutdown, Import Audio and MIDI, Save As, export, drum sample selection and relink, New/Open after a backend change, and read-only payload verification.
 
 WF1B's direct ALSA hardware, Plasma Wayland, physical input and direct FUSE qualification remain open. The earlier owner's PipeWire-mediated CB1 acceptance and independently verified software fixtures are recorded above.
+
+## Approved mouse standard verification amendment
+
+The verification above applies to the preceding candidate. The current [Master Design addendum](../specifications/musical-editor-mouse-interaction.md) updates the following interactions. The source fixtures were updated, and execution of the amended Linux suite and native checks is pending.
+
+| Gesture family | Piano Roll coverage | Drum Pattern Editor coverage |
+| --- | --- | --- |
+| Draw insert and targeted deletion | Single-click and overlapping-note fixtures | Delayed single-click fixtures including subdivided deletion |
+| Move, resize and Select | Direct drawing, single and group movement and edge sizing, grid marquee and UAT fixtures | Grid selection and direct group movement fixtures. Resizing does not apply. |
+| Double-click and cancellation | Reserved second press and edit-focus cancellation fixtures | Unmodified subdivision popup in both modes, empty double-click and Escape fixtures |
+| Right-click and right-drag | Selection toggle, readout and bounded relative group fixture | Toggle, individual and group velocity fixtures |
+| Velocity panel | Marquee and independent adjustment with both buttons. Native click, drag and button arbitration remain pending. | Marquee fixture. Native click, drag and button arbitration remain pending. |
+| Wheel and middle button | Native navigation and reserved button checks remain pending. | Wheel regression fixture. Native navigation and reserved button checks remain pending. |
+| Remembered velocity and history | Remembered velocity, linked edit and Undo/Redo fixtures | Remembered velocity, linked edit and Undo/Redo fixtures |
+| Transport | Existing stopped-only mutation guards retained. Runtime qualification pending. | Existing stopped-only mutation guards retained. Runtime qualification pending. |
+
+For acceptance, repeat the velocity panel gestures in both modes. Check that each drag changes only the intended event or selected group, then verify that one Undo restores the values. Confirm middle-click has no editing effect and that both wheel axes navigate over the grid and velocity panel. Cancel a pending drum Draw click with Escape and a velocity drag by leaving editor focus.
