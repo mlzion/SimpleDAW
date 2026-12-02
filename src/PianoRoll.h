@@ -834,7 +834,7 @@ private:
             return;
         if (!limits.contains(grid.beat(static_cast<float>(point.x))) && (!inLane || right))
             return;
-        if (event.getNumberOfClicks() > 1 && (inLane || area.contains(point)))
+        if (!right && !inLane && area.contains(point) && event.getNumberOfClicks() > 1)
             return;
         velocityFromLane = inLane;
         anchor = point;
@@ -1073,7 +1073,8 @@ private:
                 selected.push_back(clicked.id);
         }
         if (!dragged && (gesture == Gesture::move || gesture == Gesture::resizeStart
-            || gesture == Gesture::resizeEnd || gesture == Gesture::velocity))
+            || gesture == Gesture::resizeEnd
+            || (gesture == Gesture::velocity && event.getNumberOfClicks() == 1)))
             selected = { clicked.id };
         cancelGesture();
         notify();

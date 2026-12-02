@@ -236,11 +236,14 @@
             + roll.canvas().getPosition();
         for (const auto button : { left, right })
         {
-            gesture(isolatedBar, isolatedBar.translated(0, 8), button);
+            const auto end = isolatedBar.translated(0, 8);
+            surface.mouseDown(mouse(surface, isolatedBar, isolatedBar, button, 2));
+            surface.mouseDrag(mouse(surface, end, isolatedBar, button, 2));
+            surface.mouseUp(mouse(surface, end, isolatedBar, button, 2));
             if (!check(notes()[0].velocity < originalNotes[0].velocity
                     && notes()[1].velocity == originalNotes[1].velocity
                     && roll.selectedNotes().size() == 1 && roll.selectedNotes().front().pitch == 64,
-                       "either button adjusts an unselected velocity bar independently"))
+                       "rapid second press still adjusts an unselected bar with either button"))
                 return false;
             gui.useHistory(false);
         }

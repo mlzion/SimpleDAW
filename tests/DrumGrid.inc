@@ -212,6 +212,20 @@
         if (!check(gui.drumSteps == std::set<DrumStep> { {36, 0}, {36, 1} },
                 "empty velocity-lane drag selects both visible hit bars"))
             return false;
+        const auto beforePanelDrag = gui.makeDrumEditor(*clip).notes();
+        const ju::Point<int> bar { cell.x, bottom - 10 };
+        for (const auto button : { left, right })
+        {
+            gesture(bar, bar.translated(0, 6), button, 2);
+            const auto adjusted = gui.makeDrumEditor(*clip).notes();
+            if (!check(adjusted.size() == beforePanelDrag.size()
+                && adjusted[0].velocity < beforePanelDrag[0].velocity
+                && adjusted.back().velocity - beforePanelDrag.back().velocity
+                    == adjusted[0].velocity - beforePanelDrag[0].velocity,
+                "rapid second press over a velocity bar still adjusts the group with either button"))
+                return false;
+            gui.useHistory(false);
+        }
         using Action = UniversalAction;
         const auto beforeMoves = gui.makeDrumEditor(*clip).notes();
         gesture(cell, next, left);

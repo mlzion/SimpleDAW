@@ -945,8 +945,8 @@
         drumEditor.rightPress = right;
         drumEditor.selecting = drumEditor.mode.getToggleState();
         const auto cell = drumCellAt(point);
-        const bool multiple = event.getNumberOfClicks() > 1;
-        const bool matchingClick = !right && multiple && cell && drumEditor.pendingClick
+        const bool multiple = !right && event.getNumberOfClicks() > 1;
+        const bool matchingClick = multiple && cell && drumEditor.pendingClick
             && drumEditor.pendingClick->step == cell->step;
         const bool originallyOccupied = matchingClick && !drumEditor.pendingClick->hits.empty();
         if (matchingClick)
@@ -961,8 +961,6 @@
             : cell && !pattern.hits(cell->step).empty() ? std::optional{cell->step} : std::nullopt;
         const bool grid = point.x >= drumNameWidth && point.x < drumEditor.gridRight()
             && point.y >= drumHeaderHeight && point.y < drumEditor.velocityBottom();
-        if (multiple && drumEditor.velocityFromLane)
-            return;
         if (right && !hit)
             return;
 
@@ -1216,7 +1214,8 @@
                 if (const auto cell = drumCellAt(*drumAnchor))
                     drumEditor.queueClick(cell->step, pattern.hits(cell->step));
             }
-            else if (drumEditor.pressedStep)
+            else if (drumEditor.pressedStep
+                && (!drumEditor.velocityFromLane || event.getNumberOfClicks() == 1))
                 drumSteps = { *drumEditor.pressedStep };
 
             if (!drumEditor.drawPreview.empty())
