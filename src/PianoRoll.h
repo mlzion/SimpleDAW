@@ -261,7 +261,10 @@ public:
         name.setMinimumHorizontalScale(0.75f);
         mode.setClickingTogglesState(true);
         mode.setTooltip("Switch between drawing notes and dragging a selection box");
-        mode.onClick = [this] { mode.setButtonText(mode.getToggleState() ? "SELECT" : "DRAW"); };
+        mode.onClick = [this] {
+            cancelGesture();
+            mode.setButtonText(mode.getToggleState() ? "SELECT" : "DRAW");
+        };
         snap.addItemList({ "Snap None", "Snap 1/4", "Snap 1/8", "Snap 1/16", "Snap 1/32" }, 1);
         snap.setSelectedId(4, ju::dontSendNotification);
         snap.onChange = [this] { notify(); };
@@ -304,7 +307,6 @@ public:
             stopAudition();
             cancelGesture();
             clip = target;
-            previousClick = {};
             selected.clear();
             playbackCursor.reset();
             followResumeTime = 0.0;
@@ -323,7 +325,6 @@ public:
             stopAudition();
         if (!editable || (active && !focused))
         {
-            previousClick = {};
             stopAudition();
             if (gesture != Gesture::none || (active && !focused))
                 cancelGesture();
@@ -403,7 +404,7 @@ public:
 private:
     friend class MainGui;
 
-    enum class Gesture { none, draw, move, resizeStart, resizeEnd, box, velocityBox, doubleDelete, velocity, rightVelocity, rightToggle };
+    enum class Gesture { none, draw, move, resizeStart, resizeEnd, box, velocityBox, velocity, rightVelocity };
     using G = NoteGrid;
 
     MidiNoteEditor mutation() const
@@ -795,7 +796,7 @@ private:
                 const auto bounds = grid.bounds(*it);
                 if (!bounds.contains(point.toFloat()))
                     continue;
-                if (contains(it->id) && resizeGesture(bounds, point, model.range()) != Gesture::move)
+                if (resizeGesture(bounds, point, model.range()) != Gesture::move)
                     cursorType = ju::MouseCursor::LeftRightResizeCursor;
                 break;
             }
@@ -818,7 +819,6 @@ private:
             return;
         const auto point = event.getPosition() - canvas().getPosition();
         const auto right = event.mods.isRightButtonDown();
-        rightPress = right;
         if (!right)
             focus();
         const auto area = noteArea();
@@ -833,24 +833,10 @@ private:
         if (point.x < G::keys || point.x >= area.getRight())
             return;
         if (!limits.contains(grid.beat(static_cast<float>(point.x))) && (!inLane || right))
-        {
-            rightPan = right && (area.contains(point) || inLane);
             return;
-        }
-        if (!right && !inLane && area.contains(point) && event.getNumberOfClicks() > 1)
-        {
-            if (previousClick.isValid() && editable)
-                for (const auto& note : model.notes())
-                    if (note.id == previousClick && grid.bounds(note).contains(point.toFloat()))
-                    {
-                        clicked = note;
-                        gesture = Gesture::doubleDelete;
-                        break;
-                    }
-            previousClick = {};
+        if (event.getNumberOfClicks() > 1 && (inLane || area.contains(point)))
             return;
-        }
-        previousClick = {};
+        velocityFromLane = inLane;
         anchor = point;
         const auto beat = grid.beat(static_cast<float>(point.x));
         if (!right && limits.contains(beat))
@@ -873,22 +859,21 @@ private:
                 continue;
             if (right)
                 focus();
-            rightPress = right;
             clicked = note;
             const bool wasSelected = contains(note.id);
             if (right)
             {
-                gesture = wasSelected ? Gesture::rightVelocity : Gesture::rightToggle;
-                if (wasSelected)
-                    originals = selectedNotes();
+                gesture = Gesture::rightVelocity;
+                originals = wasSelected ? selectedNotes() : std::vector<GridNote>{note};
             }
             else
             {
-                if (!wasSelected)
+                if (!inLane && !wasSelected && mode.getToggleState())
                     selected = { note.id };
                 gesture = inLane ? Gesture::velocity
-                    : wasSelected ? resizeGesture(bounds, point, limits) : Gesture::move;
-                originals = selectedNotes();
+                    : resizeGesture(bounds, point, limits);
+                deleteOnClick = !inLane && !mode.getToggleState();
+                originals = wasSelected ? selectedNotes() : std::vector<GridNote>{note};
                 if (!inLane)
                 {
                     audition(note.pitch, note.velocity);
@@ -899,8 +884,8 @@ private:
             return;
         }
         if (right)
-            rightPan = area.contains(point) || inLane;
-        else if (inLane)
+            return;
+        if (inLane)
         {
             gesture = Gesture::velocityBox;
             selected.clear();
@@ -921,8 +906,6 @@ private:
             return;
         const auto model = MidiNoteEditor(*clip);
         const auto limits = model.range();
-        if (gesture == Gesture::doubleDelete)
-            return;
         if (gesture == Gesture::velocityBox)
         {
             box = ju::Rectangle<int>(anchor, point).expanded(1)
@@ -1002,7 +985,7 @@ private:
         else if (gesture == Gesture::velocity || gesture == Gesture::rightVelocity)
         {
             const auto dy = anchor.y - point.y;
-            auto delta = gesture == Gesture::velocity ? ju::roundToInt(dy * 126.0 / (G::lane - 8)) : dy;
+            auto delta = velocityFromLane ? ju::roundToInt(dy * 126.0 / (G::lane - 8)) : dy;
             for (const auto& note : originals)
                 delta = std::clamp(delta, 1 - note.velocity, 127 - note.velocity);
             for (auto& note : preview)
@@ -1033,7 +1016,7 @@ private:
 
     void mouseDrag(const ju::MouseEvent& event) override
     {
-        if (!rightWheel && gesture != Gesture::none && (gestureDragged || event.getDistanceFromDragStart() >= 4))
+        if (gesture != Gesture::none && (gestureDragged || event.getDistanceFromDragStart() >= 4))
         {
             gestureDragged = true;
             updatePreview(event.getPosition() - canvas().getPosition(), true);
@@ -1043,23 +1026,21 @@ private:
 
     void mouseUp(const ju::MouseEvent& event) override
     {
-        if (!clip || gesture == Gesture::none || rightWheel)
+        if (!clip || gesture == Gesture::none)
         {
             cancelGesture();
             return;
         }
         const bool dragged = gestureDragged || event.getDistanceFromDragStart() >= 4;
-        if (gesture == Gesture::doubleDelete)
+        if (!dragged && editable && deleteOnClick)
         {
-            if (!dragged && editable && mutation().remove({ clicked.id }, "Delete MIDI note"))
+            if (mutation().remove({ clicked.id }, "Delete MIDI note"))
                 std::erase(selected, clicked.id);
             stopAudition();
             cancelGesture();
             notify();
             return;
         }
-        if (!dragged && (gesture == Gesture::move || gesture == Gesture::resizeStart || gesture == Gesture::resizeEnd))
-            previousClick = clicked.id;
         if (dragged)
             updatePreview(event.getPosition() - canvas().getPosition(), true);
         if (editable && !preview.empty())
@@ -1084,7 +1065,7 @@ private:
                     rememberedVelocity = previewFor(clicked).velocity;
             }
         }
-        if (!dragged && (gesture == Gesture::rightVelocity || gesture == Gesture::rightToggle))
+        if (!dragged && gesture == Gesture::rightVelocity)
         {
             if (contains(clicked.id))
                 std::erase(selected, clicked.id);
@@ -1098,22 +1079,12 @@ private:
         notify();
     }
 
-    void mouseWheelMove(const ju::MouseEvent& event, const ju::MouseWheelDetails& wheel) override
+    void mouseWheelMove(const ju::MouseEvent&, const ju::MouseWheelDetails& wheel) override
     {
         if (!clip)
             return;
-        if (rightPress)
-        {
-            rightWheel = true;
-            preview.clear();
-            velocityReadout.reset();
-            repaint();
-            if (rightPan)
-            {
-                scrollTime(-(wheel.deltaY != 0 ? wheel.deltaY : wheel.deltaX) * visibleBeats());
-                return;
-            }
-        }
+        stopAudition();
+        cancelGesture();
         if (wheel.deltaY != 0)
             scrollPitch(-ju::roundToInt(wheel.deltaY * 12));
         else if (wheel.deltaX != 0)
@@ -1132,11 +1103,27 @@ private:
         }
     }
 
+    void focusLost(FocusChangeType) override
+    {
+        stopAudition();
+        cancelGesture();
+        repaint();
+    }
+
+    bool keyPressed(const ju::KeyPress& key) override
+    {
+        if (key != ju::KeyPress::escapeKey || gesture == Gesture::none)
+            return false;
+        stopAudition();
+        cancelGesture();
+        repaint();
+        return true;
+    }
+
     void visibilityChanged() override
     {
         if (!isVisible())
         {
-            previousClick = {};
             stopAudition();
             cancelGesture();
             playbackCursor.reset();
@@ -1147,11 +1134,11 @@ private:
     void cancelGesture()
     {
         gesture = Gesture::none;
+        deleteOnClick = velocityFromLane = false;
         velocityReadout.reset();
         gestureDragged = false;
         originals.clear();
         preview.clear();
-        rightPress = rightWheel = rightPan = false;
         clicked = {};
         box = {};
         lastAudition = -1;
@@ -1164,7 +1151,6 @@ private:
     NoteGrid grid;
     Gesture gesture = Gesture::none;
     GridNote clicked {};
-    ju::ValueTree previousClick;
     ju::Point<int> anchor;
     ju::Rectangle<int> box;
     struct VelocityReadout { int value; ju::Point<int> pointer; int low, high; };
@@ -1173,9 +1159,8 @@ private:
     double editCursor = 0.0, followResumeTime = 0.0, rememberedLength = 0.25;
     static constexpr int defaultVelocity = 96;
     int lastAudition = -1, rememberedVelocity = defaultVelocity;
-    bool gestureDragged = false;
+    bool gestureDragged = false, deleteOnClick = false, velocityFromLane = false;
     std::vector<ju::ValueTree> selected;
-    bool rightPress = false, rightWheel = false, rightPan = false;
     std::vector<GridNote> originals, preview, clipboard;
     ju::Label name;
     ju::TextButton close { "×" }, mode { "DRAW" }, quantize { "QUANTIZE" };

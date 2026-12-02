@@ -120,10 +120,10 @@
             return false;
 
         gesture(cell, cell, left);
-        gesture(cell, cell, left | ju::ModifierKeys::shiftModifier, 2);
+        gesture(cell, cell, left, 2);
         settle();
         if (!check(gui.drumPopup.isVisible() && gui.drumSubdivisionButtons[0].getToggleState()
-            && !gui.drumSubdivisionButtons[1].getToggleState(), "Shift double-click opens subdivisions without deleting the hit"))
+            && !gui.drumSubdivisionButtons[1].getToggleState(), "Double-click opens subdivisions without deleting the hit"))
             return false;
         gui.drumSubdivisionButtons[1].onClick();
         const auto hitState = [&] {
@@ -143,26 +143,46 @@
         gui.drumEditor.mode.setToggleState(true, ju::dontSendNotification);
         gesture(cell, cell, left);
         gesture(cell, cell, left, 2);
+        if (!check(gui.drumPopup.isVisible() && hitState().size() == 2,
+                   "Select double-click opens subdivisions without changing hits"))
+            return false;
+        gui.closeDrumPopup();
+        gui.drumEditor.mode.setToggleState(false, ju::dontSendNotification);
+        gesture(cell, cell, left);
+        settle();
         if (!check(hitState().empty() && clip->getSequence().getNotes().size() == 1,
-                   "double-click deletes only the targeted step and its subdivisions in Select"))
+                   "Draw click deletes only the targeted step and its subdivisions"))
             return false;
         gui.useHistory(false);
         if (!check(hitState().size() == 2, "one Undo restores both subdivisions"))
             return false;
-        gui.drumEditor.mode.setToggleState(false, ju::dontSendNotification);
+        gesture(cell, cell, left);
+        gui.drumEditor.keyPressed(ju::KeyPress(ju::KeyPress::escapeKey));
+        settle();
+        if (!check(hitState().size() == 2, "Escape cancels a pending Draw deletion"))
+            return false;
         const auto emptyStep = visible[4].bounds.getCentre();
         gesture(emptyStep, emptyStep, left);
         gesture(emptyStep, emptyStep, left, 2);
-        if (!check(clip->getSequence().getNotes().size() == 4,
-                   "double-click empty space performs only the normal first insertion"))
+        settle();
+        if (!check(clip->getSequence().getNotes().size() == 3,
+                   "double-click on an empty drum step leaves the pattern intact"))
             return false;
-        gui.useHistory(false);
+        gui.drumEditor.mode.setToggleState(true, ju::dontSendNotification);
 
         const auto unchanged = gui.makeDrumEditor(*clip).notes();
         gui.drumEditor.mouseWheelMove(event(next, next, 0), { 0.05f, 1.0f, false, false, false });
         if (!check(gui.makeDrumEditor(*clip).notes() == unchanged, "wheel scrolls without adjusting velocity"))
             return false;
 
+        gesture(next, next, left);
+        gesture(cell, cell.translated(0, -8), right);
+        if (!check(hitState()[0].velocity == 108 && hitState()[1].velocity == 108
+                && clip->getSequence().getNotes().getLast()->getVelocity() == 100
+                && gui.drumSteps == std::set<DrumStep> { {36, 1} },
+                "right drag adjusts an unselected step independently without toggling selection"))
+            return false;
+        gui.useHistory(false);
         gesture(cell, cell, left);
         gesture(cell, cell.translated(0, -12), right);
         if (!check(hitState()[0].velocity == 112 && hitState()[1].velocity == 112
@@ -177,7 +197,10 @@
             "right drag applies one relative delta to the group"))
             return false;
         const auto rememberedCell = visible[3].bounds.getCentre();
+        gui.drumEditor.mode.setToggleState(false, ju::dontSendNotification);
         gesture(rememberedCell, rememberedCell, left);
+        settle();
+        gui.drumEditor.mode.setToggleState(true, ju::dontSendNotification);
         const auto rememberedNotes = gui.makeDrumEditor(*clip).notes();
         if (!check(std::any_of(rememberedNotes.begin(), rememberedNotes.end(), [](const auto& note) {
                     return note.start == .75 && note.velocity == 108;

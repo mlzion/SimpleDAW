@@ -187,12 +187,9 @@
         const auto originalNotes = notes();
         const auto notePoint = at(0.13, 60);
         const auto doublePress = mouse(surface, notePoint, notePoint, left, 2);
-        roll.mode.setToggleState(true, ju::dontSendNotification);
         gesture(notePoint, notePoint);
-        surface.mouseDown(doublePress);
-        surface.mouseUp(doublePress);
         if (!check(notes().size() == 1 && notes().front().id == originalNotes[1].id,
-                   "Select double-click deletes only the directly hit note"))
+                   "Draw click deletes only the directly hit note"))
             return false;
         gui.useHistory(false);
         if (!check(notes() == originalNotes, "one Undo restores the deleted note"))
@@ -201,20 +198,19 @@
         if (!check(notes().size() == 1, "one Redo reapplies deletion"))
             return false;
         gui.useHistory(false);
+        roll.mode.setToggleState(true, ju::dontSendNotification);
         gesture(notePoint, notePoint);
         surface.mouseDown(doublePress);
-        surface.mouseDrag(mouse(surface, notePoint.translated(14, 0), notePoint, left, 2));
-        surface.mouseUp(mouse(surface, notePoint.translated(14, 0), notePoint, left, 2));
-        if (!check(notes() == originalNotes, "dragging the second press cancels deletion"))
+        surface.mouseUp(doublePress);
+        if (!check(notes() == originalNotes, "Select double-click leaves notes intact"))
             return false;
+        roll.mode.setToggleState(false, ju::dontSendNotification);
         gui.edit->getUndoManager().beginNewTransaction("Overlapping note fixture");
         clip->getSequence().addNote(60, te::BeatPosition::fromBeats(0.125),
                                     te::BeatDuration::fromBeats(0.25), 71, 0, &gui.edit->getUndoManager());
         const auto overlap = at(0.2, 60);
         gesture(overlap, overlap);
-        surface.mouseDown(mouse(surface, overlap, overlap, left, 2));
-        surface.mouseUp(mouse(surface, overlap, overlap, left, 2));
-        if (!check(notes() == originalNotes, "double-click deletes only the top overlapping note"))
+        if (!check(notes() == originalNotes, "Draw click deletes only the top overlapping note"))
             return false;
         gui.useHistory(false);
         gui.useHistory(false);
@@ -228,6 +224,7 @@
                    "empty double-click draws only the ordinary first note"))
             return false;
         gui.useHistory(false);
+        roll.mode.setToggleState(true, ju::dontSendNotification);
         const auto lane = roll.canvas().getY() + roll.laneY();
         gesture({at(0.0, 60).x + 12, lane + 3}, {at(1.1, 64).x, lane + 48});
         if (!check(roll.selectedNotes().size() == 1 && roll.selectedNotes().front().pitch == 64
@@ -235,6 +232,18 @@
                 "velocity marquee selects the bar and keeps the parent highlighted under editor focus"))
             return false;
 
+        const auto isolatedBar = roll.velocityHandle(notes()[0]).getCentre().roundToInt()
+            + roll.canvas().getPosition();
+        for (const auto button : { left, right })
+        {
+            gesture(isolatedBar, isolatedBar.translated(0, 8), button);
+            if (!check(notes()[0].velocity < originalNotes[0].velocity
+                    && notes()[1].velocity == originalNotes[1].velocity
+                    && roll.selectedNotes().size() == 1 && roll.selectedNotes().front().pitch == 64,
+                       "either button adjusts an unselected velocity bar independently"))
+                return false;
+            gui.useHistory(false);
+        }
         gesture(at(0.1, 60), at(0.1, 60), right);
         if (!check(roll.selectedNotes().size() == 2 && gui.canDispatch(Action::copy) && gui.canDispatch(Action::right) && !gui.canDispatch(Action::endPlus),
                    "right click adds a note to selection, with MOVE and single-note SIZE rules"))
@@ -456,10 +465,10 @@
             roll.mouseDown(event);
             roll.mouseUp(event);
         };
+        roll.mode.setToggleState(false, ju::dontSendNotification);
         click(1);
-        click(2);
         if (!check(parentSequence.getNotes().size() == 1 && clonedSequence.getNotes().size() == 1
-                && nonNotesIntact(parent) && nonNotesIntact(*clone), "double-click deletion follows linked clips"))
+                && nonNotesIntact(parent) && nonNotesIntact(*clone), "Draw click deletion follows linked clips"))
             return false;
         gui.useHistory(false);
         if (!check(parentSequence.getNotes().size() == 2 && clonedSequence.getNotes().size() == 2,
