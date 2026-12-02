@@ -1,6 +1,6 @@
 # WF1A workflow register
 
-WF1A integrates the existing foundations below. New W01–W29 implementation and WF1B await owner acceptance and authorization. Existing experimental decisions are available in the [CB2 history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md).
+WF1A integrates the existing foundations below. New W01–W29 implementation and WF1B await owner acceptance and authorization. The complete WF0 audit and authoritative W01–W29 register have been requested for reconciliation. Existing experimental decisions are available in the [CB2 history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md).
 
 | ID | Existing baseline carried into WF1A | Status |
 | --- | --- | --- |

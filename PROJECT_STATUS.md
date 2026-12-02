@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF1A CB1 corrective candidate
+
+Owner acceptance of the initial WF1A build recorded 21/24 passes, with B03 stereo input selection and E04 ALSA startup reliability failing, and E02 Linux VST3 deferred. CB1 adds crash-resistant Linux audio startup, parallel mono/stereo capture routes and the Piano Roll label correction in draft PR #33. The Linux candidate at `86e831f` passed 18/18 CTests, software audio recovery and native JACK recording and playback, and packaged native X11 regression checks. Owner hardware retesting and the original failing profile remain pending. The complete WF0 audit and W01–W29 register are requested. [CB1 acceptance and retest](docs/testing/wf1a-cb1.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+
 ## v0.26.4 — WF1A integration foundation
 
 WF1A combines accepted MD0, the existing v0.26.3 direct gestures with permanent UAT, and the Linux L0 CB2 corrections. Draft PR #33 awaits owner live acceptance. The candidate at `9a211f4` passed 18/18 Linux CTests, native X11 editing and chooser checks, offline X11 and Weston/XWayland packaging checks, and JACK dummy recording/playback. The ALSA crash did not reproduce with software PCMs on CB2 or WF1A. Owner hardware verification remains open. [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33). WF1B and new W01–W29 implementation require separate authorization. [Integration and owner checklist](docs/testing/wf1a-integration.md) · [ALSA diagnostic](docs/testing/wf1a-alsa-diagnostic.md) · [Workflow register](docs/WORKFLOW_IMPROVEMENT_LOG.md)
