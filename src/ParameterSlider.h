@@ -56,7 +56,7 @@ public:
         {
             cancelClick();
             if (isEnabled())
-                ju::Slider::mouseDoubleClick(event);
+                setValue(getDoubleClickReturnValue(), ju::sendNotificationSync);
             return;
         }
         release.emplace(event);
@@ -90,7 +90,7 @@ private:
 
     void commitClick()
     {
-        if (press && release && isEnabled() && isVisible())
+        if (press && release && isEnabled() && isShowing())
         {
             const auto down = *press;
             const auto up = *release;

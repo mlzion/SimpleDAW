@@ -109,8 +109,10 @@
         if (!check(reset(gui.inspectorVolume, [&] { return std::abs(volume->getVolumeDb() + 8.0f) < 0.01f; })
                 && std::abs(volume->getVolumeDb()) < 0.01f, "volume reset applies with no first-click mutation"))
             return false;
+        if (!check(gui.save(), "save the reset to the project"))
+            return false;
         gui.useHistory(false);
-        if (!check(std::abs(volume->getVolumeDb() + 8.0f) < 0.01f, "one Undo restores pre-reset volume"))
+        if (!check(std::abs(volume->getVolumeDb() + 8.0f) < 0.01f, "one Undo restores pre-reset volume after saving"))
             return false;
         gui.useHistory(true);
         if (!check(std::abs(volume->getVolumeDb()) < 0.01f, "Redo restores the reset"))
