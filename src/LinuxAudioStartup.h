@@ -5,10 +5,10 @@
 #if JUCE_LINUX
 #include <cmath>
 
-class LinuxAudioStartup final : private ju::Timer, private ju::AudioIODeviceCallback
+class LinuxAudioStartup final : private juce::Timer, private juce::AudioIODeviceCallback
 {
 public:
-    LinuxAudioStartup(const ju::File& directory, const ju::String& command)
+    LinuxAudioStartup(const juce::File& directory, const juce::String& command)
         : pending(directory.getChildFile("AudioStartup.pending")),
           lastGood(directory.getChildFile("AudioLastGood.xml")),
           safe(command == "--safe-start"), restore(command == "--restore-last-good-audio")
@@ -22,7 +22,7 @@ public:
             manager->removeAudioCallback(this);
     }
 
-    bool initialise(ju::AudioDeviceManager& devices, const ju::XmlElement* settings)
+    bool initialise(juce::AudioDeviceManager& devices, const juce::XmlElement* settings)
     {
         manager = &devices;
         if (safe || (pending.exists() && !restore))
@@ -33,16 +33,16 @@ public:
         if (!pending.replaceWithText("Audio startup in progress\n"))
             return audioDisabled("could not write the startup marker");
 
-        std::unique_ptr<ju::XmlElement> recovered;
+        std::unique_ptr<juce::XmlElement> recovered;
         if (restore)
         {
-            recovered = ju::XmlDocument::parse(lastGood);
+            recovered = juce::XmlDocument::parse(lastGood);
             if (!recovered || !validSetup(*recovered))
                 return audioDisabled("no valid last-known-good audio setup");
             if (settings && settings->hasTagName("DEVICESETUP"))
             {
                 for (const auto* input : settings->getChildWithTagNameIterator("MIDIINPUT"))
-                    recovered->addChildElement(new ju::XmlElement(*input));
+                    recovered->addChildElement(new juce::XmlElement(*input));
                 for (const auto* attr : { "defaultMidiOutput", "defaultMidiOutputDevice" })
                     if (settings->hasAttribute(attr))
                         recovered->setAttribute(attr, settings->getStringAttribute(attr));
@@ -67,7 +67,7 @@ public:
         if (error.isNotEmpty() || devices.getCurrentAudioDevice() == nullptr)
             return audioDisabled(error.isEmpty() ? "no audio device opened" : error);
         opening = true;
-        startedAt = ju::Time::getMillisecondCounterHiRes();
+        startedAt = juce::Time::getMillisecondCounterHiRes();
         return true;
     }
 
@@ -80,10 +80,10 @@ public:
         }
     }
 
-    ju::String status() const { return startupStatus; }
+    juce::String status() const { return startupStatus; }
 
 private:
-    static bool validSetup(const ju::XmlElement& setup)
+    static bool validSetup(const juce::XmlElement& setup)
     {
         if (!setup.hasTagName("DEVICESETUP") || setup.getStringAttribute("deviceType").isEmpty())
             return false;
@@ -102,13 +102,13 @@ private:
         return true;
     }
 
-    static void log(const ju::String& message)
+    static void log(const juce::String& message)
     {
         std::fprintf(stderr, "SimpleDAW audio startup: %s\n", message.toRawUTF8());
         std::fflush(stderr);
     }
 
-    bool audioDisabled(const ju::String& reason)
+    bool audioDisabled(const juce::String& reason)
     {
         log(reason + "; leaving audio disabled");
         startupStatus = "Audio disabled. Choose a device in Options > Audio and MIDI Devices.";
@@ -121,7 +121,7 @@ private:
         auto* device = manager->getCurrentAudioDevice();
         if (!device || !device->isPlaying() || blocks < 3)
         {
-            if (opening && ju::Time::getMillisecondCounterHiRes() - startedAt >= 5000)
+            if (opening && juce::Time::getMillisecondCounterHiRes() - startedAt >= 5000)
             {
                 opening = false;
                 audioDisabled("audio callbacks did not start");
@@ -131,7 +131,7 @@ private:
         }
 
         const auto setup = manager->getAudioDeviceSetup();
-        ju::XmlElement snapshot("DEVICESETUP");
+        juce::XmlElement snapshot("DEVICESETUP");
         snapshot.setAttribute("deviceType", manager->getCurrentAudioDeviceType());
         snapshot.setAttribute("audioInputDeviceName", setup.inputDeviceName);
         snapshot.setAttribute("audioOutputDeviceName", setup.outputDeviceName);
@@ -151,25 +151,25 @@ private:
         }
     }
 
-    void audioDeviceAboutToStart(ju::AudioIODevice*) override { callbackBlocks = 0; }
+    void audioDeviceAboutToStart(juce::AudioIODevice*) override { callbackBlocks = 0; }
     void audioDeviceStopped() override { callbackBlocks = 0; }
 
     void audioDeviceIOCallbackWithContext(const float* const*, int, float* const* output,
                                           int channels, int frames,
-                                          const ju::AudioIODeviceCallbackContext&) override
+                                          const juce::AudioIODeviceCallbackContext&) override
     {
         for (int channel = 0; channel < channels; ++channel)
             if (output[channel])
-                ju::FloatVectorOperations::clear(output[channel], frames);
+                juce::FloatVectorOperations::clear(output[channel], frames);
         if (callbackBlocks.load(std::memory_order_relaxed) < 3)
             callbackBlocks.fetch_add(1, std::memory_order_relaxed);
     }
 
-    ju::File pending, lastGood;
+    juce::File pending, lastGood;
     bool safe, restore, opening = false;
-    ju::AudioDeviceManager* manager = nullptr;
+    juce::AudioDeviceManager* manager = nullptr;
     std::atomic<int> callbackBlocks { 0 };
     double startedAt = 0.0;
-    ju::String startupStatus, confirmed;
+    juce::String startupStatus, confirmed;
 };
 #endif

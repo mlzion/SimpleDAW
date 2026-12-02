@@ -5484,7 +5484,7 @@ private:
         {
             const auto& channels = wave->getChannels();
             ju::String label = input.getName();
-            if (const auto* device = engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+            if (auto* device = engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
             {
                 const auto names = device->getInputChannelNames();
                 ju::StringArray routeNames;
