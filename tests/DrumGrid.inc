@@ -85,6 +85,11 @@
         if (!check(gui.selectedDrumPattern() == clip && gui.drumGridHasFocus() && !gui.pianoRoll.isVisible(),
                    "double click opens the focused Drum Pattern Editor"))
             return false;
+        if (!check(gui.arrangement.getBottom() == gui.editingPanelArea.getY()
+                && gui.rowTop(0) + gui.rowHeight(0) <= gui.arrangement.getHeight()
+                && gui.trackHasClipContext(*master) && gui.drumGridHasFocus(),
+                "master row and clip remain above the dock with editor focus"))
+            return false;
         auto visible = cells(*clip);
         if (!check(visible.size() == 32 && visible.front().step.index == 0 && visible.back().step.index == 31,
                    "four bars initially display 32 steps aligned to the timeline"))
@@ -152,6 +157,19 @@
             && hitState()[0].velocity == 108 && hitState()[1].velocity == 108
             && clip->getSequence().getNotes().getLast()->getVelocity() == 96,
             "right drag applies one relative delta to the group"))
+            return false;
+        const auto rememberedCell = visible[3].bounds.getCentre();
+        gesture(rememberedCell, rememberedCell, left);
+        const auto rememberedNotes = gui.makeDrumEditor(*clip).notes();
+        if (!check(std::any_of(rememberedNotes.begin(), rememberedNotes.end(), [](const auto& note) {
+                    return note.start == .75 && note.velocity == 108;
+                }), "new hit uses the directly adjusted drum velocity"))
+            return false;
+        gui.useHistory(false);
+        const auto bottom = gui.drumEditor.velocityBottom();
+        gesture({cell.x - 10, bottom - NoteGrid::lane + 2}, {next.x + 5, bottom - 6}, left);
+        if (!check(gui.drumSteps == std::set<DrumStep> { {36, 0}, {36, 1} },
+                "empty velocity-lane drag selects both visible hit bars"))
             return false;
         using Action = UniversalAction;
         const auto beforeMoves = gui.makeDrumEditor(*clip).notes();

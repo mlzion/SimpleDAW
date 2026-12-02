@@ -184,6 +184,46 @@
                 "snapped drawing and remembered length"))
             return false;
 
+        const auto originalNotes = notes();
+        const auto notePoint = at(0.13, 60);
+        const auto doublePress = mouse(surface, notePoint, notePoint, left, 2);
+        roll.mode.setToggleState(true, ju::dontSendNotification);
+        gesture(notePoint, notePoint);
+        surface.mouseDown(doublePress);
+        surface.mouseUp(doublePress);
+        if (!check(notes().size() == 1 && notes().front().id == originalNotes[1].id,
+                   "Select double-click deletes only the directly hit note"))
+            return false;
+        gui.useHistory(false);
+        if (!check(notes() == originalNotes, "one Undo restores the deleted note"))
+            return false;
+        gui.useHistory(true);
+        if (!check(notes().size() == 1, "one Redo reapplies deletion"))
+            return false;
+        gui.useHistory(false);
+        gesture(notePoint, notePoint);
+        surface.mouseDown(doublePress);
+        surface.mouseDrag(mouse(surface, notePoint.translated(14, 0), notePoint, left, 2));
+        surface.mouseUp(mouse(surface, notePoint.translated(14, 0), notePoint, left, 2));
+        if (!check(notes() == originalNotes, "dragging the second press cancels deletion"))
+            return false;
+        roll.mode.setToggleState(false, ju::dontSendNotification);
+        const auto empty = at(1.67, 62);
+        gesture(empty, empty);
+        const auto oneInsertion = notes();
+        surface.mouseDown(mouse(surface, empty, empty, left, 2));
+        surface.mouseUp(mouse(surface, empty, empty, left, 2));
+        if (!check(oneInsertion.size() == 3 && notes() == oneInsertion,
+                   "empty double-click draws only the ordinary first note"))
+            return false;
+        gui.useHistory(false);
+        const auto lane = roll.canvas().getY() + roll.laneY();
+        gesture({at(0.0, 60).x + 12, lane + 3}, {at(1.1, 64).x, lane + 48});
+        if (!check(roll.selectedNotes().size() == 1 && roll.selectedNotes().front().pitch == 64
+                && gui.trackHasClipContext(*gui.trackAt(midiRow)) && gui.pianoRollHasFocus(),
+                "velocity marquee selects the bar and keeps the parent highlighted under editor focus"))
+            return false;
+
         gesture(at(0.1, 60), at(0.1, 60), right);
         if (!check(roll.selectedNotes().size() == 2 && gui.canDispatch(Action::copy) && gui.canDispatch(Action::right) && !gui.canDispatch(Action::endPlus),
                    "right click adds a note to selection, with MOVE and single-note SIZE rules"))

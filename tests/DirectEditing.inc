@@ -277,6 +277,29 @@
         const auto firstBefore = clip->getPosition().time;
         const auto secondBefore = second->getPosition().time;
         gui.actionSelection.clips = {clip->itemID, second->itemID};
+        gui.setTimeSelection({seconds(1.1), seconds(1.9)});
+        const auto badge = gui.rulerHandle(Handle::centre);
+        const auto rightBadge = mouse(gui.arrangement, badge.getCentre(), ju::ModifierKeys::rightButtonModifier);
+        const auto retainedCursor = gui.editCursor;
+        const auto retainedArea = gui.activeEditingArea();
+        gui.arrangement.mouseDown(rightBadge);
+        if (!check(gui.pressedRulerHandle == Handle::centre
+                && paintPixel({badge.getX() + 7, badge.getY() + 5}) == ju::Colour(0xffffc65b),
+                "active time window badge uses amber"))
+            return false;
+        gui.arrangement.mouseUp(rightBadge);
+        if (!check(gui.timeSelection == te::TimeRange(firstBefore.getStart(), secondBefore.getEnd())
+                && gui.editCursor == retainedCursor && gui.activeEditingArea() == retainedArea
+                && gui.actionSelection.clips.size() == 2 && gui.pressedRulerHandle == Handle::none,
+                "right-click fits exact off-grid extents without changing cursor, selection or focus"))
+            return false;
+        const auto boundary = mouse(gui.arrangement, gui.rulerHandle(Handle::end).getCentre(),
+                                    ju::ModifierKeys::leftButtonModifier);
+        gui.arrangement.mouseDown(boundary);
+        if (!check(gui.pressedRulerHandle == Handle::end && gui.invokeShortcut(cancelRulerGesture, ju::KeyPress::escapeKey)
+                && gui.pressedRulerHandle == Handle::none, "Escape clears the active boundary"))
+            return false;
+        gui.arrangement.mouseUp(boundary);
         drag({gui.timeX(firstBefore.getEnd()) - 3, rowY}, {12, 32, 25}, ignorePreview);
         if (!check(clip->getPosition().time == firstBefore.withEnd(firstBefore.getEnd() + te::TimeDuration::fromSeconds(0.25))
             && second->getPosition().time == secondBefore.withEnd(secondBefore.getEnd() + te::TimeDuration::fromSeconds(0.25)),
