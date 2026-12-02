@@ -1,14 +1,18 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF1A integration foundation
+
+WF1A combines accepted MD0, the existing v0.26.3 direct gestures with permanent UAT, and the Linux L0 CB2 corrections. The integration branch awaits owner live acceptance. WF1B and new W01–W29 implementation require separate authorization. [Integration and owner checklist](docs/testing/wf1a-integration.md) · [ALSA diagnostic](docs/testing/wf1a-alsa-diagnostic.md) · [Workflow register](docs/WORKFLOW_IMPROVEMENT_LOG.md)
+
 ## v0.25.1 — Master Drum Track MD0 — ACCEPTED
 
 The owner passed all scheduled Windows live tests and corrective retests, including D63-R9 through R12. The integrated audio render verified D44. All 17 Linux x64 Release and all 17 Windows x64 Release `/MD` CTests passed on accepted commit `25ff152ffbd918ef9eba710939a4cf40730efff8`. Windows verification covered executable version, runtime imports, isolated startup and shutdown, and ZIP contents including matching source and all ten drum WAVs. [Windows run](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785) · [Accepted ZIP](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785/artifacts/15063758284)
 
 [PR #27](https://github.com/mlzion/SimpleDAW/pull/27) merged into `main` at `ba3e4acdd6183a36b7f471d9457cdffc63fde13a`. The merge tree matches the accepted commit. The final controls and the remaining MD1 and Drum Mixer boundaries are documented in the acceptance record and phase plan. [MD0 acceptance](docs/testing/md0-drum-master.md#final-acceptance) · [Development plan](docs/specifications/README.md#md0-master-drum-track--accepted-and-merged)
 
-## Next integration — MX0 Mixer Foundation
+## Deferred integration — MX0 Mixer Foundation
 
-MX0 is the next integration phase after MD0. The Mixer Foundation remains on `feature/mixer-mx0` in draft PR #28. Its reported Linux results apply to the MX0 branch. Integration with the accepted MD0 baseline, Windows x64 `/MD` CI, and live acceptance are pending separate authorization. [Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
+MX0 remains separately scoped after MD0. The Mixer Foundation remains on `feature/mixer-mx0` in draft PR #28. Its reported Linux results apply to the MX0 branch. Integration with the accepted MD0 baseline, Windows x64 `/MD` CI, and live acceptance are pending separate authorization. [Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
 
 MX1 retains FX return routing. MX2 retains Drum Mixer lane expansion. MD1 retains Master Drum Track live recording and monitoring. Experimental Context UI CUI0/CUI1 remains on its separate draft PR #29. [Development plan and scope boundaries](docs/specifications/README.md#next-integration--mx0-mixer-foundation)
 

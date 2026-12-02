@@ -18,7 +18,7 @@ Setup uses JUCE’s device selector and lists OS-visible MIDI inputs. The select
 
 ## Universal Actions Toolbar
 
-The four fixed 2×2 action groups use the same dispatcher as the Edit menu. The global UNDO and REDO buttons use the project's Tracktion UndoManager through the same history handler as the menu. Both are available independently of editing area while transport is stopped. The Delete shortcut also clears the ruler range when the Timeline has focus and its clip selection is empty.
+The three fixed 2×2 action groups use the same dispatcher as the Edit menu. The global UNDO and REDO buttons use the project's Tracktion UndoManager through the same history handler as the menu. Both are available independently of editing area while transport is stopped. The Delete shortcut also clears the ruler range when the Timeline has focus and its clip selection is empty.
 
 The dispatcher uses the active editing area. Timeline, Track List, Piano Roll, and Drum Pattern Editor retain separate selections. Toolbar clicks preserve that focus. The Inspector shows the current track or clip and owns its property controls. Clipboard data stays in the current project. Selection, transport state, valid placement, and bounds determine which commands are enabled.
 
@@ -26,10 +26,9 @@ The dispatcher uses the active editing area. Timeline, Track List, Piano Roll, a
 | --- | --- | --- | --- |
 | EDIT | Cut, Copy, Paste, Delete clips | Cut, Copy, Paste, Delete notes | Cut, Copy, Paste, Delete hits |
 | MOVE | Move selected clips in time or across compatible tracks | Move notes in time by the snap increment or transpose by semitone | Move hits one sixteenth note or to an adjacent kit lane |
-| SIZE | No toolbar duration commands required. Existing mouse resizing and MIN/MAX remain available. | Adjust the start or end of a single eligible note | Disabled |
 | MODIFY | Duplicate, Clone/Unclone, Split, Trim | Disabled | Disabled |
 
-This matrix records the current requirements. The accepted v0.25.1 executable still enables the existing Timeline START/END commands for eligible clips. The separate MIN/MAX control adjusts track height.
+WF1A uses direct edge drags for eligible clips and Piano Roll notes. The separate MIN/MAX control adjusts track height. [WF1A transport policy](testing/wf1a-integration.md#transport-policy-and-future-regression-strategy)
 
 Track List focus supports track copy, paste, delete, and sibling movement subject to the existing eligibility rules. Duplicate works for ordinary tracks and drum lanes. The clip-specific Clone/Unclone, Split, and Trim commands are disabled in Track List focus. Global Undo and Redo are available while stopped.
 
