@@ -1194,6 +1194,8 @@ public:
 
     #include "../tests/DirectEditing.inc"
 
+    #include "../tests/Wf2.inc"
+
     static bool testUniversalActions(te::Engine& engine)
     {
         using Action = UniversalAction;
