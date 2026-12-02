@@ -6347,9 +6347,9 @@ private:
         }
         else if (event.eventComponent == &effectsEditor || effectsEditor.isParentOf(event.eventComponent))
             actionSelection.requestedArea = EditingArea::window;
-        else if (pianoRoll.isParentOf(event.eventComponent))
+        else if (pianoRoll.isParentOf(event.eventComponent) && event.eventComponent != &pianoRoll.close)
             return focusPianoRoll();
-        else if (drumEditor.isParentOf(event.eventComponent))
+        else if (drumEditor.isParentOf(event.eventComponent) && event.eventComponent != &drumEditor.close)
             return focusDrumEditor();
         updateControls();
     }

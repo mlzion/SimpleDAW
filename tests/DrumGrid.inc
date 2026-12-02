@@ -328,6 +328,7 @@
             "track selection changes the velocity lane and stops the open pattern pulse"))
             return false;
 
+        gui.mouseDown(event({ 5, 5 }, { 5, 5 }, left, 1, &gui.drumEditor.close));
         gui.drumEditor.close.onClick();
         if (!check(!gui.drumEditor.isVisible() && !gui.selectedClip() && gui.viewStart == savedView
             && gui.pixelsPerSecond == savedScale && gui.activeEditingArea() == EditingArea::tracks,
