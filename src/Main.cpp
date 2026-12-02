@@ -1046,7 +1046,8 @@ public:
             else if (command == "--correction-test")
                 passed = MainGui::testCorrections(*engine);
             else if (command == "--uat-test")
-                passed = MainGui::testUniversalActions(*engine) && MainGui::testWf2(*engine);
+                passed = MainGui::testUniversalActions(*engine) && MainGui::testWf2(*engine)
+                    && MainGui::testProjectPreferences(*engine);
             else if (command == "--direct-editing-test")
                 passed = MainGui::testDirectEditing(*engine);
             else if (command == "--drum-grid-test")

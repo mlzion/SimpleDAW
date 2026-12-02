@@ -41,3 +41,5 @@ W08–W16 are implemented and Linux-verified. Owner live acceptance is pending.
 | W16 | Reset eligible owned parameters to their existing defaults. |
 
 [WF2 specification](specifications/wf2-interface-cleanup.md) · [Per-item verification and owner checklist](testing/wf2.md)
+
+WF2-RP01 adds the owner-approved six-entry Recent Projects menu. Default folder preferences and the user drum library move into WF2 from WF4. The W01–W29 numbering is unchanged. [Scope amendments](specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects)

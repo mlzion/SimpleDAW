@@ -35,3 +35,27 @@ Add Effect uses the existing Four Oscillator synth and Tracktion VST3 loader. Th
 Native effect controls use Tracktion’s parameter defaults and existing value conversions. Reset uses the same parameter mutation and history as a normal adjustment. An isolated slider click waits through the double-click interval. A drag starts at the movement threshold. A double-click commits the default without applying the first click position. Pending slider clicks are cancelled when the selected parameter context changes or that control becomes unavailable.
 
 Musical notes and hits, their event-level velocity controls, velocity bars, timeline/ruler, BPM, time signature, transport and third-party editors retain existing interactions. The loop count keeps its text edit double-click. Toggle and choice controls retain their existing click behavior.
+
+## WF2-RP01 Recent Projects
+
+The File menu lists up to six successfully opened or saved projects directly, newest first. New and Save As enter history only after creating the file. Saving or reopening an existing path moves it to the top without duplication. Labels use the project basename, with a parent folder or path when names collide.
+
+A recent item uses the same open path and unsaved-project confirmation as File → Open. Missing files and disconnected drives keep their menu entry. Selecting an unavailable item reports its path without replacing the active project. Clear Recent Projects removes application history. Media and project files remain intact. The six-entry direct menu supersedes the original ten-entry submenu in [Ideas Sandbox IDEA-005](https://github.com/mlzion/SimpleDAW/blob/design-sandbox/docs/ideas/SIMPLEDAW_IDEAS.md#idea-005--recent-projects-2026-11-26).
+
+## WF2 default folders and drum library
+
+Settings → Default Folders provides independent folder browsing for Projects, Audio imports, MIDI imports, Drum Samples, SoundFonts, the additional VST3 search location, and Exports. Restore Defaults clears these preferences. All preferences are application-local. An unavailable configured folder is retained and the chooser starts in Documents. Standard defaults use Documents. The optional user drum library defaults to `Documents/SimpleDAW/Drum Samples`. Create that folder yourself or select an existing folder. The application does not create, move or delete media. Save As retains the existing same-folder guard for relative project media.
+
+The SoundFonts preference is stored for the future chooser. The accepted application has no native SoundFont picker. The VST3 location starts the existing file or bundle chooser, which scans the selected candidate. Changing it leaves plugin references untouched. Automatic project folder creation and media management remain in WF4.
+
+### Bundled and user drum samples
+
+| Package | Exact path within the running layout |
+| --- | --- |
+| Linux AppImage | `$APPDIR/usr/bin/Drum Samples/`, where `$APPDIR` is the transient AppImage mount or extraction root and the executable is `$APPDIR/usr/bin/SimpleDAW`. An explicitly extracted image has `squashfs-root/usr/bin/Drum Samples/`. |
+| Windows ZIP | `<extracted ZIP root>\\Drum Samples\\`, beside `SimpleDAW.exe`. |
+| Local CMake build | `Drum Samples/` beside the built executable. |
+
+Put WAV files directly in the selected user folder with the operating system file manager. Use `Category_Name.wav`, for example `Shaker_Tight.wav`. The prefix before the first underscore becomes the category. Prefix matching ignores case. WAV names without a prefix appear under Other. The scan covers both library roots. It skips subdirectories. User items carry a “(user)” label when browsing alongside bundled starters.
+
+Refresh Library is available in Default Folders and the drum lane sample menu. The sample menu also scans when opened. Bundled selections retain `library:<filename>`; user library selections store their actual absolute paths. Existing relative and absolute references resolve as before. Switching the default folder cannot retarget an already selected sample. Missing samples retain their references for reconnect or Locate WAV. Audition continues to use the lane’s selected sample.

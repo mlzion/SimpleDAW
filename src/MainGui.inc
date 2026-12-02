@@ -1196,6 +1196,7 @@ public:
     #include "../tests/DirectEditing.inc"
 
     #include "../tests/Wf2.inc"
+    #include "../tests/ProjectPreferences.inc"
 
     static bool testUniversalActions(te::Engine& engine)
     {
