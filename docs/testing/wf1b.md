@@ -84,3 +84,11 @@ For acceptance, repeat the velocity panel gestures in both modes. Check that eac
 ## WF1B CB1 owner retest
 
 The owner passed 26/27 live checks on `4a3988d`. W03 alone failed. The owner accepted the Drum Draw click delay. [Approved W03 correction](../specifications/wf1b-w03-editing-focus.md)
+
+The corrective AppImage was built from `63e0d7e5f0a47924b71d40fa0b08d91f874b3470`. Linux CTest passed 18/18. Packaged X11 testing verified both focus directions, group selection across tracks, contextual parent outlines, Track and Clip Inspector pulses, Inspector visibility, Piano Roll and Drum Pattern Editor pulse ownership, and closing an inactive editor. A cross-track clip group moved through permanent UAT and one Undo restored the original clips. Native assertions sampled repaint colors across the existing one-second animation.
+
+Track List right-click uses group toggle. Track-targeted actions that require one target stay disabled for track groups. Timeline UAT operates on the clip group. Existing ruler gestures preserve the active selection. The accepted editor gesture timers and velocity arbitration retain their prior implementation.
+
+The packaged offline suite passed 100 New and 100 Open cancellation cycles, import and export, sample relinking, and New/Open after backend switching. The packaged native regression also covered editor movement and sizing, remembered drum velocity, linked editing, group velocity limits, both velocity panel modes, subdivision arbitration, Undo/Redo, ruler isolation and the VST3 chooser. JACK dummy-device tests passed monitoring, asymmetric mono and stereo recording, playback, project reopen, backend switching and restart. Software ALSA output-only and duplex tests and startup recovery passed. The earlier limits for direct hardware ALSA, third-party VST3 loading, structural editing during playback and horizontal wheel events on pinned JUCE X11 still apply.
+
+The [Linux CB1 ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/d5dc44697953534b14c84f528d330b8d54623dcc/SimpleDAW-v0.26.4-Linux-x86_64-WF1B-CB1.zip) includes the AppImage, matching source, debug symbols, checksums and a focused owner checklist. The packaged executable and symbols share GNU build ID `7661f6b2f6ce680223944cf577e1ede8a890a937`. The ZIP SHA-256 is `8493ebdf4afb118dc67d3f2c69952f548b3b2bc09b29479d9a6136dac7607f78`.
