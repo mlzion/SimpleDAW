@@ -10,6 +10,8 @@ The dated PDFs are historical reference documents. The index records subsequent 
 
 ## Current Master Specification amendments
 
+- [WF2 interface cleanup](wf2-interface-cleanup.md) — W08–W16 and parameter reset inventory.
+
 - [WF1B W03 exclusive editing focus and selection indication](wf1b-w03-editing-focus.md) (final owner-accepted CB1 conventions)
 
 - [Musical Editor Mouse Interaction Standard](musical-editor-mouse-interaction.md) (owner-approved WF1B addendum)
@@ -65,7 +67,7 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | Work package | Status |
 | --- | --- |
 | WF1B W01–W07 | Owner-accepted on CB1, source `63e0d7e`. Draft PR #33 remains open and unmerged. |
-| WF2 | Handoff prepared from the accepted WF1B baseline. Await explicit owner authorization and authoritative scope before implementation. |
+| WF2 W08–W16 | Owner-authorized interface cleanup on draft PR #33. [Verification and owner acceptance](../testing/wf2.md). |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
 - **Baseline:** [Accepted source](https://github.com/mlzion/SimpleDAW/tree/63e0d7e5f0a47924b71d40fa0b08d91f874b3470) and [CB1 artifact, checksums and acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout).

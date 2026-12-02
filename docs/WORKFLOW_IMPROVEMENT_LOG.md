@@ -1,6 +1,6 @@
 # WF1A workflow register
 
-WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The separately authorized [WF1B W01–W07 scope](testing/wf1b.md) is owner-accepted on CB1 build `63e0d7e`. W08–W29 remain outside this implementation. The complete WF0 audit and authoritative W01–W29 register have been requested for reconciliation. Existing experimental decisions are available in the [CB2 history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md).
+WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The separately authorized [WF1B W01–W07 scope](testing/wf1b.md) is owner-accepted on CB1 build `63e0d7e`. W08–W29 were outside the WF1B implementation. The complete WF0 audit and authoritative W01–W29 register have been requested for reconciliation. Existing experimental decisions are available in the [CB2 history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md).
 
 | ID | Existing baseline carried into WF1A | Status |
 | --- | --- | --- |
@@ -27,3 +27,15 @@ WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The 
 | W07 | Drum Pattern Editor arrangement reveal and restoration | Accepted |
 
 The original WF1A entries above retain their historical numbering. The full authoritative W01–W29 register is still required from the owner. [Mouse standard](specifications/musical-editor-mouse-interaction.md) · [W03 Master Design](specifications/wf1b-w03-editing-focus.md)
+
+## Authorized WF2 workflow register
+
+| IDs | Owner-authorized scope |
+| --- | --- |
+| W08–W10 | Remove redundant arm menu commands, consolidate Options into Settings, and place Help last. |
+| W11–W12 | Offer instruments and effects through the Track Inspector. |
+| W13–W14 | Add Track List creation buttons and use focused insertion anchors. |
+| W15 | Place workspace MIN/MAX at the bottom left. |
+| W16 | Reset eligible owned parameters to their existing defaults. |
+
+[WF2 specification](specifications/wf2-interface-cleanup.md) · [Per-item verification and owner checklist](testing/wf2.md)
