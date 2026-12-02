@@ -34,7 +34,7 @@ Permissions below include the usual selection, focus, placement, device and boun
 | Permanent UAT Cut, Copy, Paste, Delete, Move and Modify across editing targets | Allowed for eligible target | Blocked | Blocked |
 | Direct clip or note move and resize, note/hit Draw, hit movement, note/hit velocity and drum subdivision edits | Allowed for eligible target | Blocked | Blocked |
 | Track insertion, reorder, duplication/removal; media import; Inspector settings apply and effect insertion/removal | Allowed for eligible target | Blocked | Blocked |
-| Existing audio input assignment, MIDI clip velocity/transpose, Inspector EQ and eligible effect edit/open | Allowed | Existing live path | Blocked by each existing recording guard |
+| Existing audio input removal, MIDI clip velocity/transpose, Inspector EQ and eligible effect edit/open | Allowed | Existing live path | Blocked by each existing recording guard |
 | Global Undo/Redo | Allowed when history exists | Blocked | Blocked |
 | Device backend diagnostics | Stop transport and use a scratch project | Keep stopped for qualification | Keep stopped for qualification |
 

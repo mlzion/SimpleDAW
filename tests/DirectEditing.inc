@@ -45,6 +45,7 @@
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.actionSelection.clips = { clip->itemID };
         gui.editCursor = seconds(0);
+        gui.updateControls();
         if (!check(gui.snap.getSelectedId() == snapBar, "startup defaults to bar snap"))
             return false;
         const auto original = clip->getPosition();

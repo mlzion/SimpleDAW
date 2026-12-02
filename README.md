@@ -4,6 +4,10 @@ SimpleDAW is a beginner-friendly recording workstation. The accepted v0.25.1 rel
 
 SimpleDAW is free and open-source software. Its original code is released under the GNU Affero General Public License, version 3. See [LICENSE](LICENSE), [COPYRIGHT](COPYRIGHT), and the [third-party notices](THIRD_PARTY_NOTICES.md).
 
+## Linux v0.26.4 integration candidate
+
+[AppImage build and launch](docs/build/linux-appimage.md) · [WF1A owner acceptance](docs/testing/wf1a-integration.md#owner-live-acceptance)
+
 ## Accepted v0.25.1 download for Windows x64
 
 1. Download the accepted Windows x64 Release `/MD` ZIP. GitHub may ask you to sign in. [SimpleDAW-v0.25.1-Windows-x64.zip](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785/artifacts/15063758284)
