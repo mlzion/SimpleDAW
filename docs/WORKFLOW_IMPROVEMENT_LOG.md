@@ -28,7 +28,9 @@ WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The 
 
 The original WF1A entries above retain their historical numbering. The full authoritative W01–W29 register is still required from the owner. [Mouse standard](specifications/musical-editor-mouse-interaction.md) · [W03 Master Design](specifications/wf1b-w03-editing-focus.md)
 
-## Authorized WF2 workflow register
+## WF2 workflow register
+
+W08–W16 are implemented and Linux-verified. Owner live acceptance is pending.
 
 | IDs | Owner-authorized scope |
 | --- | --- |

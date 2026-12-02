@@ -15,3 +15,23 @@ WF2 continues from documentation closeout `932e200` and accepted WF1B applicatio
 | W16 | Model mutation, reset arbitration, history and default inventory | Change each listed parameter, double-click the slider track or thumb, and check its default. Undo once, redo, save and reopen. Repeat playback-safe adjustments during playback. Verify excluded controls and fade protections retain their interactions. |
 
 For regression acceptance, repeat the previously approved musical editor click, drag, velocity and selection gestures. Check ruler isolation, linked edits, exclusive focus, the selected-item flash, and the steady contextual parent outline. Use a disposable project.
+
+## Linux candidate and verification
+
+The AppImage was built from `2d6eec8766452544261337b0bf1355146d6c6260` with the pinned dependencies. The **18/18 Linux CTests** passed. The Universal Actions suite includes the WF2 tests for menu placement, track creation and insertion references, the ordinary track limit and exclusive focus, model parameter resets, volume history after Save, and pan reset during playback. The fixture compares actual Tracktion values for clip gain and fades, MIDI controls and Reverb defaults.
+
+- Packaged X11 input opened Devices from Settings, inserted the Four Oscillator synth and Reverb in order, opened and cancelled VST3, created tracks through both buttons and the Insert menu below the drum group, and toggled workspace MIN/MAX with the Inspector, Piano Roll and Drum Pattern Editor. Volume reset, one Undo, one Redo, and the saved reset value passed. Inspector and menu behavior used an existing project fixture.
+- The accepted musical editor gesture, linked-edit, ruler, group, velocity and history regressions passed. The offline AppImage suite passed 100 New and 100 Open cancellation cycles, import and export, drum sample relinking, startup and shutdown, and immutable payload checks.
+- The JACK dummy fixture passed Inspector input assignment and arming, automatic monitoring, independent mono and stereo capture, playback, reopen, backend switching and restart. Software ALSA output/duplex and startup recovery passed.
+- A separate native probe confirmed one Undo after Save on a clean volume reset. When an instrument and effect had just been inserted, Save before Undo left the volume unchanged on the first Undo. The same behavior reproduced on accepted WF1B CB1 with ordinary volume text edits after inserting those plugins. This remains an existing Save/history interaction.
+
+SoundFont selection and persistence could not be exercised because the accepted source has no application-owned SoundFont chooser. The existing plugin state serialization remains in use. Third-party VST3 runtime loading, direct hardware ALSA, horizontal wheel input, structural editing during playback, Linux build capacity, final Windows integration, the original WF0 audit and the authoritative workflow register remain open. [Development plan](../specifications/README.md#current-development-plan--wf1b-to-wf2)
+
+## Commits and artifact
+
+- `029dc36` implements menu consolidation, Inspector insertion, track creation and layout, and parameter resets.
+- `c640655` and `df5296d` correct insertion anchors, including Tracktion's first track and the visible Drum Master boundary.
+- `a02b68f` keeps instrument insertion available when audio insert slots are full and scopes reset gestures to their control context.
+- `2d6eec8` applies reset through the standalone mutation path. `f793788` and `c623353` add WF2 regression coverage, with fixture follow-ups in `bf64280`, `0ac2bb4` and `8491fb5`.
+
+The [Linux x86-64 acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/13ff7df9254c592827280174f42ecced7f53124c/SimpleDAW-v0.26.4-Linux-x86_64-WF2.zip) includes the AppImage, matching source, debug symbols, payload SHA-256 checksums and owner checklist. The AppImage and symbols share build ID `f0d61ef39549901f05e045fc0549b746116b00f1`. ZIP SHA-256 is `159c289f9c81a07dde705016eec8eccc1924908fd9ba71521ee7eb6519f03f90`. The previous accepted ZIPs and diagnostics were retained. The build used the recovered Ubuntu toolchain and RAM-backed packaging with 62 MiB free on the workspace filesystem.

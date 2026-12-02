@@ -1,10 +1,14 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF2 awaits owner acceptance
+
+WF2 W08–W16 is implemented on draft PR #33 from closeout `932e200` and accepted WF1B application baseline `63e0d7e`. Candidate `2d6eec8` passed all 18 Linux CTests plus packaged native, audio, recovery and chooser regression checks. The approved musical editor gestures and W03 conventions carry forward. The accepted baseline has no native SoundFont chooser. [Compliance matrix, download and owner checklist](docs/testing/wf2.md)
+
 ## v0.26.4 — WF1B accepted
 
 The owner accepted W01–W07 on WF1B CB1 build `63e0d7e`. The original candidate `4a3988d` passed 26/27 owner live checks. CB1 resolved the functional W03 failure. The owner accepted flashing and a white border on selected tracks and clips regardless of Inspector or editor activity, and a faint, steady border on contextual parents. The accepted Drum Draw delay remains in the baseline. CB1 previously passed 18/18 Linux CTests and packaged X11 verification. Draft PR #33 stays open and unmerged. [Acceptance, artifact and source](docs/testing/wf1b.md#wf1b-cb1-acceptance-closeout)
 
-WF2 awaits explicit authorization. The accepted source and carry-forward items are recorded in the current development plan. [Development plan](docs/specifications/README.md#current-development-plan--wf1b-to-wf2)
+The accepted WF1B source and carry-forward items are recorded in the current development plan. [Development plan](docs/specifications/README.md#current-development-plan--wf1b-to-wf2)
 
 ## v0.26.4 — WF1A CB1 accepted
 

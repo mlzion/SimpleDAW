@@ -67,7 +67,7 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | Work package | Status |
 | --- | --- |
 | WF1B W01–W07 | Owner-accepted on CB1, source `63e0d7e`. Draft PR #33 remains open and unmerged. |
-| WF2 W08–W16 | Owner-authorized interface cleanup on draft PR #33. [Verification and owner acceptance](../testing/wf2.md). |
+| WF2 W08–W16 | Implemented and Linux-verified on draft PR #33. Candidate `2d6eec8` awaits owner live acceptance. [Verification and owner acceptance](../testing/wf2.md). |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
 - **Baseline:** [Accepted source](https://github.com/mlzion/SimpleDAW/tree/63e0d7e5f0a47924b71d40fa0b08d91f874b3470) and [CB1 artifact, checksums and acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout).
