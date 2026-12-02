@@ -98,6 +98,8 @@
         EditorScrollBar horizontal { false }, vertical { true };
         std::optional<DrumStep> velocityStep;
         ju::Point<int> velocityAnchor;
+        ju::ValueTree velocityTarget;
+        bool velocityBox = false;
         bool rightPress = false, rightPan = false, rightWheel = false, dragged = false, selecting = false;
         std::optional<DrumStep> pressedStep;
         std::vector<GridNote> velocityOriginals, velocityPreview;
@@ -511,6 +513,7 @@
     void beginDrumVelocity(DrumStep step, const DrumPattern& pattern)
     {
         drumEditor.velocityStep = step;
+        drumEditor.velocityTarget = pattern.hits(step).front().id;
         for (auto cell : drumSteps)
         {
             const auto& hits = pattern.hits(cell);
@@ -865,6 +868,8 @@
         drumSelectionBox = {};
         drumEditor.pressedStep.reset();
         drumEditor.velocityStep.reset();
+        drumEditor.velocityTarget = {};
+        drumEditor.velocityBox = false;
         drumEditor.velocityOriginals.clear();
         drumEditor.velocityPreview.clear();
         drumEditor.movePreview.clear();
@@ -926,7 +931,8 @@
             openDrumPopup(*cell);
             return;
         }
-        if (!cell && !laneHit)
+        drumEditor.velocityBox = grid && point.y >= drumEditor.rowBottom() && !laneHit;
+        if (!cell && !laneHit && !drumEditor.velocityBox)
             return;
         drumAnchor = point;
         drumEditor.pressedStep = hit;
@@ -1038,7 +1044,26 @@
             return;
         auto model = makeDrumEditor(*clip);
         const DrumPattern pattern(*clip, model);
-        if (drumEditor.pressedStep)
+        if (drumEditor.velocityBox)
+        {
+            const auto bottom = drumEditor.velocityBottom();
+            drumSelectionBox = ju::Rectangle<int>(*drumAnchor, point).expanded(1).getIntersection(
+                { drumNameWidth, drumEditor.rowBottom(), drumEditor.gridRight() - drumNameWidth, NoteGrid::lane });
+            drumSteps.clear();
+            for (auto* lane : drumEditorLanes())
+                forDrumCells(*clip, pattern, *lane, drumEditor.rowBottom(), NoteGrid::lane, [&](const DrumCell& cell) {
+                    const auto& hits = pattern.hits(cell.step);
+                    if (!hits.empty())
+                    {
+                        const auto x = cell.bounds.getCentreX();
+                        const auto y = drumVelocityY(hits.front().velocity);
+                        if (drumSelectionBox.intersects({ x - 3, y - 2, 7, 4 })
+                            || drumSelectionBox.intersects({ x, y, 1, bottom - 3 - y }))
+                            drumSteps.insert(cell.step);
+                    }
+                });
+        }
+        else if (drumEditor.pressedStep)
             previewDrumMove(point, *clip, pattern, model);
         else if (!drumEditor.selecting)
         {
@@ -1080,7 +1105,12 @@
             {
                 drumDrag(event.getPosition());
                 if (!drumEditor.velocityPreview.empty())
-                    model.change(drumEditor.velocityPreview, "Change drum velocity");
+                {
+                    const auto target = std::find_if(drumEditor.velocityPreview.begin(), drumEditor.velocityPreview.end(),
+                        [&](const auto& note) { return note.id == drumEditor.velocityTarget; });
+                    if (model.change(drumEditor.velocityPreview, "Change drum velocity") && target != drumEditor.velocityPreview.end())
+                        drumRememberedVelocity = target->velocity;
+                }
                 else if (!drumEditor.movePreview.empty()
                     && model.change(drumEditor.movePreview, "Move drum hits", {}, drumEditor.displaced))
                     drumSteps = drumEditor.moveDestinations;
@@ -1103,7 +1133,7 @@
                 {
                     const auto start = pattern.start(cell);
                     const auto end = std::min(pattern.range.getEnd(), pattern.start(cell, 4));
-                    additions.push_back({ {}, start, end - start, cell.pitch, DrumPattern::defaultVelocity });
+                    additions.push_back({ {}, start, end - start, cell.pitch, drumRememberedVelocity });
                 }
                 if (!model.insert(additions, "Draw drum hits").empty())
                     drumSteps = drumEditor.drawPreview;

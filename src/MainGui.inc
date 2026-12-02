@@ -4981,6 +4981,7 @@ private:
         hidePianoRoll();
         hideDrumEditor();
         pianoRoll.clearProject();
+        drumRememberedVelocity = DrumPattern::defaultVelocity;
         drumClipboard.clear();
         pianoRollClip = {};
         if (effectsEditor.isOpen())
@@ -7330,6 +7331,7 @@ private:
     double drumPreviousViewStart = 0.0, drumPreviousTimelineScale = 100.0;
     int drumFirstLane = 0;
     int midiInsertBars = 1, drumPopupVelocity = DrumPattern::defaultVelocity;
+    int drumRememberedVelocity = DrumPattern::defaultVelocity;
     te::EditItemID pianoRollClip;
     ju::ComponentAnimator editorAnimator;
     ju::TooltipWindow tooltips { this };

@@ -304,6 +304,7 @@ public:
             stopAudition();
             cancelGesture();
             clip = target;
+            previousClick = {};
             selected.clear();
             playbackCursor.reset();
             followResumeTime = 0.0;
@@ -401,7 +402,7 @@ public:
 private:
     friend class MainGui;
 
-    enum class Gesture { none, draw, move, resizeStart, resizeEnd, box, velocity, rightVelocity, rightToggle };
+    enum class Gesture { none, draw, move, resizeStart, resizeEnd, box, velocityBox, doubleDelete, velocity, rightVelocity, rightToggle };
     using G = NoteGrid;
 
     MidiNoteEditor mutation() const
@@ -664,13 +665,20 @@ private:
                     paintNote(g, previewFor(note));
             if (gesture == Gesture::draw && !preview.empty())
                 paintNote(g, preview.front());
-            if (!box.isEmpty())
+            if (!box.isEmpty() && gesture == Gesture::box)
             {
                 g.setColour(ju::Colours::white.withAlpha(0.15f));
                 g.fillRect(box);
                 g.setColour(ju::Colours::white);
                 g.drawRect(box);
             }
+        }
+        if (!box.isEmpty() && gesture == Gesture::velocityBox)
+        {
+            g.setColour(ju::Colours::white.withAlpha(0.15f));
+            g.fillRect(box);
+            g.setColour(ju::Colours::white);
+            g.drawRect(box);
         }
         if (playbackCursor)
         {
@@ -828,6 +836,20 @@ private:
             rightPan = right && (area.contains(point) || inLane);
             return;
         }
+        if (!right && !inLane && area.contains(point) && event.getNumberOfClicks() > 1)
+        {
+            if (previousClick.isValid() && editable)
+                for (const auto& note : model.notes())
+                    if (note.id == previousClick && grid.bounds(note).contains(point.toFloat()))
+                    {
+                        clicked = note;
+                        gesture = Gesture::doubleDelete;
+                        break;
+                    }
+            previousClick = {};
+            return;
+        }
+        previousClick = {};
         anchor = point;
         const auto beat = grid.beat(static_cast<float>(point.x));
         if (!right)
@@ -877,6 +899,11 @@ private:
         }
         if (right)
             rightPan = area.contains(point) || inLane;
+        else if (inLane)
+        {
+            gesture = Gesture::velocityBox;
+            selected.clear();
+        }
         else if (area.contains(point))
         {
             selected.clear();
@@ -893,6 +920,24 @@ private:
             return;
         const auto model = MidiNoteEditor(*clip);
         const auto limits = model.range();
+        if (gesture == Gesture::doubleDelete)
+            return;
+        if (gesture == Gesture::velocityBox)
+        {
+            box = ju::Rectangle<int>(anchor, point).expanded(1)
+                .getIntersection(noteArea().withY(laneY()).withHeight(G::lane));
+            selected.clear();
+            for (const auto& note : model.notes())
+                if (limits.contains(note.start))
+                {
+                    const auto handle = velocityHandle(note);
+                    const auto stem = ju::Rectangle<float>(handle.getCentreX() - 1, handle.getCentreY(), 2,
+                        static_cast<float>(laneY() + G::lane - 3) - handle.getCentreY());
+                    if (handle.intersects(box.toFloat()) || stem.intersects(box.toFloat()))
+                        selected.push_back(note.id);
+                }
+            return;
+        }
         if (gesture == Gesture::box)
         {
             const auto gridBounds = noteArea().withRight(
@@ -1003,6 +1048,17 @@ private:
             return;
         }
         const bool dragged = gestureDragged || event.getDistanceFromDragStart() >= 4;
+        if (gesture == Gesture::doubleDelete)
+        {
+            if (!dragged && editable && mutation().remove({ clicked.id }, "Delete MIDI note"))
+                std::erase(selected, clicked.id);
+            stopAudition();
+            cancelGesture();
+            notify();
+            return;
+        }
+        if (!dragged && (gesture == Gesture::move || gesture == Gesture::resizeStart || gesture == Gesture::resizeEnd))
+            previousClick = clicked.id;
         if (dragged)
             updatePreview(event.getPosition() - canvas().getPosition(), true);
         if (editable && !preview.empty())
@@ -1106,6 +1162,7 @@ private:
     NoteGrid grid;
     Gesture gesture = Gesture::none;
     GridNote clicked {};
+    ju::ValueTree previousClick;
     ju::Point<int> anchor;
     ju::Rectangle<int> box;
     struct VelocityReadout { int value; ju::Point<int> pointer; int low, high; };
