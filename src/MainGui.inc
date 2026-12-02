@@ -775,6 +775,8 @@ public:
         host.addKeyListener(commandManager.getKeyMappings());
     }
 
+    void showAudioStartupStatus(const ju::String& message) { report(message); }
+
     bool prepareToQuit()
     {
         if (edit && edit->getTransport().isPlaying())

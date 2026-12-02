@@ -3,6 +3,7 @@
 
 #include <JuceHeader.h>
 #include "MidiPlaybackNotes.h"
+#include "LinuxAudioStartup.h"
 #include <memory>
 #include <array>
 #include <cstdio>
@@ -43,6 +44,14 @@ class SimpleDawEngineBehaviour final : public te::EngineBehaviour
 public:
     explicit SimpleDawEngineBehaviour(bool testingIn) : testing(testingIn) {}
     bool autoInitialiseDeviceManager() override { return !testing; }
+#if JUCE_LINUX
+    LinuxAudioStartup* startup = nullptr;
+
+    bool initialiseLinuxAudio(ju::AudioDeviceManager& manager, const ju::XmlElement* setup) override
+    {
+        return startup && startup->initialise(manager, setup);
+    }
+#endif
 
     ju::MidiMessageSequence createPlaybackMidiSequence(const te::MidiList& list, te::MidiClip& clip,
         te::MidiList::TimeBase timeBase, bool generateMPE) override
@@ -992,8 +1001,21 @@ public:
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
-        engine = std::make_unique<te::Engine>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW",
-            std::make_unique<SimpleDawUIBehaviour>(), std::make_unique<SimpleDawEngineBehaviour>(testing));
+        auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
+        auto behaviour = std::make_unique<SimpleDawEngineBehaviour>(testing);
+#if JUCE_LINUX
+        if (!testing)
+        {
+            audioStartup = std::make_unique<LinuxAudioStartup>(storage->getAppPrefsFolder(), command);
+            behaviour->startup = audioStartup.get();
+        }
+#endif
+        engine = std::make_unique<te::Engine>(std::move(storage),
+            std::make_unique<SimpleDawUIBehaviour>(), std::move(behaviour));
+#if JUCE_LINUX
+        if (audioStartup)
+            audioStartup->watch();
+#endif
         engine->getPluginManager().createBuiltInType<drumMaster::Sampler>();
         if (testing)
         {
@@ -1050,6 +1072,10 @@ public:
                                      ju::jmax(580, ju::jmin(bounds.getHeight(), display->userArea.getHeight() - 32)));
         window->centreWithSize(bounds.getWidth(), bounds.getHeight());
         window->setVisible(true);
+#if JUCE_LINUX
+        if (audioStartup && audioStartup->status().isNotEmpty())
+            gui->showAudioStartupStatus(audioStartup->status());
+#endif
     }
 
     void systemRequestedQuit() override
@@ -1063,6 +1089,9 @@ public:
     void shutdown() override
     {
         window.reset();
+#if JUCE_LINUX
+        audioStartup.reset();
+#endif
         engine.reset();
     }
 
@@ -1074,6 +1103,9 @@ private:
     };
 
     std::unique_ptr<te::Engine> engine;
+#if JUCE_LINUX
+    std::unique_ptr<LinuxAudioStartup> audioStartup;
+#endif
     std::unique_ptr<Window> window;
 };
 }
