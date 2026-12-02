@@ -6,7 +6,7 @@
         newProject = 100, openProject, saveProject, saveProjectAs, importAudio, exportAudio, exitApp,
         undo, redo, cut, copy, paste, duplicate, deleteItem,
         audioTrack, midiTrack, midiItem, devices, about, armAudio, armMidi, synth, reverb, vst3,
-        locateFile, monitoringReport, playStop, startRecording, importMidiFile
+        locateFile, monitoringReport, playStop, startRecording, importMidiFile, cancelRulerGesture
     };
 
     enum class EditingArea { window, inspector, timeline, tracks };
@@ -190,6 +190,12 @@
             if (owner.arrangementRightPress)
             {
                 owner.arrangementRightWheel = true;
+                if (owner.pressedRulerHandle != RulerHandle::none)
+                {
+                    owner.resetRulerDrag();
+                    repaint();
+                    return;
+                }
                 if (owner.arrangementRightPan)
                 {
                     owner.scrollTime(-(wheel.deltaY != 0.0f ? wheel.deltaY : wheel.deltaX)
@@ -882,16 +888,17 @@ public:
             editorAnimator.cancelAnimation(editor, false);
             // Effects needs its existing dock height for the parameter controls at minimum window size.
             auto reservedHeight = editor == &effectsEditor ? 0 : rulerHeight;
-            if (editor == &pianoRoll)
+            if (editor != &effectsEditor)
             {
-                const auto* clip = edit ? te::findClipForID(*edit, pianoRollClip) : nullptr;
+                const auto* clip = editor == &drumEditor ? selectedDrumPattern()
+                    : edit ? te::findClipForID(*edit, pianoRollClip) : nullptr;
                 const auto* track = clip ? dynamic_cast<const te::AudioTrack*>(clip->getTrack()) : nullptr;
                 reservedHeight += heightForTrack(track);
             }
             const auto dockHeight = std::min(ju::roundToInt(0.8 * timeline.getHeight()),
                 std::max(0, timeline.getHeight() - reservedHeight));
             editingPanelArea.setBounds(timeline.removeFromBottom(dockHeight));
-            if (editor == &pianoRoll)
+            if (editor != &effectsEditor)
                 arrangementArea.setBottom(timeline.getBottom());
             editor->setBounds(editingPanelArea.getLocalBounds());
         }
@@ -902,8 +909,9 @@ public:
             scrollDrumRows(0);
         }
         scrollRows(0);
-        if (pianoRoll.isVisible() && edit)
-            if (const auto* clip = te::findClipForID(*edit, pianoRollClip))
+        if (edit && (pianoRoll.isVisible() || drumEditor.isVisible()))
+            if (const auto* clip = drumEditor.isVisible() ? static_cast<te::Clip*>(selectedDrumPattern())
+                    : te::findClipForID(*edit, pianoRollClip))
                 if (const auto row = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack())); row >= 0)
                     revealTrack(row);
     }
@@ -2983,7 +2991,7 @@ private:
 
     void getAllCommands(ju::Array<ju::CommandID>& list) override
     {
-        for (int id = newProject; id <= importMidiFile; ++id)
+        for (int id = newProject; id <= cancelRulerGesture; ++id)
             list.add(id);
     }
 
@@ -2994,9 +3002,9 @@ private:
             "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete",
             "Audio Track", "MIDI Track", "MIDI Item", "Audio and MIDI Devices", "About SimpleDAW",
             "Arm Audio Input", "Arm MIDI Input", "Add MIDI Synth", "Add Reverb", "Load VST3",
-            "Locate File", "Audio Monitoring Report", "Play / Stop", "Record", "Import MIDI"
+            "Locate File", "Audio Monitoring Report", "Play / Stop", "Record", "Import MIDI", "Cancel ruler gesture"
         };
-        if (id < newProject || id > importMidiFile)
+        if (id < newProject || id > cancelRulerGesture)
         {
             info.setActive(false);
             return;
@@ -3029,6 +3037,10 @@ private:
             case reverb: case vst3:
                 info.setActive(stopped && hasTrack); break;
             case playStop: case startRecording: info.setActive(edit != nullptr); break;
+            case cancelRulerGesture:
+                info.setActive(draggingRange || pressedRulerHandle != RulerHandle::none);
+                info.addDefaultKeypress(ju::KeyPress::escapeKey, {});
+                break;
             default: break;
         }
         if (id == saveProject) info.addDefaultKeypress('s', ju::ModifierKeys::ctrlModifier);
@@ -3053,6 +3065,10 @@ private:
 
         switch (invocation.commandID)
         {
+            case cancelRulerGesture:
+                resetRulerDrag();
+                arrangement.repaint();
+                break;
             case newProject: chooseProject(true); break;
             case openProject: chooseProject(false); break;
             case saveProject: save(); break;
@@ -5667,6 +5683,16 @@ private:
         return false;
     }
 
+    bool trackHasClipContext(const te::AudioTrack& track) const
+    {
+        const auto editorClip = drumGridHasFocus() ? drumPatternID
+            : pianoRollHasFocus() ? pianoRollClip : te::EditItemID{};
+        for (auto* clip : track.getClips())
+            if (actionSelection.clips.contains(clip->itemID) || editorClip == clip->itemID)
+                return true;
+        return false;
+    }
+
     int ordinaryTrackNumber(const te::AudioTrack& target) const
     {
         int number = 0;
@@ -5722,6 +5748,7 @@ private:
     void paintTrack(ju::Graphics& g, te::AudioTrack& track, int row, int y, ju::Colour colour)
     {
         const auto selected = trackIsHighlighted(track);
+        const auto clipContext = trackHasClipContext(track);
         auto bounds = trackPaintBounds(track, y, rowHeight(row));
         const auto pulse = inspectorPulse(track.itemID, ju::Time::getMillisecondCounterHiRes());
         const auto fill = pulse ? ju::jmap(*pulse, 0.19f, 0.48f) : selected ? 0.25f : 0.12f;
@@ -5731,6 +5758,11 @@ private:
         {
             g.setColour(ju::Colours::white);
             g.drawRoundedRectangle(bounds.toFloat(), 4.0f, 2.0f);
+        }
+        if (clipContext)
+        {
+            g.setColour(ju::Colour(0xff78aecf));
+            g.drawRoundedRectangle(bounds.reduced(3).toFloat(), 3.0f, 1.5f);
         }
         auto indicators = bounds.removeFromRight(24).reduced(3, 2);
         const auto indicatorHeight = indicators.getHeight() / 3;
@@ -6255,9 +6287,10 @@ private:
             const auto bounds = rulerHandle(handle).reduced(2, 1).toFloat();
             if (bounds.isEmpty())
                 continue;
-            g.setColour(ju::Colour(0xff30475b));
+            const bool activeHandle = pressedRulerHandle == handle;
+            g.setColour(activeHandle ? ju::Colour(0xffffc65b) : ju::Colour(0xff30475b));
             g.fillRoundedRectangle(bounds, 4.0f);
-            g.setColour(ju::Colour(0xffa5c5dd));
+            g.setColour(activeHandle ? ju::Colours::black : ju::Colour(0xffa5c5dd));
             if (handle == RulerHandle::start || handle == RulerHandle::end)
                 g.drawVerticalLine(ju::roundToInt(bounds.getCentreX()), bounds.getY() + 5.0f, bounds.getBottom() - 5.0f);
             else
@@ -6517,6 +6550,13 @@ private:
         {
             arrangementRightPress = true;
             rightArrangementArea = area;
+            if (editingStopped() && rulerHandleAt(event.getPosition()) == RulerHandle::centre)
+            {
+                pressedRulerHandle = RulerHandle::centre;
+                arrangement.repaint();
+                commandManager.commandStatusChanged();
+                return;
+            }
             if (area == EditingArea::tracks && hitTrack)
                 rightArrangementItem = track->itemID;
             else if (auto* clip = arrangementClipAt(event.getPosition()))
@@ -6528,7 +6568,16 @@ private:
         {
             pressedRulerHandle = rulerHandleAt(event.getPosition());
             if (pressedRulerHandle != RulerHandle::none)
-                dragAnchor = editCursor.inSeconds();
+            {
+                if (editingStopped())
+                {
+                    dragAnchor = editCursor.inSeconds();
+                    arrangement.repaint();
+                    commandManager.commandStatusChanged();
+                }
+                else
+                    resetRulerDrag();
+            }
             else
             {
                 draggingRange = editingStopped();
@@ -6790,6 +6839,11 @@ private:
         if (arrangementRightPress)
         {
             arrangementRightDragged |= event.getDistanceFromDragStart() >= 5;
+            if (arrangementRightDragged && pressedRulerHandle != RulerHandle::none)
+            {
+                resetRulerDrag();
+                arrangement.repaint();
+            }
             return;
         }
         if (updateRulerGesture(event))
@@ -6827,10 +6881,33 @@ private:
             applyClipChanges(clipDragPlan, clipDragEdge == ClipDragEdge::none ? "Move clips" : "Resize clips");
     }
 
+    void fitWindowToSelectedClips()
+    {
+        std::optional<te::TimeRange> bounds;
+        for (auto* clip : selectedClips())
+        {
+            const auto range = clip->getPosition().time;
+            bounds = bounds ? te::TimeRange(std::min(bounds->getStart(), range.getStart()),
+                                        std::max(bounds->getEnd(), range.getEnd())) : range;
+        }
+        if (bounds && !bounds->isEmpty())
+            setTimeSelection(*bounds);
+    }
+
     void arrangementUp(const ju::MouseEvent& event)
     {
         if (std::exchange(arrangementRightPress, false))
         {
+            if (pressedRulerHandle == RulerHandle::centre)
+            {
+                resetRulerDrag();
+                if (editingStopped() && !arrangementRightWheel && !arrangementRightDragged
+                    && event.getDistanceFromDragStart() < 5
+                    && rulerHandleAt(event.getPosition()) == RulerHandle::centre)
+                    fitWindowToSelectedClips();
+                updateControls();
+                return;
+            }
             if (!edit || arrangementRightWheel || arrangementRightDragged || event.getDistanceFromDragStart() >= 5)
                 return;
             if (rightArrangementArea == EditingArea::timeline)
@@ -7217,6 +7294,12 @@ private:
 
     void timerCallback() override
     {
+        if (pressedRulerHandle != RulerHandle::none
+            && (!editingStopped() || rulerHandle(pressedRulerHandle).isEmpty()))
+        {
+            resetRulerDrag();
+            arrangement.repaint();
+        }
         if (edit)
         {
             auto& transport = edit->getTransport();
@@ -7329,6 +7412,7 @@ private:
     te::TimeRange drumViewportClipRange;
     double drumViewStart = 0.0, drumPixelsPerSecond = 100.0, drumLeftQuarter = 0.0, drumVisibleQuarters = 0.0;
     double drumPreviousViewStart = 0.0, drumPreviousTimelineScale = 100.0;
+    int drumPreviousFirstRow = 0;
     int drumFirstLane = 0;
     int midiInsertBars = 1, drumPopupVelocity = DrumPattern::defaultVelocity;
     int drumRememberedVelocity = DrumPattern::defaultVelocity;

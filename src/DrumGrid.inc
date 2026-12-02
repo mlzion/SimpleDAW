@@ -139,6 +139,7 @@
         {
             drumPreviousViewStart = viewStart;
             drumPreviousTimelineScale = pixelsPerSecond;
+            drumPreviousFirstRow = firstRow;
         }
         hideDrumEditor();
         drumPatternID = clip.itemID;
@@ -150,6 +151,13 @@
         drumEditor.setVisible(true);
         drumEditor.toFront(false);
         resized();
+        const auto range = clip.getPosition().time;
+        const auto start = range.getStart().inSeconds();
+        const auto end = range.getEnd().inSeconds();
+        if (range.getLength().inSeconds() > visibleSeconds() || start < viewStart)
+            reveal(range.getStart());
+        else if (end > viewStart + visibleSeconds())
+            setViewStart(end - visibleSeconds());
         selectDrumVelocityLane(actionTrack());
         fitDrumViewport(clip.getPosition().getStart().inSeconds());
         focusDrumEditor();
@@ -179,6 +187,8 @@
         hideDrumEditor();
         viewStart = drumPreviousViewStart;
         pixelsPerSecond = drumPreviousTimelineScale;
+        firstRow = drumPreviousFirstRow;
+        resized();
         actionSelection.requestedArea = EditingArea::timeline;
         if (edit)
             if (auto* clip = te::findClipForID(*edit, id))
