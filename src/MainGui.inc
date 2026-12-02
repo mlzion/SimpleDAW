@@ -5142,7 +5142,13 @@ private:
                 continue;
             if (drumMaster::isDrum(*track))
                 if (auto* master = drumMaster::find(*edit))
+                {
                     track = master;
+                    // Drum lanes are arranged as siblings in the Edit, even when hidden.
+                    for (auto* lane : drumMaster::lanes(*master))
+                        if (lane->getParentTrack() == master->getParentTrack())
+                            track = lane;
+                }
             const auto* parent = track->getParentTrack();
             return { parent ? parent->itemID : te::EditItemID{}, track->itemID };
         }
