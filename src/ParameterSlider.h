@@ -24,11 +24,13 @@ public:
             ju::Slider::mouseDown(event);
             return;
         }
-        if (event.getNumberOfClicks() > 1)
+        const bool doubleClick = release.has_value() && event.getNumberOfClicks() > 1;
+        if (doubleClick)
             cancelClick();
         else
             commitClick();
         press.emplace(event);
+        resetting = doubleClick;
     }
 
     void mouseDrag(const ju::MouseEvent& event) override
@@ -50,7 +52,7 @@ public:
             ju::Slider::mouseUp(event);
             return;
         }
-        if (press->getNumberOfClicks() > 1)
+        if (resetting)
         {
             cancelClick();
             if (isEnabled())
@@ -81,6 +83,7 @@ private:
     void cancelClick()
     {
         stopTimer();
+        resetting = false;
         press.reset();
         release.reset();
     }
@@ -103,4 +106,5 @@ private:
 
     ju::ValueTree context;
     std::optional<ju::MouseEvent> press, release;
+    bool resetting = false;
 };

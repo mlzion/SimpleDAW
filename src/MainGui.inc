@@ -7252,7 +7252,7 @@ private:
             }
             else
                 inspectorEffects.selectRow(static_cast<int>(std::distance(effects.begin(), selected)), true);
-            effectButtons.front()->setEnabled(canEditInspector && effects.size() < 8);
+            effectButtons.front()->setEnabled(canEditInspector && (effects.size() < 8 || canInsertInstrument(*inspectorTrack)));
             effectButtons[2]->setEnabled(liveInspector && selected != effects.end());
         }
         inspectorOutput.setVisible(inspectorTrack != nullptr);
