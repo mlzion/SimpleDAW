@@ -1078,6 +1078,7 @@ public:
         if (!copySettings.isEquivalentTo(originalSettings) || copySettings == originalSettings)
             return fail(__LINE__);
         const auto drawHeader = [&] {
+            const ju::ScopedValueSetter<bool> steadyInspector(gui.panels.inspectorOpen, false);
             ju::Image image(ju::Image::RGB, headerWidth, 44, true);
             ju::Graphics graphics(image);
             gui.paintTrack(graphics, *duplicate, 2, 0, ju::Colours::blue);
