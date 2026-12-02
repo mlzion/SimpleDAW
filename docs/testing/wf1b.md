@@ -14,7 +14,7 @@ The authoritative WF0 foundation audit and complete W01–W29 workflow register 
 | --- | --- | --- |
 | W01 | A new drum hit uses the editor's last committed velocity. A group drag remembers the final velocity of the directly adjusted step. The preference survives clip and editor changes within the current project and resets to the existing drum default of 100 on project change. Subdivisions retain their step velocity. | Stopped, existing velocity guard |
 | W02 | Draw left-click inserts or deletes the targeted event. Left-drag moves or resizes. Select left-click selects. Plain drum double-click opens subdivisions without changing hits. Piano Roll double-click is reserved. | Stopped, existing edit guard |
-| W03 | A light blue inner outline identifies the parent of selected clips or the focused editor clip. The active editing area retains its existing border, independent selection, Inspector context and UAT dispatch. | Passive display and existing focus behavior in all states |
+| W03 | Exclusive track or clip focus, including groups. Outline all selected-clip parents without selecting them. Flash only the active Inspector or musical editor object. | Selection and indication are UI-only. Existing mutation guards apply. |
 | W04 | Both modes support left-click selection, right-click toggle, either-button velocity drag and left-drag marquee from empty velocity panel space. Group changes use one bounded relative delta and one Undo transaction. | Stopped, existing editing guard |
 | W05 | Right-click the existing time window badge to fit selected clips to their exact outer bounds. Selection, cursor and focus are unchanged. The operation uses the existing stopped-state range setter and retains loop and punch rules. | Stopped |
 | W06 | The pressed ruler control uses amber until release, cancellation or target loss. The independent playback cursor keeps its existing treatment. | Stopped for active ruler gestures; passive playback cursor unchanged |
@@ -80,3 +80,7 @@ Three isolated clicks for insertion repainted in 484, 488 and 505 ms. Three clic
 - The [Linux acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/d441f27a8bcabda0014cdd3256287c3475bdc79a/SimpleDAW-v0.26.4-Linux-x86_64-WF1B-Mouse.zip) contains the AppImage, matching source archive, diagnostic symbols, payload checksums and owner checklist. The AppImage and symbols share GNU build ID `a6871c1325865742280b2c635e41cc7a3f45326d`. ZIP SHA-256 is `0ef5f4b17a6b350b2c005327a2cb54642cb70bd111481b1a93a43813967271ca`.
 
 For acceptance, repeat the velocity panel gestures in both modes. Check that each drag changes only the intended event or selected group, then verify that one Undo restores the values. Confirm middle-click has no editing effect and that both wheel axes navigate over the grid and velocity panel. Cancel a pending drum Draw click with Escape and a velocity drag by leaving editor focus.
+
+## WF1B CB1 owner retest
+
+The owner passed 26/27 live checks on `4a3988d`. W03 alone failed. The owner accepted the Drum Draw click delay. [Approved W03 correction](../specifications/wf1b-w03-editing-focus.md)

@@ -9,6 +9,7 @@ The dated PDFs are historical reference documents. The index records subsequent 
 | [Development Phase Plan — Draft 0.1](SimpleDAW_Development_Phase_Plan_Draft_0_1.pdf) | Preliminary phases 0–12, dependencies and acceptance criteria, 20 November 2026. Phase identifiers are not application versions. 3 pages. |
 
 ## Current Master Specification amendment
+- [WF1B W03 exclusive editing focus](wf1b-w03-editing-focus.md) (owner-approved CB1 correction)
 
 - [Musical Editor Mouse Interaction Standard](musical-editor-mouse-interaction.md) (owner-approved WF1B addendum)
 

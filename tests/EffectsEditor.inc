@@ -50,7 +50,7 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     reverb->setRoomSize(0.25f);
     reverb->setWet(0.2f);
     reverb->setDry(0.75f);
-    gui.actionSelection.track = firstID;
+    gui.actionSelection.selectTrack(firstID);
     if (!check(!editor.isOpen() && !gui.openEffectsEditor(secondID, reverbID), "initial state and mismatched IDs")
         || !check(gui.openEffectsEditor(firstID, reverbID) && editor.controls.size() == 6,
                   "open native Reverb by identity")
@@ -59,12 +59,12 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && near(control("dry level").slider.getValue(), 0.75)
             && editor.title.getText().contains(first->getName()), "show saved values and track name")
         || !check(gui.activeEditingArea() == EditingArea::window && !gui.canDispatch(UniversalAction::remove)
-            && gui.actionSelection.track == firstID && editor.isVisible()
+            && gui.actionSelection.singleTrack() == firstID && editor.isVisible()
             && gui.editingPanelArea.getX() == gui.arrangement.getX() + headerWidth
             && gui.editingPanelArea.getRight() == gui.inspectorDivider.getX(), "overlay bounds and Universal Actions ownership"))
         return false;
 
-    gui.actionSelection.track = secondID;
+    gui.actionSelection.selectTrack(secondID);
     gui.actionSelection.requestedArea = EditingArea::inspector;
     gui.updateControls();
     adjust("room size", 0.8);
@@ -305,7 +305,7 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     if (!check(waitForPeak([eqPeak](float level) { return level > eqPeak * 1.3f; }),
                "live EQ bypass restores the hosted signal"))
         return false;
-    gui.actionSelection.clips = { first->getClips().getFirst()->itemID };
+    gui.actionSelection.setClips({ first->getClips().getFirst()->itemID });
     gui.actionSelection.requestedArea = EditingArea::timeline;
     gui.updateControls();
     gui.inspectorGain.setValue(-24, ju::sendNotificationSync);

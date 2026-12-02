@@ -43,7 +43,7 @@
         };
         gui.selection = 0;
         gui.actionSelection.requestedArea = EditingArea::timeline;
-        gui.actionSelection.clips = { clip->itemID };
+        gui.actionSelection.setClips({ clip->itemID });
         gui.editCursor = seconds(0);
         gui.updateControls();
         if (!check(gui.snap.getSelectedId() == snapBar, "startup defaults to bar snap"))
@@ -61,6 +61,7 @@
         if (!check(gui.trackAt(0) == next && gui.trackListTitle(*next) == "1M Keyboard",
             "Track List Up reorders and updates compact numbering"))
             return false;
+        gui.actionSelection.setClips({ clip->itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
 
         auto& meter = gui.edit->tempoSequence.getTimeSigAt(seconds(0));
@@ -250,11 +251,11 @@
             && gui.editCursor == stoppedCursor, "active transport blocks direct handle editing"))
             return false;
         transport.stop(false, false);
-        gui.actionSelection.requestedArea = EditingArea::tracks;
-        gui.actionSelection.clips = selected;
+        gui.selectTrack(gui.visibleTracks().indexOf(track));
         click({headerWidth + 60, 22});
-        if (!check(gui.activeEditingArea() == EditingArea::tracks && gui.actionSelection.clips == selected,
-            "ruler click preserves effective focus and selected clips"))
+        if (!check(gui.activeEditingArea() == EditingArea::tracks && gui.actionSelection.clips.empty()
+            && gui.actionSelection.singleTrack() == track->itemID,
+            "ruler click preserves the exclusive track selection"))
             return false;
         const auto cursorBefore = gui.editCursor;
         const auto rangeBefore = gui.timeSelection;
@@ -276,7 +277,8 @@
         const auto rowY = gui.rowTop(rowForClip) + 12;
         const auto firstBefore = clip->getPosition().time;
         const auto secondBefore = second->getPosition().time;
-        gui.actionSelection.clips = {clip->itemID, second->itemID};
+        gui.actionSelection.setClips({clip->itemID, second->itemID});
+        gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.setTimeSelection({seconds(1.1), seconds(1.9)});
         const auto badge = gui.rulerHandle(Handle::centre);
         const auto rightBadge = mouse(gui.arrangement, badge.getCentre(), ju::ModifierKeys::rightButtonModifier);
@@ -310,7 +312,7 @@
             "one Undo restores both resized clips"))
             return false;
 
-        gui.actionSelection.clips = {clip->itemID, second->itemID};
+        gui.actionSelection.setClips({clip->itemID, second->itemID});
         const auto empty = ju::Point<int>(gui.timeX(seconds(7)), rowY);
         const auto emptyPress = mouse(gui.arrangement, empty, ju::ModifierKeys::rightButtonModifier);
         const auto onClip = mouse(gui.arrangement, {gui.timeX(firstBefore.getStart()) + 15, rowY},
@@ -324,7 +326,7 @@
             return false;
         gui.setViewStart(beforePan);
         second->removeFromParent();
-        gui.actionSelection.clips = selected;
+        gui.actionSelection.setClips(selected);
         gui.pixelsPerSecond = savedScale;
 
         gui.resized();

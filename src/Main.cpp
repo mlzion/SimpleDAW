@@ -598,7 +598,7 @@ private:
         const bool playing = edit->getTransport().isPlaying();
         if (midi && playing)
             return;
-        auto* track = trackAt(selection);
+        auto* track = actionTrack();
         if (!track || drumMaster::isDrum(*track))
             return;
 
@@ -877,7 +877,7 @@ private:
             clip->getSequence().addNote(note.getNoteNumber(), te::BeatPosition::fromBeats(tick / ticksPerBeat),
                 te::BeatDuration::fromBeats(duration / ticksPerBeat), note.getVelocity(), 0, &undo);
         }
-        actionSelection.clips = { clip->itemID };
+        actionSelection.setClips({ clip->itemID });
         actionSelection.requestedArea = EditingArea::timeline;
         edit->markAsChanged();
         updateControls();
@@ -888,7 +888,7 @@ private:
     {
         if (!ready())
             return;
-        auto* track = actionTrack();
+        auto* track = selectedTrack();
         if (!track)
             return report("Select a MIDI track first");
         if (const auto error = placementError(TrackType::midi, *track); error.isNotEmpty())
@@ -911,14 +911,14 @@ private:
 
     void loadVst3()
     {
-        if (!selectedTrack())
+        if (!actionTrack())
             return;
 
         chooseFile("Select an installed VST3", "*.vst3",
             ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles
                 | ju::FileBrowserComponent::canSelectDirectories,
             [this](const ju::File& file) {
-                auto* track = selectedTrack();
+                auto* track = actionTrack();
                 if (!track || !file.hasFileExtension("vst3"))
                     return;
 

@@ -26,15 +26,37 @@
     {
         std::optional<EditingArea> requestedArea;
         ItemSelection clips;
-        te::EditItemID track;
+        ItemSelection tracks;
+
+        te::EditItemID singleTrack() const
+        {
+            return tracks.size() == 1 ? *tracks.begin() : te::EditItemID{};
+        }
+
+        void setClips(ItemSelection items)
+        {
+            tracks.clear();
+            clips = std::move(items);
+        }
+
+        void selectClip(te::EditItemID id, bool toggle)
+        {
+            tracks.clear();
+            click(clips, id, toggle);
+        }
+
+        void selectTrack(te::EditItemID id, bool toggle = false)
+        {
+            clips.clear();
+            click(tracks, id, toggle);
+        }
 
         EditingArea activeArea(bool hasWindow, bool hasInspector) const
         {
             if (requestedArea && (*requestedArea != EditingArea::window || hasWindow)
                 && (*requestedArea != EditingArea::inspector || hasInspector))
                 return *requestedArea;
-            // Only existing selections can supply a fallback. Both panels currently have none.
-            return clips.empty() && track.isValid() ? EditingArea::tracks : EditingArea::timeline;
+            return tracks.empty() ? EditingArea::timeline : EditingArea::tracks;
         }
 
         static void click(ItemSelection& items, te::EditItemID id, bool toggle)
@@ -687,13 +709,13 @@ public:
         };
         inspectorControls.addChildComponent(eqBypass);
         button(effectButtons, "ADD EFFECT", [this] {
-            const auto track = actionSelection.track;
+            const auto track = actionSelection.singleTrack();
             auto* project = edit.get();
             ju::PopupMenu menu;
             menu.addItem(1, "Reverb");
             menu.addItem(2, "Compressor");
             const auto choice = menu.show();
-            if (choice && edit.get() == project && actionSelection.track == track)
+            if (choice && edit.get() == project && actionSelection.singleTrack() == track)
                 editInspectorEffect(0, choice == 2);
         });
         button(effectButtons, "DELETE", [this] { editInspectorEffect(1); });
@@ -938,7 +960,7 @@ public:
             return false;
         gui.setProject(std::move(edit), project.getFile());
         const auto clip = gui.trackAt(0)->getClips().getFirst()->itemID;
-        gui.actionSelection.clips = { clip };
+        gui.actionSelection.setClips({ clip });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         auto& devices = engine.getDeviceManager();
         auto& manager = devices.deviceManager;
@@ -1219,50 +1241,49 @@ public:
         if (!check(gui.selectionBox.isEmpty() && gui.actionSelection.clips.size() == 2, "release retains box selection"))
             return false;
 
+        if (!check(gui.actionSelection.tracks.empty() && gui.trackHasClipContext(*first)
+                && gui.trackHasClipContext(*second) && !gui.trackIsHighlighted(*first)
+                && !gui.trackIsHighlighted(*second) && !gui.inspectorPulse(first->itemID, 500.0),
+                   "cross-track clip group outlines both parents without selecting or flashing them"))
+            return false;
         click({ 30, rowY(0) });
         click({ 30, rowY(1) }, true);
-        if (!check(gui.activeEditingArea() == EditingArea::tracks && gui.actionSelection.track == second->itemID
-                && gui.actionSelection.clips.size() == 2 && gui.canDispatch(Action::remove)
-                && gui.canDispatch(Action::copy), "separate track focus and selection"))
+        if (!check(gui.activeEditingArea() == EditingArea::tracks
+                && gui.actionSelection.tracks == ItemSelection { first->itemID, second->itemID }
+                && gui.actionSelection.clips.empty() && !gui.canDispatch(Action::remove)
+                && !gui.canDispatch(Action::copy) && gui.trackIsHighlighted(*first)
+                && gui.trackIsHighlighted(*second) && !gui.trackHasClipContext(*first)
+                && !gui.trackHasClipContext(*second) && !gui.clipPulse(midiID, 500.0)
+                && !gui.clipPulse(audioID, 500.0),
+                   "track group clears clips and disables single-track actions without reverse highlighting"))
             return false;
-        if (!check(!gui.trackIsHighlighted(*first) && gui.trackIsHighlighted(*second),
-                   "Track List focus highlights only its selected track"))
+        click({ 30, rowY(0) }, true);
+        if (!check(gui.actionSelection.singleTrack() == second->itemID && gui.canDispatch(Action::remove)
+                && gui.canDispatch(Action::copy) && gui.inspectorPulse(second->itemID, 500.0) == 1.0f,
+                   "toggling a track out restores single-track actions and its Inspector pulse"))
             return false;
         gui.mouseDown(mouse(gui.inspector, { 10, 10 }, ju::ModifierKeys::leftButtonModifier, { 10, 10 }));
-        if (!check(gui.inspectorPulseTarget() == second->itemID && gui.trackIsHighlighted(*second)
-                && gui.inspectorPulse(second->itemID, 500.0) == 1.0f
-                && !gui.inspectorPulse(first->itemID, 500.0) && gui.actionSelection.clips.size() == 2,
-                   "only the inspected track pulses and timeline selections are retained"))
+        if (!check(gui.inspectorPulseTarget() == second->itemID && !gui.inspectorPulse(first->itemID, 500.0)
+                && !gui.canDispatch(Action::remove), "Inspector owns the track pulse without taking Track List commands"))
             return false;
         click({ gui.timeX(seconds(1.0)), 10 });
-        if (!check(gui.activeEditingArea() == EditingArea::inspector && gui.actionSelection.clips.size() == 2,
-                   "ruler click preserves the inspected target and retained clip group"))
-            return false;
-        gui.arrangement.mouseDown(mouse(gui.arrangement, from, ju::ModifierKeys::leftButtonModifier, from));
-        gui.arrangement.mouseDrag(mouse(gui.arrangement, to, ju::ModifierKeys::leftButtonModifier, from, true));
-        gui.arrangement.mouseUp(mouse(gui.arrangement, to, 0, from, true));
-        if (!check(gui.actionSelection.track == second->itemID && gui.trackIsHighlighted(*first)
-                && gui.trackIsHighlighted(*second) && gui.inspector.getText().contains("2 clips selected")
-                && gui.canDispatch(Action::copy),
-                   "Timeline focus highlights both clip tracks without retargeting Track List actions"))
+        if (!check(gui.activeEditingArea() == EditingArea::inspector && gui.inspectorPulseTarget() == second->itemID
+                && gui.actionSelection.clips.empty(), "ruler click preserves the inspected track and exclusive focus"))
             return false;
         click(midiPoint);
-        if (!check(gui.trackIsHighlighted(*first) && !gui.trackIsHighlighted(*second)
-                && gui.actionSelection.track == second->itemID,
-                   "single Timeline selection clears stale track highlight"))
+        if (!check(gui.actionSelection.tracks.empty() && gui.trackHasClipContext(*first)
+                && !gui.trackHasClipContext(*second) && gui.clipPulse(midiID, 500.0) == 1.0f
+                && !gui.inspectorPulse(second->itemID, 500.0) && gui.canDispatch(Action::copy),
+                   "clip focus clears track focus, flashes the inspected clip and highlights only its parent"))
             return false;
         click(audioPoint, true);
-        click({ 30, rowY(1) });
-        if (!check(!gui.trackIsHighlighted(*first) && gui.trackIsHighlighted(*second)
-                && gui.actionSelection.clips.size() == 2,
-                   "returning to Tracks restores the stored highlight and retains both clips"))
+        click(midiPoint, true);
+        if (!check(!gui.trackHasClipContext(*first) && gui.trackHasClipContext(*second),
+                   "toggling a clip off clears the stale outline"))
             return false;
-        const auto trackFrom = ju::Point<int>(20, rulerHeight + 1);
-        const auto trackTo = ju::Point<int>(70, rowY(1));
-        gui.arrangement.mouseDown(mouse(gui.arrangement, trackFrom, ju::ModifierKeys::leftButtonModifier, trackFrom));
-        gui.arrangement.mouseUp(mouse(gui.arrangement, trackTo, 0, trackFrom, true));
-        if (!check(!gui.actionSelection.track.isValid() && gui.actionSelection.clips.size() == 2,
-                   "dragging in the header does not select tracks or change the Timeline selection"))
+        click(audioPoint, true);
+        if (!check(gui.actionSelection.clips.empty() && !gui.trackHasClipContext(*second)
+                && !gui.clipPulse(audioID, 500.0), "clearing the group clears its outline and pulse"))
             return false;
 
         click(midiPoint);
@@ -1279,7 +1300,7 @@ public:
                    "only the inspected clip pulses on a one-second cycle"))
             return false;
         click(midiPoint);
-        if (!check(!gui.inspectorPulseTarget().isValid(), "Timeline focus stops the Inspector pulse"))
+        if (!check(gui.inspectorPulseTarget() == midiID, "visible Clip Inspector retains its single-clip pulse"))
             return false;
 
         click({ gui.timeX(seconds(4.13)), rowY(0) });
@@ -1327,7 +1348,7 @@ public:
         gui.edit->ensureNumberOfAudioTracks(4);
         gui.trackAt(2)->state.setProperty(trackTypeProperty, "MIDI", nullptr);
         gui.trackAt(3)->state.setProperty(trackTypeProperty, "Audio", nullptr);
-        gui.actionSelection.clips = { midiID, audioID };
+        gui.actionSelection.setClips({ midiID, audioID });
         gui.selection = 3;
         gui.dispatchAction(Action::copy);
         if (!check(!gui.canDispatch(Action::paste) && !gui.canDispatch(Action::up),
@@ -1410,7 +1431,7 @@ public:
         if (!check(pastedMidi && pastedMidi->getPosition().getStart() == groupAnchor, "one undo restores group timing"))
             return false;
 
-        gui.actionSelection.clips = { pastedMidi->itemID };
+        gui.actionSelection.setClips({ pastedMidi->itemID });
         const auto oldPosition = pastedMidi->getPosition();
         gui.dispatchAction(Action::startPlus);
         if (!check(pastedMidi->getPosition().getStart() > oldPosition.getStart()
@@ -1427,8 +1448,8 @@ public:
         gui.selectTrack(1);
         gui.dispatchAction(Action::up);
         if (!check(gui.trackAt(0)->itemID == secondTrackID && gui.trackAt(1)->itemID == firstTrackID
-                && gui.actionSelection.track == secondTrackID && gui.actionSelection.clips.size() == 1,
-                   "track MOVE reorders one track and preserves the Timeline selection"))
+                && gui.actionSelection.singleTrack() == secondTrackID && gui.actionSelection.clips.empty(),
+                   "track MOVE reorders the focused track without retaining a clip target"))
             return false;
         for (const auto action : { Action::startMinus, Action::startPlus, Action::endMinus, Action::endPlus })
             if (!check(!gui.canDispatch(action), "all SIZE actions are disabled with Tracks focused"))
@@ -1439,7 +1460,7 @@ public:
             return false;
         gui.actionSelection.requestedArea = EditingArea::timeline;
         const auto pastedMidiID = gui.trackAt(2)->getClips().getFirst()->itemID;
-        gui.actionSelection.clips = { pastedMidiID };
+        gui.actionSelection.setClips({ pastedMidiID });
         const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 1.0e-9; };
         for (const auto& [bpm, grid] : { std::pair{ 80.0, 2 }, std::pair{ 150.0, 4 } })
         {
@@ -1497,7 +1518,7 @@ public:
         if (!check(clone != nullptr, "track paste inserts below the anchor"))
             return false;
         auto* clonedEffect = clone->pluginList.findFirstPluginOfType<te::ReverbPlugin>();
-        if (!check(gui.trackCount() == 5 && gui.actionSelection.track == clone->itemID && clone->getName() == "Source Copy" && gui.trackAt(2) == third
+        if (!check(gui.trackCount() == 5 && gui.actionSelection.singleTrack() == clone->itemID && clone->getName() == "Source Copy" && gui.trackAt(2) == third
                 && gui.trackAt(4) == fourth && clone->getColour() == first->getColour()
                 && clone->getClips().size() == first->getClips().size()
                 && clone->getClips().getFirst()->itemID != first->getClips().getFirst()->itemID
@@ -1667,7 +1688,7 @@ public:
         auto* track = static_cast<te::AudioTrack*>(clip.getTrack());
         const auto count = track->getClips().size();
         gui.snap.setSelectedId(1, ju::dontSendNotification);
-        gui.actionSelection.clips = { clip.itemID };
+        gui.actionSelection.setClips({ clip.itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.editCursor = start;
         gui.timeSelection.reset();
@@ -1734,7 +1755,7 @@ public:
             notes.addNote(60, te::BeatPosition::fromBeats(0.25), te::BeatDuration::fromBeats(0.75), 90, 0, nullptr);
             notes.addNote(62, te::BeatPosition::fromBeats(1.25), te::BeatDuration::fromBeats(0.5), 90, 0, nullptr);
             notes.addNote(64, te::BeatPosition::fromBeats(2), te::BeatDuration::fromBeats(0.25), 90, 0, nullptr);
-            gui.actionSelection.clips = { clip->itemID };
+            gui.actionSelection.setClips({ clip->itemID });
             gui.actionSelection.requestedArea = EditingArea::timeline;
             gui.updateControls();
             auto* output = track->getOutput().getOutputDevice(false);
@@ -1806,7 +1827,7 @@ public:
         if (!clip)
             return false;
         clip->getSequence().addNote(120, te::BeatPosition{}, te::BeatDuration::fromBeats(1), 90, 0, nullptr);
-        gui.actionSelection.clips = { clip->itemID };
+        gui.actionSelection.setClips({ clip->itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.updateControls();
 
@@ -1966,7 +1987,7 @@ public:
         if (!source)
             return fail(__LINE__);
         const auto sourceID = source->itemID;
-        gui.actionSelection.clips = { sourceID };
+        gui.actionSelection.setClips({ sourceID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.editCursor = start + duration * 2;
         gui.updateControls();
@@ -2013,7 +2034,7 @@ public:
         for (auto* linked : std::array<te::Clip*, 2> { source.get(), clone })
         {
             const auto range = linked->getPosition().time;
-            gui.actionSelection.clips = { linked->itemID };
+            gui.actionSelection.setClips({ linked->itemID });
             gui.actionSelection.requestedArea = EditingArea::timeline;
             gui.editCursor = range.getStart() + range.getLength() / 2;
             gui.timeSelection = te::TimeRange(range.getStart(), gui.editCursor);
@@ -2045,7 +2066,7 @@ public:
         if (static_cast<int>(source->state[midiVelocityProperty]) != 50 || !gui.save())
             return fail(__LINE__);
         const auto selectClip = [&](te::Clip& clip) {
-            gui.actionSelection.clips = { clip.itemID };
+            gui.actionSelection.setClips({ clip.itemID });
             gui.actionSelection.requestedArea = EditingArea::timeline;
             gui.updateControls();
         };
@@ -2328,7 +2349,7 @@ public:
         midi = nullptr;
         const auto find = [&] { return te::findClipForID(*gui.edit, id); };
         gui.actionSelection.requestedArea = EditingArea::timeline;
-        gui.actionSelection.clips = { id };
+        gui.actionSelection.setClips({ id });
         gui.snap.setSelectedId(1, ju::dontSendNotification);
         const auto original = find()->getPosition();
         gui.dispatchAction(Action::endMinus);
@@ -2472,7 +2493,7 @@ public:
         if (!check(wave && wave->getPosition().getStart() == from, "import at snapped edit cursor"))
             return false;
         const auto id = wave->itemID;
-        gui.actionSelection.clips = { id };
+        gui.actionSelection.setClips({ id });
         gui.dragItem = id;
         gui.dragAnchor = 0.0;
         gui.updateDragPreview(0.27);
@@ -2982,8 +3003,10 @@ private:
         const bool enable = !master->isProcessing(false);
         if (!enable)
         {
-            if (actionTrack() && drumMaster::isDrum(*actionTrack()))
-                actionSelection.track = {};
+            std::erase_if(actionSelection.tracks, [this](auto id) {
+                auto* track = trackForID(id);
+                return track && drumMaster::isDrum(*track);
+            });
             std::erase_if(actionSelection.clips, [this, master](auto id) {
                 auto* clip = te::findClipForID(*edit, id);
                 return clip && clip->getTrack() == master;
@@ -3022,8 +3045,8 @@ private:
         info.setInfo(name, name, "SimpleDAW", 0);
         const auto stopped = edit && !edit->getTransport().isPlaying();
         const auto* track = trackAt(selection);
-        const bool hasTrack = track != nullptr;
-        const bool ordinaryTrack = track && !drumMaster::isDrum(*track);
+        const auto* target = actionTrack();
+        const bool ordinaryTrack = target && !drumMaster::isDrum(*target);
         switch (id)
         {
             case saveProject: case saveProjectAs: case exportAudio: info.setActive(stopped); break;
@@ -3040,11 +3063,12 @@ private:
                 break;
             case audioTrack: case midiTrack: info.setActive(stopped && canAddTrack()); break;
             case armAudio: info.setActive(edit && !edit->getTransport().isRecording() && ordinaryTrack); break;
-            case importMidiFile: info.setActive(stopped && actionTrack()); break;
-            case importAudio: case armMidi: case synth: info.setActive(stopped && ordinaryTrack); break;
+            case importMidiFile: info.setActive(stopped && track); break;
+            case importAudio: info.setActive(stopped && track && !drumMaster::isDrum(*track)); break;
+            case armMidi: case synth: info.setActive(stopped && ordinaryTrack); break;
             case midiItem: info.setActive(stopped && track && !drumMaster::isLane(*track)); break;
             case reverb: case vst3:
-                info.setActive(stopped && hasTrack); break;
+                info.setActive(stopped && target); break;
             case playStop: case startRecording: info.setActive(edit != nullptr); break;
             case cancelRulerGesture:
                 info.setActive(draggingRange || pressedRulerHandle != RulerHandle::none);
@@ -3108,11 +3132,11 @@ private:
             case armAudio: armInput(false); break;
             case armMidi: armInput(true); break;
             case synth:
-                if (auto* track = selectedTrack(); track && !drumMaster::isDrum(*track))
+                if (auto* track = actionTrack(); track && !drumMaster::isDrum(*track))
                     report(insertBuiltIn<te::FourOscPlugin>(*track, true) ? "Synth inserted" : "Could not insert synth");
                 break;
             case reverb:
-                if (auto* track = selectedTrack())
+                if (auto* track = actionTrack())
                 {
                     if (audioInserts(track).size() >= 8)
                         report("The track has eight or more audio inserts");
@@ -3450,7 +3474,7 @@ private:
                 return;
             }
         }
-        actionSelection.clips = std::move(pasted);
+        actionSelection.setClips(std::move(pasted));
     }
 
     inline static const ju::Identifier loopCountProperty { "simpleDawLoopCount" };
@@ -3843,7 +3867,7 @@ private:
                 duplicateClip->state.setProperty(cloneOrderProperty, order, &undo);
                 duplicateClip->setColour(source->getColour());
             }
-            actionSelection.clips = { duplicateClip->itemID };
+            actionSelection.setClips({ duplicateClip->itemID });
             actionSelection.requestedArea = EditingArea::timeline;
             updateControls();
         }
@@ -4134,7 +4158,7 @@ private:
 
     te::AudioTrack* actionTrack() const
     {
-        auto* track = trackForID(actionSelection.track);
+        auto* track = trackForID(actionSelection.singleTrack());
         return track && (!drumMaster::isDrum(*track) || visibleTracks().contains(track)) ? track : nullptr;
     }
 
@@ -4582,7 +4606,7 @@ private:
     {
         auto* project = edit.get();
         const auto area = tracks ? EditingArea::tracks : EditingArea::timeline;
-        const auto id = actionSelection.track;
+        const auto id = actionSelection.singleTrack();
         const auto ids = actionSelection.clips;
         const auto clips = tracks ? std::vector<te::Clip*>{} : selectedClips();
         const bool missing = std::any_of(clips.begin(), clips.end(), [](auto* clip) { return missingWave(clip); });
@@ -4594,7 +4618,7 @@ private:
             return;
         const auto action = cutting ? UniversalAction::cut : UniversalAction::remove;
         if (edit.get() != project || activeEditingArea() != area
-            || (tracks ? actionSelection.track != id : actionSelection.clips != ids) || !canDispatch(action))
+            || (tracks ? actionSelection.singleTrack() != id : actionSelection.clips != ids) || !canDispatch(action))
             return;
         if (cutting && !snapshotClips(selectedClips()))
             return;
@@ -4606,7 +4630,7 @@ private:
             const auto primaryID = primary ? primary->itemID : te::EditItemID{};
             edit->deleteTrack(actionTrack());
             selection = visibleTracks().indexOf(trackForID(primaryID));
-            actionSelection.track = {};
+            actionSelection.tracks.clear();
         }
         else
         {
@@ -4718,7 +4742,7 @@ private:
             if (action == Action::split)
             {
                 if (auto* right = static_cast<te::AudioTrack*>(clip->getTrack())->splitClip(*clip, range.getEnd()))
-                    actionSelection.clips = { clip->itemID, right->itemID };
+                    actionSelection.setClips({ clip->itemID, right->itemID });
                 else
                     history.undoCurrentTransactionOnly();
             }
@@ -4987,8 +5011,11 @@ private:
 
     void focusPianoRoll()
     {
-        if (pianoRoll.isVisible())
+        if (pianoRoll.isVisible() && pianoRollClip.isValid())
         {
+            actionSelection.setClips({ pianoRollClip });
+            if (auto* clip = selectedClip())
+                selection = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack()));
             actionSelection.requestedArea = EditingArea::window;
             if (inspectorContext != EditingArea::timeline)
             {
@@ -5032,7 +5059,7 @@ private:
         selection = trackCount() == 0 ? -1 : 0;
         actionSelection = {};
         if (auto* track = trackAt(selection))
-            actionSelection.track = track->itemID;
+            actionSelection.selectTrack(track->itemID);
         clipClipboard.reset();
         trackClipboard.reset();
         inspectorClipboard.reset();
@@ -5122,7 +5149,7 @@ private:
         auto* track = trackAt(index);
         if (effectsEditor.isVisible() && effectsEditor.target && track && effectsEditor.target->track != track->itemID)
             closeEffectsEditor();
-        actionSelection.track = track ? track->itemID : te::EditItemID{};
+        actionSelection.selectTrack(track ? track->itemID : te::EditItemID{});
         selectDrumVelocityLane(track);
         actionSelection.requestedArea = EditingArea::tracks;
         updateControls();
@@ -5165,7 +5192,7 @@ private:
         {
             midiInsertBars = bars;
             setDrumClipChannel(*clip);
-            actionSelection.clips = { clip->itemID };
+            actionSelection.setClips({ clip->itemID });
             actionSelection.requestedArea = EditingArea::timeline;
             return true;
         }
@@ -5648,13 +5675,12 @@ private:
 
     te::EditItemID inspectorPulseTarget() const
     {
-        if (activeEditingArea() == EditingArea::inspector)
-        {
-            if (inspectorContext == EditingArea::tracks)
-                return actionSelection.track;
-            if (auto* clip = selectedClip())
-                return clip->itemID;
-        }
+        if (!panels.inspectorOpen || activeEditingArea() == EditingArea::window)
+            return {};
+        if (inspectorContext == EditingArea::tracks)
+            return actionSelection.singleTrack();
+        if (auto* clip = selectedClip())
+            return clip->itemID;
         return {};
     }
 
@@ -5673,30 +5699,20 @@ private:
 
     std::optional<float> clipPulse(te::EditItemID item, double milliseconds) const
     {
-        const auto target = drumEditor.isVisible() ? drumPatternID
+        const auto target = drumGridHasFocus() ? drumPatternID
             : pianoRollHasFocus() ? pianoRollClip : inspectorPulseTarget();
         return selectionPulse(item, target, milliseconds);
     }
 
     bool trackIsHighlighted(const te::AudioTrack& track) const
     {
-        const auto active = activeEditingArea();
-        if (active == EditingArea::tracks || active == EditingArea::inspector)
-            if (actionSelection.track == track.itemID)
-                return true;
-        if (active == EditingArea::timeline || (active == EditingArea::inspector && inspectorContext == EditingArea::timeline))
-            for (auto* clip : track.getClips())
-                if (actionSelection.clips.contains(clip->itemID))
-                    return true;
-        return false;
+        return actionSelection.tracks.contains(track.itemID);
     }
 
     bool trackHasClipContext(const te::AudioTrack& track) const
     {
-        const auto editorClip = drumGridHasFocus() ? drumPatternID
-            : pianoRollHasFocus() ? pianoRollClip : te::EditItemID{};
         for (auto* clip : track.getClips())
-            if (actionSelection.clips.contains(clip->itemID) || editorClip == clip->itemID)
+            if (actionSelection.clips.contains(clip->itemID))
                 return true;
         return false;
     }
@@ -6452,7 +6468,7 @@ private:
             slideEditorOut({});
             const bool entering = !pianoRoll.isVisible();
             selection = row;
-            actionSelection.clips = { midi->itemID };
+            actionSelection.setClips({ midi->itemID });
             pianoRollClip = midi->itemID;
             pianoRoll.setVisible(true);
             pianoRoll.toFront(false);
@@ -6597,19 +6613,21 @@ private:
         if (arrangement.isShowing())
             arrangement.grabKeyboardFocus();
         actionSelection.requestedArea = area;
+        if (area == EditingArea::timeline)
+            actionSelection.tracks.clear();
         if (area == EditingArea::tracks)
         {
             if (hitTrack)
             {
                 if (effectsEditor.target && effectsEditor.target->track != track->itemID)
                     closeEffectsEditor();
-                actionSelection.track = track->itemID;
+                actionSelection.selectTrack(track->itemID);
                 selectDrumVelocityLane(track);
                 selection = row;
             }
             else
             {
-                actionSelection.track = {};
+                actionSelection.selectTrack({});
                 selection = -1;
             }
         }
@@ -6631,7 +6649,7 @@ private:
             const bool draggable = dynamic_cast<te::WaveAudioClip*>(clip) || dynamic_cast<te::MidiClip*>(clip);
             const bool wasSelected = actionSelection.clips.contains(clip->itemID);
             if (!draggable || !wasSelected)
-                ActionSelection::click(actionSelection.clips, clip->itemID, false);
+                actionSelection.selectClip(clip->itemID, false);
             if (draggable)
             {
                 dragItem = clip->itemID;
@@ -6923,21 +6941,23 @@ private:
                 if (auto* clip = te::findClipForID(*edit, rightArrangementItem))
                 {
                     selection = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack()));
-                    ActionSelection::click(actionSelection.clips, rightArrangementItem, true);
+                    actionSelection.selectClip(rightArrangementItem, true);
                 }
                 else
                     return;
             }
             else if (auto* track = trackForID(rightArrangementItem))
             {
-                if (actionSelection.track == rightArrangementItem)
-                    actionSelection.track = {};
-                else
+                if (effectsEditor.target && effectsEditor.target->track != track->itemID)
+                    closeEffectsEditor();
+                actionSelection.selectTrack(rightArrangementItem, true);
+                if (auto* single = actionTrack())
                 {
-                    actionSelection.track = rightArrangementItem;
-                    selection = visibleTracks().indexOf(track);
-                    selectDrumVelocityLane(track);
+                    selection = visibleTracks().indexOf(single);
+                    selectDrumVelocityLane(single);
                 }
+                else
+                    selection = -1;
             }
             else
                 return;
@@ -6973,7 +6993,7 @@ private:
             finishDrag();
         }
         else if (dragItem.isValid() && !clipDragged && event.getDistanceFromDragStart() < 5)
-            actionSelection.clips = { dragItem };
+            actionSelection.setClips({ dragItem });
         boxAnchor.reset();
         selectionBox = {};
         dragItem = {};
@@ -7001,8 +7021,10 @@ private:
         if (edit)
         {
             std::erase_if(actionSelection.clips, [this](auto id) { return !te::findClipForID(*edit, id); });
-            if (!actionTrack())
-                actionSelection.track = {};
+            const auto visible = visibleTracks();
+            std::erase_if(actionSelection.tracks, [this, &visible](auto id) {
+                return !visible.contains(trackForID(id));
+            });
         }
         refreshDrumGrid();
         auto* editedMidiClip = edit && pianoRollClip.isValid()

@@ -154,6 +154,16 @@
 
     void focusDrumEditor()
     {
+        if (auto* clip = selectedDrumPattern())
+        {
+            actionSelection.setClips({ clip->itemID });
+            if (inspectorContext != EditingArea::timeline)
+            {
+                inspectorContext = EditingArea::timeline;
+                resized();
+            }
+            selection = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack()));
+        }
         actionSelection.requestedArea = EditingArea::window;
         if (drumEditor.isShowing())
             drumEditor.grabKeyboardFocus();
@@ -175,7 +185,7 @@
         }
         hideDrumEditor(false);
         drumPatternID = clip.itemID;
-        actionSelection.clips = { clip.itemID };
+        actionSelection.setClips({ clip.itemID });
         inspectorContext = EditingArea::timeline;
         drumFirstLane = 0;
         const auto lanes = drumEditorLanes();
@@ -222,16 +232,8 @@
 
     void closeDrumEditor()
     {
-        const auto id = drumPatternID;
         const auto outgoing = drumEditor.createComponentSnapshot(drumEditor.getLocalBounds());
         hideDrumEditor();
-        actionSelection.requestedArea = EditingArea::timeline;
-        if (edit)
-            if (auto* clip = te::findClipForID(*edit, id))
-            {
-                actionSelection.clips = { id };
-                selection = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack()));
-            }
         if (arrangement.isShowing())
             arrangement.grabKeyboardFocus();
         slideEditorOut(outgoing);

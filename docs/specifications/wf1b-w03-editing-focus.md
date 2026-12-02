@@ -1,0 +1,9 @@
+# WF1B W03 exclusive editing focus
+
+Owner-approved Master Design correction for SimpleDAW v0.26.4 WF1B CB1. This supersedes the earlier W03 provision for independent retained track and clip selections. The owner passed 26 of 27 live checks on `4a3988d`. W03 was the sole failure. The accepted musical editor mouse gestures and Drum Draw click timing continue to apply.
+
+- Selecting one or more tracks clears the clip selection and clip editing focus. Selecting one or more clips clears the track selection and track editing focus. A musical editor takes its associated clip as the clip editing context on open or refocus.
+- Track List left-click replaces selection. Right-click toggles a track, including adding to or removing from a group. Timeline selection retains its established click, right-click and marquee rules. Ruler interaction preserves selection and focus.
+- Every selected clip's parent track gets a steady contextual outline. The outline confers no Track Inspector, track-targeted command or editing focus. A track selection confers no clip outline or clip pulse. Clear contextual outlines with the corresponding clip selection.
+- A shown Inspector with a single tracked or clipped object flashes that object using the existing pulse. Group selections have no individual Inspector owner. A focused Piano Roll or Drum Pattern Editor flashes its associated clip, even with the Inspector hidden. When the association ends, stop its pulse. A contextual parent never receives a clip-induced pulse.
+- UAT follows the active area and its exclusive selection. Existing track actions that require one target are available for a single selected track. Inserting or importing a new clip may still use the arrangement row as its destination. That row does not confer track selection or enable track editing.

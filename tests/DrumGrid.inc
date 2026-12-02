@@ -98,6 +98,16 @@
         if (!check(gui.drumEditor.horizontal.isVisible() && gui.drumEditor.vertical.isVisible()
             && gui.clipPulse(clip->itemID, 500.0) == 1.0f, "scrollbars and timeline pulse are active"))
             return false;
+        gui.selectTrack(1);
+        if (!check(gui.actionSelection.clips.empty() && gui.trackIsHighlighted(*lane)
+                && !gui.trackHasClipContext(*master) && !gui.clipPulse(clip->itemID, 500.0)
+                && !gui.drumGridHasFocus(), "track focus clears the drum clip association and pulse"))
+            return false;
+        gui.focusDrumEditor();
+        if (!check(gui.actionSelection.tracks.empty() && gui.trackHasClipContext(*master)
+                && gui.clipPulse(clip->itemID, 500.0) == 1.0f && gui.drumGridHasFocus(),
+                "editor refocus restores only the associated drum clip and its pulse"))
+            return false;
         gui.drumEditor.vertical.onMove(1);
         if (!check(gui.drumFirstLane == 1, "vertical scrollbar scrolls the lanes"))
             return false;
@@ -314,14 +324,21 @@
         const auto laneHeader = ju::Point<int>(15, gui.rowTop(2) + gui.rowHeight(2) / 2);
         arrangerClick(laneHeader, 1);
         if (!check(gui.selectedDrumPattern() == clip && gui.actionTrack() == gui.trackAt(2)
-            && gui.drumLaneID == gui.trackAt(2)->itemID && gui.clipPulse(clip->itemID, 500.0) == 1.0f,
-            "track selection changes the velocity lane while the pattern and its pulse stay open"))
+            && gui.drumLaneID == gui.trackAt(2)->itemID && !gui.clipPulse(clip->itemID, 500.0),
+            "track selection changes the velocity lane and stops the open pattern pulse"))
             return false;
 
         gui.drumEditor.close.onClick();
+        if (!check(!gui.drumEditor.isVisible() && !gui.selectedClip() && gui.viewStart == savedView
+            && gui.pixelsPerSecond == savedScale && gui.activeEditingArea() == EditingArea::tracks,
+            "X restores the arrangement without stealing track focus from an inactive editor"))
+            return false;
+        gui.openDrumEditor(*clip);
+        gui.drumEditor.close.onClick();
         if (!check(!gui.drumEditor.isVisible() && gui.selectedClip() == clip && gui.viewStart == savedView
-            && gui.pixelsPerSecond == savedScale && gui.activeEditingArea() == EditingArea::timeline && !gui.clipPulse(clip->itemID, 500.0),
-            "X returns focus and the selected clip to the unchanged arrangement viewport"))
+            && gui.pixelsPerSecond == savedScale && gui.activeEditingArea() == EditingArea::timeline
+            && gui.clipPulse(clip->itemID, 500.0).has_value() == gui.panels.inspectorOpen,
+            "X returns the focused clip to the unchanged arrangement and any visible Clip Inspector"))
             return false;
         const auto originalPosition = clip->getPosition();
         const auto correctionAction = [&](UniversalAction action) {

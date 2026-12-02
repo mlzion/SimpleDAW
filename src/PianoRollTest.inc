@@ -161,8 +161,8 @@
             gui.setViewStart(timelineStart);
             gui.arrangement.mouseDoubleClick(mouse(gui.arrangement, clipPoint, clipPoint, left, 2));
             if (!check(roll.isVisible() && !gui.effectsEditor.isVisible() && gui.effectsEditor.isOpen()
-                    && gui.actionSelection.track == track.itemID && gui.actionSelection.clips.contains(clipID),
-                    "Piano Roll suspends E1 and leaves independent selections in place"))
+                    && gui.actionSelection.tracks.empty() && gui.actionSelection.clips.contains(clipID),
+                    "Piano Roll suspends E1 and retains only the associated clip selection"))
                 return false;
             gesture(key, key);
             gui.play();
@@ -276,7 +276,7 @@
             return false;
         if (!check(!gui.canDispatch(Action::left), "an out-of-range move is rejected for the whole group"))
             return false;
-        gui.actionSelection.clips = { clipID };
+        gui.actionSelection.setClips({ clipID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.updateControls();
         if (!check(gui.canDispatch(Action::endPlus) && roll.selectedNotes().size() == 2,
@@ -431,7 +431,7 @@
         constexpr int controller = 11, value = 7500;
         parentSequence.addControllerEvent(beat(2.5), controller, value, nullptr);
         gui.addTrack(true);
-        gui.actionSelection.clips = { parent.itemID };
+        gui.actionSelection.setClips({ parent.itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.editCursor = parent.getPosition().getEnd() + te::TimeDuration::fromSeconds(1);
         gui.updateControls();
