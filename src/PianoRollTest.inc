@@ -207,6 +207,17 @@
         surface.mouseUp(mouse(surface, notePoint.translated(14, 0), notePoint, left, 2));
         if (!check(notes() == originalNotes, "dragging the second press cancels deletion"))
             return false;
+        gui.edit->getUndoManager().beginNewTransaction("Overlapping note fixture");
+        clip->getSequence().addNote(60, te::BeatPosition::fromBeats(0.125),
+                                    te::BeatDuration::fromBeats(0.25), 71, 0, &gui.edit->getUndoManager());
+        const auto overlap = at(0.2, 60);
+        gesture(overlap, overlap);
+        surface.mouseDown(mouse(surface, overlap, overlap, left, 2));
+        surface.mouseUp(mouse(surface, overlap, overlap, left, 2));
+        if (!check(notes() == originalNotes, "double-click deletes only the top overlapping note"))
+            return false;
+        gui.useHistory(false);
+        gui.useHistory(false);
         roll.mode.setToggleState(false, ju::dontSendNotification);
         const auto empty = at(1.67, 62);
         gesture(empty, empty);
@@ -434,6 +445,26 @@
         };
 
         const auto initial = MidiNoteEditor(*clone).notes();
+        const auto notePoint = roll.grid.bounds(initial.front()).getCentre().roundToInt()
+            + roll.canvas().getPosition();
+        const auto click = [&](int count) {
+            const auto now = ju::Time::getCurrentTime();
+            const auto position = notePoint.toFloat();
+            const ju::MouseEvent event(ju::Desktop::getInstance().getMainMouseSource(), position,
+                ju::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &roll, &roll,
+                now, position, now, count, false);
+            roll.mouseDown(event);
+            roll.mouseUp(event);
+        };
+        click(1);
+        click(2);
+        if (!check(parentSequence.getNotes().size() == 1 && clonedSequence.getNotes().size() == 1
+                && nonNotesIntact(parent) && nonNotesIntact(*clone), "double-click deletion follows linked clips"))
+            return false;
+        gui.useHistory(false);
+        if (!check(parentSequence.getNotes().size() == 2 && clonedSequence.getNotes().size() == 2,
+                "one Undo restores the linked deletion"))
+            return false;
         roll.selected = { initial.front().id };
         gui.dispatchAction(UniversalAction::up);
         if (!check(MidiNoteEditor(parent).notes().front().pitch == initial.front().pitch + 1

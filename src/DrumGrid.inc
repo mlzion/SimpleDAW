@@ -1067,8 +1067,8 @@
                     {
                         const auto x = cell.bounds.getCentreX();
                         const auto y = drumVelocityY(hits.front().velocity);
-                        if (drumSelectionBox.intersects({ x - 3, y - 2, 7, 4 })
-                            || drumSelectionBox.intersects({ x, y, 1, bottom - 3 - y }))
+                        if (drumSelectionBox.intersects(ju::Rectangle<int>{ x - 3, y - 2, 7, 4 })
+                            || drumSelectionBox.intersects(ju::Rectangle<int>{ x, y, 1, bottom - 3 - y }))
                             drumSteps.insert(cell.step);
                     }
                 });

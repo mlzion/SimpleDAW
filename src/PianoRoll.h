@@ -831,7 +831,7 @@ private:
         const bool inLane = point.y >= laneY() && point.y < laneY() + G::lane;
         if (point.x < G::keys || point.x >= area.getRight())
             return;
-        if (!limits.contains(grid.beat(static_cast<float>(point.x))))
+        if (!limits.contains(grid.beat(static_cast<float>(point.x))) && (!inLane || right))
         {
             rightPan = right && (area.contains(point) || inLane);
             return;
@@ -852,7 +852,7 @@ private:
         previousClick = {};
         anchor = point;
         const auto beat = grid.beat(static_cast<float>(point.x));
-        if (!right)
+        if (!right && limits.contains(beat))
         {
             editCursor = snapped(beat);
             if (editCursor >= limits.getEnd() && step() > 0.0)
