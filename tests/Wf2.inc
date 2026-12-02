@@ -137,6 +137,60 @@
                    "MIDI transpose and velocity return to neutral model values"))
             return false;
 
+        gui.selectTrack(gui.visibleTracks().indexOf(midi));
+        gui.inspectorPan.setValue(40, ju::sendNotificationSync);
+        auto& transport = gui.edit->getTransport();
+        transport.play(false);
+        gui.updateControls();
+        const bool playbackReset = transport.isPlaying()
+            && reset(gui.inspectorPan, [&] { return std::abs(volume->getPan() - 0.4f) < 0.01f; })
+            && std::abs(volume->getPan()) < 0.01f;
+        transport.stop(false, false);
+        if (!check(playbackReset, "track pan reset applies during playback"))
+            return false;
+
+        gui.editInspectorEffect(0);
+        auto effects = audioInserts(midi);
+        if (!check(effects.size() == 1 && gui.openEffectsEditor(midi->itemID, effects.front()->itemID),
+                   "Inspector Reverb opens its native controls"))
+            return false;
+        for (const auto& control : gui.effectsEditor.controls)
+        {
+            auto parameter = effects.front()->getAutomatableParameterByID(control->definition.id);
+            const auto defaultValue = parameter->getDefaultValue();
+            if (!defaultValue)
+                return false;
+            const auto range = parameter->getValueRange();
+            const auto changed = *defaultValue == range.getStart() ? range.getEnd() : range.getStart();
+            control->slider.setValue(control->mapRatio(changed), ju::sendNotificationSync);
+            if (!check(reset(control->slider, [&] { return std::abs(parameter->getCurrentExplicitValue() - changed) < 0.001f; })
+                    && std::abs(parameter->getCurrentExplicitValue() - *defaultValue) < 0.001f,
+                       "Reverb control resets to its Tracktion default"))
+                return false;
+        }
+
+        const ju::TemporaryFile wave(".wav");
+        if (!writeTestWave(wave.getFile()) || !insertAudio(*audio, wave.getFile()))
+            return false;
+        auto* audioClip = dynamic_cast<te::AudioClipBase*>(audio->getClips().getFirst());
+        if (!audioClip)
+            return false;
+        gui.actionSelection.setClips({ audioClip->itemID });
+        gui.actionSelection.requestedArea = EditingArea::timeline;
+        gui.updateControls();
+        for (auto* slider : { &gui.inspectorGain, &gui.inspectorFadeIn, &gui.inspectorFadeOut })
+        {
+            const double changed = slider == &gui.inspectorGain ? -4.0 : 0.05;
+            slider->setValue(changed, ju::sendNotificationSync);
+            if (!check(reset(*slider, [&] { return std::abs(slider->getValue() - changed) < 0.001; }),
+                       "audio control leaves model unchanged before reset"))
+                return false;
+        }
+        if (!check(std::abs(audioClip->getGainDB()) < 0.001f && audioClip->getFadeIn().inSeconds() == 0.0
+                && audioClip->getFadeOut().inSeconds() == 0.0,
+                   "clip gain and both fades reset to zero in the model"))
+            return false;
+
         for (int remaining = maxTracks; remaining > 0 && gui.canAddTrack(); --remaining)
             gui.addTrack(false);
         const auto count = gui.trackCount();
