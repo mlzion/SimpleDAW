@@ -2972,6 +2972,7 @@ private:
         updateControls();
     }
 
+#include "ProjectPreferences.inc"
 #include "DrumInspector.inc"
 #include "DrumGrid.inc"
 
@@ -2985,7 +2986,10 @@ private:
         };
         switch (index)
         {
-            case 0: add({ newProject, openProject, saveProject, saveProjectAs, importAudio, importMidiFile, exportAudio, exitApp }); break;
+            case 0:
+                add({ newProject, openProject, saveProject, saveProjectAs, importAudio, importMidiFile, exportAudio, exitApp });
+                addRecentProjects(menu);
+                break;
             case 1: add({ undo, redo, locateFile }); break;
             case 2:
             {
@@ -3002,6 +3006,7 @@ private:
             case 3:
             {
                 add({ devices, monitoringReport });
+                menu.addSubMenu("Default Folders", defaultFoldersMenu());
                 auto* master = edit ? drumMaster::find(*edit) : nullptr;
                 menu.addItem(enableDrumMasterMenuItem, "Enable Drum Master", master && editingStopped(),
                              master && master->isProcessing(false));
@@ -3239,7 +3244,7 @@ private:
                     }
                 report("Audio relinked");
                 updateControls();
-            });
+            }, DefaultFolder::audio);
     }
 
     EditingArea activeEditingArea() const
@@ -5108,22 +5113,31 @@ private:
             return;
         chooseFile("Save project as", "*.tracktionedit",
             ju::FileBrowserComponent::saveMode | ju::FileBrowserComponent::canSelectFiles,
-            [this](const ju::File& choice) {
-                if (!ready())
-                    return;
-                const auto file = choice.withFileExtension("tracktionedit");
-                if (file.exists())
-                    return report("Choose a new project filename");
-                if (file.getParentDirectory() != projectFile.getParentDirectory())
-                    return report("Save As must use the current project folder so relative media paths stay valid");
-                if (!te::EditFileOperations(*edit).saveAs(file))
-                    return report("Could not save project copy");
-                edit->editFileRetriever = [file] { return file; };
-                projectFile = file;
-                if (auto* window = findParentComponentOfClass<ju::DocumentWindow>())
-                    window->setName(ju::String(applicationTitle) + " - " + file.getFileName());
-                report("Project saved");
-            });
+            [this](const ju::File& choice) { saveProjectAsFile(choice.withFileExtension("tracktionedit")); },
+            DefaultFolder::projects);
+    }
+
+    bool saveProjectAsFile(const ju::File& file)
+    {
+        if (!ready())
+            return false;
+        if (file.exists())
+            report("Choose a new project filename");
+        else if (file.getParentDirectory() != projectFile.getParentDirectory())
+            report("Save As must use the current project folder so relative media paths stay valid");
+        else if (te::EditFileOperations(*edit).saveAs(file))
+        {
+            edit->editFileRetriever = [file] { return file; };
+            projectFile = file;
+            rememberProject(file);
+            if (auto* window = findParentComponentOfClass<ju::DocumentWindow>())
+                window->setName(ju::String(applicationTitle) + " - " + file.getFileName());
+            report("Project saved");
+            return true;
+        }
+        else
+            report("Could not save project copy");
+        return false;
     }
 
     static ju::Colour palette(int index)
@@ -7460,7 +7474,6 @@ private:
     InspectorMeter inspectorMeter;
     ju::Label inspectorName, inspectorLoopCount;
     std::unique_ptr<ju::TextButton> drumKitButton;
-    ju::Array<ju::File> drumLibrary = drumMaster::scanLibrary();
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
     ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;

@@ -453,7 +453,7 @@ private:
         return false;
     }
 
-    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action)
+    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action, DefaultFolder folder)
     {
 #if JUCE_LINUX
         jassert(ju::MessageManager::getInstance()->isThisTheMessageThread());
@@ -463,7 +463,7 @@ private:
         // The internal chooser stays in this component's peer on Linux, so
         // opening it does not map another compositor-managed X11 window.
         chooser = std::make_unique<ju::FileChooser>(title,
-            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter, false, false, this);
+            chooserFolder(folder), filter, false, false, this);
         const ju::Component::SafePointer<MainGui> owner(this);
         chooser->launchAsync(flags, [owner, action = std::move(action)](const ju::FileChooser& dialog) {
             // The pinned JUCE implementation still holds its modal component
@@ -479,7 +479,7 @@ private:
         });
 #else
         chooser = std::make_unique<ju::FileChooser>(title,
-            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter);
+            chooserFolder(folder), filter);
         chooser->launchAsync(flags, [action = std::move(action)](const ju::FileChooser& dialog) {
             if (auto file = dialog.getResult(); file != ju::File{})
                 action(file);
@@ -491,39 +491,49 @@ private:
     {
         if (edit && !ready())
             return;
-
         chooseFile(create ? "Create project" : "Open project", "*.tracktionedit",
             ju::FileBrowserComponent::canSelectFiles
                 | (create ? ju::FileBrowserComponent::saveMode : ju::FileBrowserComponent::openMode),
             [this, create](const ju::File& choice) {
-                const auto file = create ? choice.withFileExtension("tracktionedit") : choice;
-                if (create && file.exists())
-                    return report("Choose a new project filename");
-                if (!create)
-                {
-                    const auto xml = ju::parseXML(file);
-                    if (!xml || !xml->hasTagName("EDIT"))
-                        return report("Could not read this project");
-                }
-                if (!confirmProjectChanges())
-                    return;
+                openProjectFile(create ? choice.withFileExtension("tracktionedit") : choice, create);
+            }, DefaultFolder::projects);
+    }
 
-                auto next = create ? te::createEmptyEdit(engine, file) : te::loadEditFromFile(engine, file);
-                if (!next)
-                    return report("Could not open project");
-                if (create)
-                    next->ensureNumberOfAudioTracks(1);
-                if (!drumMaster::provision(*next, create))
-                    return report("Could not prepare the Master Drum Track");
-                if (create)
-                {
-                    if (!te::EditFileOperations(*next).save(false, true, false))
-                        return report("Could not create project file");
-                }
-                setProject(std::move(next), file);
-                report("Project ready");
-                warnUnavailablePlugins();
-            });
+    bool openProjectFile(const ju::File& file, bool create)
+    {
+        if (edit && !ready())
+            return false;
+        const auto fail = [this](const ju::String& message) {
+            report(message);
+            return false;
+        };
+        if (create && file.exists())
+            return fail("Choose a new project filename");
+        if (!create)
+        {
+            if (!file.existsAsFile())
+                return fail("Project unavailable: " + file.getFullPathName());
+            const auto xml = ju::parseXML(file);
+            if (!xml || !xml->hasTagName("EDIT"))
+                return fail("Could not read this project");
+        }
+        if (!confirmProjectChanges())
+            return false;
+
+        auto next = create ? te::createEmptyEdit(engine, file) : te::loadEditFromFile(engine, file);
+        if (!next)
+            return fail("Could not open project");
+        if (create)
+            next->ensureNumberOfAudioTracks(1);
+        if (!drumMaster::provision(*next, create))
+            return fail("Could not prepare the Master Drum Track");
+        if (create && !te::EditFileOperations(*next).save(false, true, false))
+            return fail("Could not create project file");
+        setProject(std::move(next), file);
+        rememberProject(file);
+        report("Project ready");
+        warnUnavailablePlugins();
+        return true;
     }
 
     bool hasProjectChanges()
@@ -788,6 +798,8 @@ private:
             return false;
 
         const bool saved = te::EditFileOperations(*edit).save(false, true, false);
+        if (saved)
+            rememberProject(projectFile);
         report(saved ? "Project saved" : "Could not save project");
         return saved;
     }
@@ -814,7 +826,7 @@ private:
                         edit->getUndoManager().beginNewTransaction("Import audio");
                         report(insertAudio(*track, file, start) ? "WAV imported" : "Could not import WAV");
                     }
-            });
+            }, DefaultFolder::audio);
     }
 
     ju::Result importMidi(te::AudioTrack& track, const ju::File& file, te::TimePosition start)
@@ -907,7 +919,7 @@ private:
                     const auto result = importMidi(*destination, file, start);
                     report(result.wasOk() ? ju::String("MIDI imported") : result.getErrorMessage());
                 }
-            });
+            }, DefaultFolder::midi);
     }
 
     void loadVst3()
@@ -960,7 +972,7 @@ private:
                     report("Inserted " + descriptions[choice - 1]->name);
                     updateControls();
                 }
-            });
+            }, DefaultFolder::vst3);
     }
 
     void exportProject()
@@ -975,7 +987,7 @@ private:
                     return report("Choose a new WAV filename");
                 if (ready())
                     report(exportWave(*edit, file.withFileExtension("wav")) ? "WAV exported" : "WAV export failed");
-            });
+            }, DefaultFolder::exports);
     }
 
     std::unique_ptr<ju::FileChooser> chooser;
