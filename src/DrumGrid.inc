@@ -1122,7 +1122,7 @@
         if (auto* clip = selectedDrumPattern(); clip && drumAnchor && !drumEditor.rightWheel && editingStopped())
         {
             auto model = makeDrumEditor(*clip);
-            const DrumPattern pattern(*clip, model);
+            DrumPattern pattern(*clip, model);
             const auto dragged = drumEditor.dragged || event.getDistanceFromDragStart() >= 4;
             if (const auto step = drumEditor.deleteStep)
             {
