@@ -893,7 +893,7 @@ public:
             return;
 
         const bool testing = command == "--smoke-test" || command == "--gui-test"
-            || command == "--correction-test" || command == "--uat-test"
+            || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
@@ -911,6 +911,8 @@ public:
                 passed = MainGui::testCorrections(*engine);
             else if (command == "--uat-test")
                 passed = MainGui::testUniversalActions(*engine);
+            else if (command == "--direct-editing-test")
+                passed = MainGui::testDirectEditing(*engine);
             else if (command == "--drum-grid-test")
                 passed = MainGui::testDrumGrid(*engine);
             else if (command == "--drum-master-test")
