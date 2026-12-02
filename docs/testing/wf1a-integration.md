@@ -17,7 +17,7 @@ WF1A starts at accepted main `94cb46763b114aa27740ac083395ee9495b369d7` (PR #31)
 
 ## Master Design reconciliation
 
-- The three 20 November PDFs are historical records. The UAT Integration Specification and Phase Plan include Size, and the v0.22 Layout Reviews confirmed the four-group toolbar. WF1A applies the owner's explicit Size replacement, preserving EDIT, MOVE, MODIFY and global Undo/Redo. Prior single-item limits on UAT Size remain historical. The later W06 requirements expressly describe direct group edge sizing and its bounds; this integration carries those gestures and leaves Split and Trim eligibility unchanged. [Specifications index](../specifications/README.md)
+- The three 20 November PDFs are historical records. The UAT Integration Specification and Phase Plan include Size, and the v0.22 Layout Reviews confirmed the four-group toolbar. WF1A applies the owner's explicit Size replacement, preserving EDIT, MOVE, MODIFY and global Undo/Redo. Prior single-item limits on UAT Size remain historical. The later W06 requirements expressly describe direct group edge sizing and its bounds; this integration carries those gestures and leaves Split and Trim eligibility unchanged. Direct sizing reuses the loop-pattern and clone-family sizing handlers. The Inspector retains Loop and repeat count. [Specifications index](../specifications/README.md)
 - The Master Specification's middle-button panning and wheel-zoom text predates W06. The v0.26.3 interaction direction supplies wheel navigation and empty-workspace right-wheel horizontal panning for the integrated editors, alongside existing explicit zoom controls. Wheel cycling and snap arrows specific to the CUI popup remain in the experiment. [W01–W06 design history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md)
 - The Master Specification calls for drum edits during playback. Existing Drum Grid, Piano Roll and Timeline structural mutations remain stopped-only at WF1A. Live playback qualification is a development requirement. Approve each newly enabled operation after runtime evidence and before changing its transport policy. MD1 recording and monitoring, Mixer phases, the separate MIDI routing amendment, and deferred take/group, general clip group and overlap work keep their historical scope. [Accepted MD0 specification](../specifications/md0-master-drum-track-2026-11-23.md)
 - Multi-selection in this baseline uses the existing workspace selection model. It carries no persistent GROUP/UNGROUP behavior. Existing project data, source-media protection and compatible placement rules still apply. [Clip and group design](../specifications/clip-glue-group-parent-overlap-2026-11-21.md)
@@ -34,11 +34,32 @@ Permissions below include the usual selection, focus, placement, device and boun
 | Permanent UAT Cut, Copy, Paste, Delete, Move and Modify across editing targets | Allowed for eligible target | Blocked | Blocked |
 | Direct clip or note move and resize, note/hit Draw, hit movement, note/hit velocity and drum subdivision edits | Allowed for eligible target | Blocked | Blocked |
 | Track insertion, reorder, duplication/removal; media import; Inspector settings apply and effect insertion/removal | Allowed for eligible target | Blocked | Blocked |
-| Existing audio input removal, MIDI clip velocity/transpose, Inspector EQ and eligible effect edit/open | Allowed | Existing live path | Blocked by each existing recording guard |
+| Options removal of an existing audio input route | Allowed | Existing removal path | Blocked |
+| Inspector Volume/Pan, EQ and EQ Bypass, audio clip gain, clip mute, MIDI clip velocity/transpose, effect bypass | Allowed on eligible controls | Existing live path | Blocked |
+| Effects Editor parameter changes and opening an eligible effect | Allowed | Existing live path | Existing parameter and open paths |
+| Effects Editor bypass | Allowed | Existing live path | Blocked |
+| Inspector clip fades, Loop/count, track input/arming through Inspector and output routing | Allowed on eligible controls | Blocked | Blocked |
 | Global Undo/Redo | Allowed when history exists | Blocked | Blocked |
 | Device backend diagnostics | Stop transport and use a scratch project | Keep stopped for qualification | Keep stopped for qualification |
 
 For later playback qualification, drive one operation at a time through its normal entry point. Start with the same stopped reference case, repeat during running playback with a known JACK signal, and repeat with an armed fixture recording to verify the recording gate. Include transitions between press, preview and release. Verify track and source identity, atomic rejection, group spacing and linked propagation, undo transaction boundaries after Stop, uninterrupted audio, playhead continuity, no stuck MIDI and stable recording media. Keep permission checks at command and gesture boundaries while exercising candidate edit plans and commits through the existing shared handlers.
+
+## Verification results
+
+The AppImage, source archive and matching debug symbols were produced from `9a211f4fb7a524df79caff5c27cc175702b3165e`. The archive lists that SimpleDAW revision and the two exact dependency revisions. The AppImage embeds the same SimpleDAW SHA. All three SHA-256 checks and the packaged ELF-to-debug build ID comparison passed.
+
+| Environment | Result |
+| --- | --- |
+| Ubuntu 22.04 x86-64 Release with GCC 12 and Xvfb | **18/18 CTests passed.** Includes UAT, direct editing and ruler, correction/device and history, Drum Master and Drum Grid, Piano Roll, Inspector, Effects Editor, overlap, MIDI and project round-trip. |
+| Native X11 under Xvfb/Openbox | **Passed** actual pointer/key checks for permanent UAT and focus, middle press, grouped clip/note center and edge dragging, ruler isolation, Piano Roll reveal, Master and lane reorder protection, Drum Draw/Select, group movement and relative velocity, linked MIDI mutation and Undo/Redo. Also opened and cancelled the VST3 chooser. |
+| Offline packaged X11 | **Passed** extraction and normal startup/shutdown, packaged resources, smoke/editor/device tests, immutable payload, 100 New and 100 Open cancel cycles, successful New/Open, Save As, WAV/MIDI import, WAV export, drum sample selection/relink and New/Open after switching backend. |
+| Offline Ubuntu 26.04 on Weston/XWayland | **Passed** FUSE-free startup from a separate directory, normal shutdown, smoke/editor/device tests and immutable payload. The container ran without network access. |
+| Ubuntu 26.04 native X11 audio relink | **Passed** opening and cancelling the missing-audio chooser, then accepting replacement WAV and saving the same clip identity and position. |
+| JACK and ALSA software fixtures | **Passed** native JACK startup from persisted settings, recording and playback, switch through the native selector from JACK to ALSA and back on original CB2 and WF1A, and the standalone ALSA output and duplex tone checks. [Diagnostic results](wf1a-alsa-diagnostic.md#software-fixture-results) |
+
+The build container initially ran out of disk space. The suite was rerun in a smaller Ubuntu 22.04 image with the same dependency pins and complete temporary storage. The shipped suite uses the corrected direct editing test setup. During the native run the existing Piano Roll Pitch Minus label rendered garbled on Linux. Its source label predates WF1A.
+
+Physical ALSA, JACK/PipeWire, USB audio channel isolation and MIDI hardware, Plasma Wayland interaction, direct FUSE mounting, and third-party VST3 loading remain owner environment checks. Playback structural editing remains deferred pending operation-specific qualification and approval. The separate WF0 audit and detailed W07–W29 entries remain needed for documentary reconciliation.
 
 ## Owner live acceptance
 

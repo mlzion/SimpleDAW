@@ -52,8 +52,12 @@ MD0 shipped in v0.25.1 after Piano Roll P0. The accepted implementation covers t
 
 Drum Mixer remains sequenced after the normal Mixer. MDT recording and monitoring remain scoped to MD1. The dated phase-plan PDF remains the original planning record.
 
-## Next integration — MX0 Mixer Foundation
+## WF1A integration direction
 
-Draft PR #28 is the next integration phase after MD0. Its foundation covers the mixer workspace, channel scrolling, pinned FX1, FX2 and Master strips, and native Tracktion mixer controls and meters. Integration against accepted MD0, Windows CI, and live acceptance await separate authorization. [MX0 Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
+The owner approved direct clip and note sizing in place of the permanent Size group, with permanent Universal Actions retained for the other editing operations. The WF1A record reconciles the historical documents and describes the current transport permissions. [WF1A reconciliation](../testing/wf1a-integration.md#master-design-reconciliation)
+
+## Deferred integration — MX0 Mixer Foundation
+
+Draft PR #28 retains the separately scoped Mixer Foundation. Its foundation covers the mixer workspace, channel scrolling, pinned FX1, FX2 and Master strips, and native Tracktion mixer controls and meters. Integration against accepted MD0, Windows CI, and live acceptance await separate authorization. [MX0 Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
 
 FX return routing remains in MX1. Drum Mixer lane expansion remains in MX2, after the normal Mixer. Master Drum Track recording and monitoring remain in MD1. Experimental Context UI CUI0/CUI1 stays on its separate branch and draft PR. [Context UI PR #29](https://github.com/mlzion/SimpleDAW/pull/29)

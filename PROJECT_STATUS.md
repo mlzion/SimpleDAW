@@ -2,7 +2,7 @@
 
 ## v0.26.4 — WF1A integration foundation
 
-WF1A combines accepted MD0, the existing v0.26.3 direct gestures with permanent UAT, and the Linux L0 CB2 corrections. The integration branch awaits owner live acceptance. WF1B and new W01–W29 implementation require separate authorization. [Integration and owner checklist](docs/testing/wf1a-integration.md) · [ALSA diagnostic](docs/testing/wf1a-alsa-diagnostic.md) · [Workflow register](docs/WORKFLOW_IMPROVEMENT_LOG.md)
+WF1A combines accepted MD0, the existing v0.26.3 direct gestures with permanent UAT, and the Linux L0 CB2 corrections. Draft PR #33 awaits owner live acceptance. The candidate at `9a211f4` passed 18/18 Linux CTests, native X11 editing and chooser checks, offline X11 and Weston/XWayland packaging checks, and JACK dummy recording/playback. The ALSA crash did not reproduce with software PCMs on CB2 or WF1A. Owner hardware verification remains open. [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33). WF1B and new W01–W29 implementation require separate authorization. [Integration and owner checklist](docs/testing/wf1a-integration.md) · [ALSA diagnostic](docs/testing/wf1a-alsa-diagnostic.md) · [Workflow register](docs/WORKFLOW_IMPROVEMENT_LOG.md)
 
 ## v0.25.1 — Master Drum Track MD0 — ACCEPTED
 
