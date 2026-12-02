@@ -10,6 +10,10 @@ Owner results for draft PR #33 were **21/24 passed**. B03 failed because the dev
 | F03/F04 | The complete WF0 audit and W01–W29 register were unavailable in the checkout or workspace. Original source material is requested. The partial register remains available. |
 | E02 | Owner Linux VST3 test remains deferred. |
 
+## Owner acceptance of CB1
+
+The owner accepted the CB1 artifact at `86e831f235aa356b6289c9ef3c50edab3dc97463`. R01–R09 and R11 passed. R10 was N/A because the crash did not recur. JACK recording, playback and restart passed. ALSA operation and restart passed through the default PipeWire device at 44,100 Hz and 512 samples, with input and output channels 1 + 2 enabled. Independent mono and stereo recording and Piano Roll `PITCH -` passed. Direct ALSA hardware access and the original crash cause remain open. [WF1B acceptance and transport matrix](wf1b.md)
+
 ## Audio startup and investigation
 
 The owner reported that ALSA worked briefly, then both the WF1A and older CB2 AppImages crashed on launch. Reinstalling the AppImage did not restore launch. Moving `~/.config/SimpleDAW` aside restored startup and initially selected ALSA. JACK worked and persisted across restart. This supports a profile-dependent failure and does not identify the crashing component.

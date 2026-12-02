@@ -1,8 +1,12 @@
 # SimpleDAW project status
 
-## v0.26.4 — WF1A CB1 corrective candidate
+## v0.26.4 — WF1B musical editor workflow
 
-Owner acceptance of the initial WF1A build recorded 21/24 passes, with B03 stereo input selection and E04 ALSA startup reliability failing, and E02 Linux VST3 deferred. CB1 adds crash-resistant Linux audio startup, parallel mono/stereo capture routes and the Piano Roll label correction in draft PR #33. The Linux candidate at `86e831f` passed 18/18 CTests, software audio recovery and native JACK recording and playback, and packaged native X11 regression checks. Owner hardware retesting and the original failing profile remain pending. The complete WF0 audit and W01–W29 register are requested. [CB1 acceptance and retest](docs/testing/wf1a-cb1.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+Draft PR #33 contains the scoped W01–W07 musical editor and ruler changes. The Linux candidate at `e644bf9` passed 18/18 CTests, native X11 editor workflows, and packaged startup recovery and audio fixtures. Playback structural edits remain guarded pending WF6 qualification. WF1B awaits owner live acceptance. [WF1B changes, verification and owner checklist](docs/testing/wf1b.md)
+
+## v0.26.4 — WF1A CB1 accepted
+
+Owner acceptance of the initial WF1A build recorded 21/24 passes, with B03 stereo input selection and E04 ALSA startup reliability failing, and E02 Linux VST3 deferred. CB1 adds crash-resistant Linux audio startup, parallel mono/stereo capture routes and the Piano Roll label correction in draft PR #33. The Linux candidate at `86e831f` passed 18/18 CTests, software audio recovery and native JACK recording and playback, and packaged native X11 regression checks. The owner passed R01–R09 and R11, with R10 N/A because the crash did not recur. JACK and the default PipeWire ALSA device passed, including mono/stereo recording and restart. Direct ALSA hardware and the original crash cause remain unqualified. The complete WF0 audit and W01–W29 register are requested. [CB1 acceptance and retest](docs/testing/wf1a-cb1.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
 
 ## v0.26.4 — WF1A integration foundation
 
