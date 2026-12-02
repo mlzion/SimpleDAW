@@ -414,7 +414,7 @@ public:
         configureZoom(zoomIn);
         navigationButton(Arrow::up, "Scroll up", [this] { navigateRows(-1); });
         navigationButton(Arrow::down, "Scroll down", [this] { navigateRows(1); });
-        auto& pitchOut = button(pitchNavigation, "PITCH −", [this] { navigatePitchZoom(-2); }, 0xff193c57);
+        auto& pitchOut = button(pitchNavigation, "PITCH -", [this] { navigatePitchZoom(-2); }, 0xff193c57);
         auto& pitchIn = button(pitchNavigation, "PITCH +", [this] { navigatePitchZoom(2); }, 0xff193c57);
         configureZoom(pitchOut);
         configureZoom(pitchIn);
