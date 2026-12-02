@@ -4,7 +4,7 @@
 
 Draft PR #33 contains the scoped W01–W07 musical editor and ruler changes. The Linux candidate at `e644bf9` passed 18/18 CTests, native X11 editor workflows, and packaged startup recovery and audio fixtures. Playback structural edits remain guarded pending WF6 qualification. WF1B awaits owner live acceptance. [WF1B changes, verification and owner checklist](docs/testing/wf1b.md)
 
-The owner approved a common Piano Roll and Drum Pattern Editor mouse standard. This supersedes the previous W02 and W04 gestures. The amended implementation and source fixtures await a fresh Linux build and native verification. The prior ZIP and results apply to the earlier candidate. [Approved addendum](docs/specifications/musical-editor-mouse-interaction.md) · [Compliance matrix](docs/testing/wf1b.md#approved-mouse-standard-verification-amendment)
+The owner approved a common Piano Roll and Drum Pattern Editor mouse standard. This supersedes the previous W02 and W04 gestures. Candidate `4a3988d` passed 18/18 Linux CTests and packaged X11 interactions after a follow-up fix for rapid velocity presses. The AppImage awaits owner live acceptance. The measured isolated Drum Draw click delay was 477–505 ms. Horizontal wheel events are unavailable through the pinned X11 backend. [Approved addendum](docs/specifications/musical-editor-mouse-interaction.md) · [Compliance matrix](docs/testing/wf1b.md#approved-mouse-standard-verification-amendment)
 
 ## v0.26.4 — WF1A CB1 accepted
 

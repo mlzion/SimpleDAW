@@ -53,17 +53,30 @@ WF1B's direct ALSA hardware, Plasma Wayland, physical input and direct FUSE qual
 
 ## Approved mouse standard verification amendment
 
-The verification above applies to the preceding candidate. The current [Master Design addendum](../specifications/musical-editor-mouse-interaction.md) updates the following interactions. The source fixtures were updated, and execution of the amended Linux suite and native checks is pending.
+The verification above records the preceding candidate. The owner-approved [Master Design addendum](../specifications/musical-editor-mouse-interaction.md) is implemented in the candidate at `4a3988dbe3657ae624ba6055780155b0ce000fc0`. A native test exposed a rapid click-then-drag regression in the earlier build. This candidate lets a successive press become a velocity drag even when JUCE reports a multi-click count. The automated fixtures and packaged UI both exercised the corrected gesture.
 
-| Gesture family | Piano Roll coverage | Drum Pattern Editor coverage |
+| Gesture family | Piano Roll results | Drum Pattern Editor results |
 | --- | --- | --- |
-| Draw insert and targeted deletion | Single-click and overlapping-note fixtures | Delayed single-click fixtures including subdivided deletion |
-| Move, resize and Select | Direct drawing, single and group movement and edge sizing, grid marquee and UAT fixtures | Grid selection and direct group movement fixtures. Resizing does not apply. |
-| Double-click and cancellation | Reserved second press and edit-focus cancellation fixtures | Unmodified subdivision popup in both modes, empty double-click and Escape fixtures |
-| Right-click and right-drag | Selection toggle, readout and bounded relative group fixture | Toggle, individual and group velocity fixtures |
-| Velocity panel | Marquee and independent adjustment with both buttons. Native click, drag and button arbitration remain pending. | Marquee fixture. Native click, drag and button arbitration remain pending. |
-| Wheel and middle button | Native navigation and reserved button checks remain pending. | Wheel regression fixture. Native navigation and reserved button checks remain pending. |
-| Remembered velocity and history | Remembered velocity, linked edit and Undo/Redo fixtures | Remembered velocity, linked edit and Undo/Redo fixtures |
-| Transport | Existing stopped-only mutation guards retained. Runtime qualification pending. | Existing stopped-only mutation guards retained. Runtime qualification pending. |
+| Draw insert and targeted deletion | Automated snapped insertion, overlapping-note targeting and history. Native targeted single-click deletion and Undo. | Native insert, delete and Undo. Rapid clicks at different targets each committed. Automated subdivided-step deletion and Undo. |
+| Move, resize and Select | Native group direct movement and edge sizing. Automated Select grid marquee, focus and UAT dispatch. | Native direct group movement and history. Automated step movement and lane protection. |
+| Double-click and cancellation | Native Select double-click leaves notes intact. Automated reserved second press and edit-focus cancellation. | Native unmodified subdivision popup in both modes leaves hits intact. Empty double-click and Escape leave the pattern unchanged. Automated subdivision commands and atomic Undo. |
+| Right-click and right-drag | Native relative group adjustment and common velocity ceiling. Automated isolated-note adjustment, toggling and readout. | Native relative velocity and ceiling. Automated unselected-step isolation and subdivision velocity preservation. |
+| Velocity panel | Native marquee. In both modes, native left-click selection, right-click toggle, isolated left-drag and immediate right-drag group adjustment with Undo. | Native marquee. In both modes, native left-click selection, right-click toggle, isolated left-drag and immediate right-drag group adjustment with Undo. |
+| Wheel and middle button | Native vertical navigation over the velocity panel, plus reserved middle button and no velocity mutation. | Automated vertical navigation and native no velocity mutation from wheel and middle input. |
+| Remembered velocity and history | Automated remembered velocity, linked edits and Undo/Redo. Native linked mutation. | Native remembered velocity, group movement and Undo/Redo. Automated linked edits and history. |
+| Transport | Existing stopped-only structural mutation guards. Playback mutation qualification remains open. | Existing stopped-only structural mutation guards. Playback mutation qualification remains open. |
+
+The pinned JUCE X11 event handler emits vertical wheel events for X11 buttons 4 and 5. Buttons 6 and 7 did not deliver horizontal events to either editor. The editor handlers accept a horizontal delta when the platform supplies one. Native horizontal wheel qualification remains open.
+
+### Drum Draw click responsiveness
+
+Three isolated clicks for insertion repainted in 484, 488 and 505 ms. Three clicks for deletion repainted in 477, 493 and 501 ms. Measurements ran from X11 mouse-up injection to the first sampled frame with the changed cell, so they include input dispatch and capture overhead. The JUCE interval is 400 ms and the application timer adds 25 ms. The visible wait is about half a second for an isolated click. A second click on another target can commit the pending first click early. An occupied-target double-click opens subdivisions with no intermediate insertion or deletion.
+
+### Candidate and recovery evidence
+
+- Ubuntu 22.04 and GCC 12.3 ran all 18 CTests successfully with the pinned JUCE and Tracktion revisions. Docker VFS could not create a new container with about 210 MiB free. Removing a single identified 702.2 MB shared BuildKit cache record did not increase free disk space. Both original image layers were checked against Docker's uncompressed layer hashes and used from temporary RAM storage in a network-isolated Bubblewrap session. The original Docker image, source repositories and earlier artifact ZIPs were preserved.
+- The offline packaged X11 suite passed startup and shutdown, 100 New and 100 Open cancellation cycles, Save As, media import and export, sample selection and relinking, New/Open after a persisted backend change, and the read-only payload check.
+- Packaged native software fixtures passed JACK monitoring, asymmetric mono and ordered stereo recording, playback, project reopen, backend switching and restart. ALSA output-only and duplex fixture tests passed. Startup recovery passed interrupted initialization, invalid and unavailable settings, safe start and last-known-good restore. These tests do not qualify direct hardware ALSA or third-party VST3 loading.
+- The [Linux acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/d441f27a8bcabda0014cdd3256287c3475bdc79a/SimpleDAW-v0.26.4-Linux-x86_64-WF1B-Mouse.zip) contains the AppImage, matching source archive, diagnostic symbols, payload checksums and owner checklist. The AppImage and symbols share GNU build ID `a6871c1325865742280b2c635e41cc7a3f45326d`. ZIP SHA-256 is `0ef5f4b17a6b350b2c005327a2cb54642cb70bd111481b1a93a43813967271ca`.
 
 For acceptance, repeat the velocity panel gestures in both modes. Check that each drag changes only the intended event or selected group, then verify that one Undo restores the values. Confirm middle-click has no editing effect and that both wheel axes navigate over the grid and velocity panel. Cancel a pending drum Draw click with Escape and a velocity drag by leaving editor focus.
