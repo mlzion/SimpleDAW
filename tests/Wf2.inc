@@ -23,7 +23,10 @@
                 && menuContains(2, audioTrack) && menuContains(2, midiTrack),
                    "menu consolidation and retained command access"))
             return false;
-        gui.setProject(te::createEmptyEdit(engine, project.getFile()), project.getFile());
+        auto model = te::createEmptyEdit(engine, project.getFile());
+        if (!drumMaster::provision(*model, true))
+            return false;
+        gui.setProject(std::move(model), project.getFile());
         auto* master = drumMaster::find(*gui.edit);
         const auto lanes = master ? drumMaster::lanes(*master) : ju::Array<te::AudioTrack*>{};
         if (!check(master && !lanes.isEmpty(), "Drum Master fixture"))

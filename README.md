@@ -32,10 +32,10 @@ The default build uses JUCE's Windows audio backends, including WASAPI. For ASIO
 
 ## Try v0.25.1
 
-1. Open **Options → Audio and MIDI Devices** to choose an interface, active channels, sample rate, and buffer size.
+1. Open **Settings → Audio and MIDI Devices** to choose an interface, active channels, sample rate, and buffer size.
 2. Create a project from **File → New**. Use **Insert → Audio Track** or **MIDI Track** and click a track header to select it.
-3. Use **File → Import Audio** to place a WAV at the snapped edit cursor on the selected track. For recording, choose **Options → Arm Audio Input**, select an input, then press **Record** and **Stop**. Choose a checked input again to remove its assignment from the selected track. A physical input can feed multiple armed tracks.
-4. For MIDI, add the built-in synth from **Insert** and arm the controller through **Options**. Use **Insert → Add Reverb** or **Load VST3** for effects on the selected track.
+3. Use **File → Import Audio** to place a WAV at the snapped edit cursor. To record, select an input and enable **Record Arm** in the Track Inspector, then use **Record** and **Stop**. A physical input can feed multiple armed tracks.
+4. On a MIDI track, use **Track Inspector → Add Effect → Add MIDI Synth** and assign and arm your controller through the Track Inspector. **Add Effect** also offers Reverb, Compressor and Load VST3.
 5. Use the ruler to position the edit cursor. Drag across the ruler to set a time range for Loop or Time-Selection Punch. Space plays or stops, R records, and Ctrl+S saves. Timeline Copy, Paste and Delete are available in the toolbar for single-clip editing while stopped. The Delete key removes a selected clip or clears the ruler range when Timeline has focus with no selected clips. Space and Delete stay with the editor while typing.
 6. Save after recording to retain the new items in the project. New, Open and Exit prompt if there are unsaved edits. Keep recorded and imported media at their original paths. Use **File → Export Audio** to render a new stereo WAV.
 
