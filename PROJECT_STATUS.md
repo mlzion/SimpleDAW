@@ -2,7 +2,7 @@
 
 ## v0.26.4 — WF4 implementation
 
-WF4 is authorized on the existing draft integration branch. W21–W32 implementation and Linux verification are tracked in the WF4 records. The owner hardware and visual acceptance pass remains pending. [Scope and implementation](docs/specifications/wf4-transport-project-gui.md) · [Verification and owner checklist](docs/testing/wf4.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+WF4 candidate `e7ec4ca` passed all 18 Linux CTests and packaged native X11 verification. The candidate covers W21–W32, retains UAT Move for fixed increments, and records the count-in handoff timing limitation. The owner hardware and visual acceptance pass remains pending. [Scope and implementation](docs/specifications/wf4-transport-project-gui.md) · [Verification and owner checklist](docs/testing/wf4.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
 
 ## v0.26.4 — WF2 accepted
 

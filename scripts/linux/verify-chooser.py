@@ -2,6 +2,7 @@
 """Drive the packaged chooser through X11 menu and keyboard events."""
 
 import ctypes as c
+import os
 import shutil
 import subprocess
 import sys
@@ -106,6 +107,9 @@ def accept_chooser(row, title, choice, *, open_dialog=None):
     _, shown, windows = show_chooser(open_dialog or (lambda: menu_row(34, row)), title)
     xd("mousemove", "--window", window, left + 220, top + 431, "click", 1,
        "key", "ctrl+a", "type", choice)
+    if "/" in choice:
+        # JUCE uses the first Return on a path to navigate to its parent.
+        xd("key", "Return", "sleep", ".15")
     xd("key", "Return")
     until(f"{title}: chooser did not accept", lambda: chooser_dismissed(shown))
     until(f"{title}: focus did not return",
@@ -113,10 +117,11 @@ def accept_chooser(row, title, choice, *, open_dialog=None):
     print(f"PASS {title} accepted {choice}", flush=True)
 
 
+cycles = int(os.environ.get("SIMPLEDAW_CHOOSER_CYCLES", "100"))
 for row, title in ((1, "New Project"), (2, "Open Project")):
-    for cycle in range(100):
+    for cycle in range(cycles):
         chooser(row, title, cancel="Cancel" if cycle % 2 else "Escape")
-    print(f"PASS {title}: 100 consecutive open/cancel cycles (50 Cancel, 50 Esc)", flush=True)
+    print(f"PASS {title}: {cycles} consecutive open/cancel cycles", flush=True)
 
 accept_chooser(1, "New Project", "chooser.tracktionedit")
 until("Missing newly created project", project_file.is_file)

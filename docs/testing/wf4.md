@@ -2,6 +2,16 @@
 
 Owner acceptance is pending. Synthetic audio and MIDI fixtures exercise repeatable transport and persistence behavior. Audio interface and MIDI device checks require owner hardware.
 
+## Integrated Linux x86-64 candidate
+
+- Build revision `e7ec4ca4cdaf4e8c20c8bd899a1307736a17bf7a`, including application commit `210fdcf`. The AppImage embeds the build revision, and the archive includes the same SimpleDAW revision and the pinned JUCE and Tracktion sources.
+- The Ubuntu 22.04 GCC 12 Linux build passed all 18 CTests. Hosted audio tests passed all eight playback and recording transport combinations. The same suite exercised the new loop boundaries, timeline follow, group track and lane reorder, Inspector layout, and project/resource fixtures.
+- The packaged X11 fixture passed New and Open cancellation stress, managed New and Save As, existing project Open, audio and MIDI import, export to Exports, custom drum sample assignment and missing sample relinking. Packaged ALSA fixtures passed output and duplex with a software PCM. The combined Metronome & Count-in window opened in a native X11 smoke check.
+- Download the owner package from the task's Cloud workspace. There is no separate published retention deadline. Download availability depends on workspace retention.
+- Windows CI was not dispatched. The draft PR is still open and owner acceptance is pending. WF4A through WF4D were developed in the integration checkout and consolidated into one application commit.
+
+## Requirement checks
+
 | Item | Automated coverage | Owner acceptance |
 | --- | --- | --- |
 | W21 | Hosted Linux playback starts around both loop boundaries, including the final 100 ms, with loop both enabled and disabled. | **Audio hardware, visual.** Start inside and outside the loop, hear the wrap, Stop and verify the edit cursor stays put. Repeat loop recording. |
