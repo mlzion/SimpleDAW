@@ -306,7 +306,7 @@
         ~Meter() { if (source != nullptr) source->removeClient(client); }
         ju::WeakReference<te::LevelMeasurer> source;
         te::LevelMeasurer::Client client;
-        float level = 0.0f;
+        MeterReading reading;
     };
 
 public:
@@ -481,6 +481,11 @@ public:
         inspectorViewport.setScrollBarThickness(22);
         inspectorControls.addMouseListener(this, true);
         inspectorControls.addAndMakeVisible(inspectorMeter);
+        inspectorMeter.onReset = [this] {
+            if (auto found = meters.find(inspectorMeterTrack); found != meters.end())
+                found->second->reading.resetPeak();
+            arrangement.repaint();
+        };
         for (auto* control : inspectorButtons)
             inspectorControls.addAndMakeVisible(control);
         inspectorControls.addChildComponent(inspectorName);
@@ -557,7 +562,7 @@ public:
         for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain,
                              &inspectorFadeIn, &inspectorFadeOut })
             slider->setTooltip(slider->getName());
-        inspectorVolume.setSliderStyle(ju::Slider::LinearVertical);
+        inspectorVolume.setSliderStyle(ju::Slider::LinearHorizontal);
         inspectorVolume.setScrollWheelEnabled(false);
         inspectorVolume.setRange(-60, 6, 0.1);
         inspectorVolume.setTextValueSuffix(" dB");
@@ -675,6 +680,17 @@ public:
             configureLiveSlider(slider);
             slider.onValueChange = [this, index] { setInspectorEQ(index); };
             inspectorControls.addChildComponent(slider);
+        }
+        for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain, &inspectorFadeIn,
+                             &inspectorFadeOut, &inspectorVelocity, &inspectorTranspose,
+                             &inspectorEQ[0], &inspectorEQ[1], &inspectorEQ[2] })
+        {
+            slider->setLookAndFeel(&inspectorParameterStyle);
+            slider->setColour(ju::Slider::trackColourId, ju::Colour(0xff44bddb));
+            slider->setTitle(slider->getName());
+            // Audio clip sliders already have labels in the Inspector layout.
+            slider->getProperties().set("drawParameterTitle",
+                slider != &inspectorGain && slider != &inspectorFadeIn && slider != &inspectorFadeOut);
         }
         inspectorAutomation.addItem("Automation: Volume", 1);
         inspectorAutomation.addItem("Automation: Pan", 2);
@@ -886,8 +902,8 @@ public:
             layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1], trackInputButtons[1] },
                       trackControls.removeFromTop(38));
             auto fader = trackControls.removeFromTop(120);
-            inspectorMeter.setBounds(fader.removeFromLeft(14).reduced(2));
-            inspectorVolume.setBounds(fader);
+            inspectorMeter.setBounds(fader.removeFromBottom(LevelMeter::horizontalHeight).reduced(2, 0));
+            inspectorVolume.setBounds(fader.withSizeKeepingCentre(fader.getWidth(), 36));
             inspectorPan.setBounds(trackControls.removeFromTop(36));
             for (auto& eq : inspectorEQ)
                 eq.setBounds(trackControls.removeFromTop(32));
@@ -5972,7 +5988,7 @@ private:
                 auto db = -100.0f;
                 for (int ch = 0; ch < meter->client.getNumChannelsUsed(); ++ch)
                     db = ju::jmax(db, meter->client.getAndClearAudioLevel(ch).dB);
-                meter->level = ju::jmax(meter->level - 0.035f, ju::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f));
+                meter->reading.update(db, 1.0f / 30.0f);
             }
     }
 
@@ -6133,10 +6149,7 @@ private:
         g.setColour(ju::Colours::black);
         g.fillRect(meter);
         if (auto found = meters.find(track.itemID); found != meters.end())
-        {
-            g.setColour(ju::Colours::limegreen);
-            g.fillRect(meter.withWidth(ju::roundToInt(meter.getWidth() * found->second->level)));
-        }
+            found->second->reading.paint(g, meter, false);
         g.setColour(colour.withMultipliedBrightness(selected ? 0.95f : 0.45f));
         g.fillRect(body.removeFromLeft(7));
         if (drumMaster::isLane(track) && missingDrumSample(track))
@@ -6989,6 +7002,17 @@ private:
         const auto y = rowTop(row);
         auto* track = event.y >= rulerHeight ? trackAt(row) : nullptr;
         const auto hitTrack = track && trackBounds(y, rowHeight(row)).contains(event.getPosition());
+        if (!toggle && hitTrack)
+        {
+            auto meterBounds = trackPaintBounds(*track, y, rowHeight(row)).withTrimmedRight(24).reduced(5, 3);
+            if (meterBounds.removeFromBottom(8).contains(event.getPosition()))
+                if (auto found = meters.find(track->itemID); found != meters.end() && found->second->reading.overload)
+                {
+                    found->second->reading.resetPeak();
+                    updateControls();
+                    return;
+                }
+        }
         if (toggle)
         {
             arrangementRightPress = true;
@@ -7575,11 +7599,16 @@ private:
         for (auto* control : trackInspectorToggles)
             control->setVisible(inspectorTrack != nullptr);
         inspectorMeter.setVisible(inspectorTrack != nullptr);
+        inspectorMeterTrack = inspectorTrack ? inspectorTrack->itemID : te::EditItemID{};
         if (inspectorTrack)
         {
             const auto found = meters.find(inspectorTrack->itemID);
-            inspectorMeter.level = found != meters.end() ? found->second->level : 0.0f;
-            inspectorMeter.repaint();
+            const auto reading = found != meters.end() ? found->second->reading : MeterReading{};
+            if (reading != inspectorMeter.reading.front())
+            {
+                inspectorMeter.reading.front() = reading;
+                inspectorMeter.repaint();
+            }
         }
         auto* volume = inspectorTrack ? inspectorTrack->getVolumePlugin() : nullptr;
         for (auto* control : { &inspectorVolume, &inspectorPan })
@@ -7658,6 +7687,7 @@ private:
             const auto effects = audioInserts(inspectorTrack);
             const auto previousEffect = inspectorEffectID;
             inspectorEffects.updateContent();
+            inspectorEffectsModel.syncAppearance(effects);
             const auto selected = std::find_if(effects.begin(), effects.end(), [&](auto* plugin) {
                 return plugin->itemID == previousEffect;
             });
@@ -7839,14 +7869,37 @@ private:
         {
             return static_cast<int>(audioInserts(owner.actionTrack()).size());
         }
+        static ju::Colour rowBackground(bool enabled)
+        {
+            return ju::Colour(enabled ? 0xff245d77 : 0xff45484c);
+        }
+        void syncAppearance(const std::vector<te::Plugin*>& effects)
+        {
+            for (size_t i = 0; i < effects.size(); ++i)
+            {
+                const auto state = std::pair { effects[i]->itemID, effects[i]->isEnabled() };
+                if (i == rows.size())
+                {
+                    rows.push_back(state);
+                    owner.inspectorEffects.repaintRow(static_cast<int>(i));
+                }
+                else if (rows[i] != state)
+                {
+                    rows[i] = state;
+                    owner.inspectorEffects.repaintRow(static_cast<int>(i));
+                }
+            }
+            rows.resize(effects.size());
+        }
         void paintListBoxItem(int row, ju::Graphics& g, int width, int height, bool selected) override
         {
             const auto effects = audioInserts(owner.actionTrack());
             if (row < 0 || static_cast<size_t>(row) >= effects.size())
                 return;
             auto* plugin = effects[static_cast<size_t>(row)];
-            g.fillAll(ju::Colour(0xff245d77));
-            g.setColour(plugin->isEnabled() ? ju::Colours::limegreen : ju::Colours::orange);
+            const auto enabled = plugin->isEnabled();
+            g.fillAll(rowBackground(enabled));
+            g.setColour(enabled ? ju::Colours::limegreen : ju::Colours::lightgrey);
             g.fillRect(6, height / 2 - 3, 6, 6);
             g.setColour(ju::Colours::white);
             g.drawFittedText(plugin->getName(), 18, 0, width - 24, height, ju::Justification::centredLeft, 1);
@@ -7869,30 +7922,23 @@ private:
             owner.openEffectsEditor(track->itemID, owner.inspectorEffectID);
         }
         MainGui& owner;
+        std::vector<std::pair<te::EditItemID, bool>> rows;
     };
     te::EditItemID inspectorEffectID;
     InspectorEffectsModel inspectorEffectsModel { *this };
     ju::ListBox inspectorEffects;
     std::vector<ju::Component*> effectButtons;
-    struct InspectorMeter final : ju::Component
-    {
-        float level = 0;
-        void paint(ju::Graphics& g) override
-        {
-            g.fillAll(ju::Colour(0xff171717));
-            g.setColour(ju::Colours::limegreen);
-            g.fillRect(getLocalBounds().withTrimmedTop(ju::roundToInt(getHeight() * (1.0f - level))));
-        }
-    };
     ju::Component inspectorControls;
     ju::Viewport inspectorViewport;
-    InspectorMeter inspectorMeter;
+    LevelMeter inspectorMeter { "Track peak", false };
+    te::EditItemID inspectorMeterTrack;
     ju::Label inspectorName, inspectorLoopCount;
     std::unique_ptr<ju::TextButton> drumKitButton;
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
     ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;
     ju::ComboBox inspectorOutput, inspectorAutomation;
+    EffectParameterStyle inspectorParameterStyle;
     std::array<ParameterSlider, 3> inspectorEQ;
     std::vector<ju::Component*> trackInputButtons, heightInspectorButtons, colourInspectorButtons;
     std::vector<ju::Component*> trackInspectorToggles;
@@ -7900,7 +7946,7 @@ private:
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
     ju::ImageComponent outgoingEditor;
-    EffectsEditor effectsEditor { [this] { return edit.get(); }, [this] { closeEffectsEditor(); } };
+    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { updateControls(); } };
     PianoRoll pianoRoll;
     DrumEditorSurface drumEditor { *this };
     te::EditItemID drumPatternID;

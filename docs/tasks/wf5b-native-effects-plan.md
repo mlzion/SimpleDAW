@@ -1,13 +1,13 @@
 # WF5B Native Effects Library implementation plan
 
-**For owner approval before production coding.** The approved visual direction and revised roadmap are recorded in the [Master Design amendment](../specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment). This task sheet proposes the implementation batches, controls and acceptance criteria. The application baseline is `e7ec4ca`, with WF4 documentation at `e956f4c`. The review branch descends from WF5A solely to retain its documentation and evidence.
+**Batch 1 production authorized.** The approved visual direction and revised roadmap are recorded in the [Master Design amendment](../specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment). This task sheet records approved Batch 1 behavior and the later implementation batches, controls and acceptance criteria. The application baseline is `e7ec4ca`, with WF4 documentation at `e956f4c`. The review branch descends from WF5A solely to retain its documentation and evidence.
 
 ## Batch 1 · Standardized Compressor and Reverb editor
 
 - Extract a reusable JUCE parameter control from the existing binding pattern. Separate presentation and unit conversion from the Tracktion/Undo binding. Keep the current slide-up panel, Inspector selection, track and plugin identity resolution, close behavior and workspace/UAT focus. Apply the style to Compressor and Reverb first.
-- Start with a 28 logical-pixel horizontal bar, centered title above, and centered numerical readout/editor below. Use a hollow outlined rectangular handle inset within the bar, with colored fill from the minimum for unipolar values and from zero for bipolar values. Use the application palette, keyboard focus outlines and text status. Test scaling and minimum-height layout before locking spacing or colors. Repaint on changes only and use JUCE vector primitives.
-- Drag, arrow keys, direct entry and double-click all use the same parameter mapping. Preserve existing default semantics and Group Undo behavior. Double-click resets to the native default in one transaction. Enter commits typed input once, Escape cancels, and valid focus-loss commits once. Proposed parsing accepts plain numbers or the displayed unit, rejects invalid/nonfinite text, restores the last value on error and clamps finite out-of-range numbers. Preserve displayed special endpoints such as mute and infinity. Keep wheel editing disabled in this editor.
-- Show ACTIVE and BYPASSED separately from unavailable controls. Proposal: retain editing of bypassed settings where currently supported, with muted fill and an explicit BYPASSED header. Use disabled styling only for unavailable interactions, including the current recording guard on bypass. Reuse the same bypass and preset placements throughout WF5B. The existing panel has no preset selector. Proposal: introduce a shared header selector only when actual reviewed preset data is available. Keep edited values and avoid inserting an empty or misleading control. Review shared selector layout in Batch 1 and functional preset behavior with the first approved preset set.
+- Start with a 28 logical-pixel-wide vertical bar, centered title above, and centered numerical readout/editor below. Use a hollow outlined rectangular handle inset within the bar, with colored fill from the minimum for unipolar values and from zero for bipolar values. Use the application palette, keyboard focus outlines and text status. Test scaling and minimum-height layout before locking spacing or colors. Repaint on changes only and use JUCE vector primitives.
+- Drag, arrow keys, direct entry and double-click all use the same parameter mapping. Preserve existing default semantics and Group Undo behavior. Double-click resets to the native default in one transaction. Enter commits typed input once, Escape cancels, and valid focus-loss commits once. Parsing accepts plain numbers or the displayed unit, rejects invalid/nonfinite text, restores the last value on error and clamps finite out-of-range numbers. Preserve displayed special endpoints such as mute and infinity. Keep wheel editing disabled in this editor.
+- Show ACTIVE and BYPASSED separately from unavailable controls. Retain editing of bypassed settings with muted fill and an explicit BYPASSED header. Use disabled styling only for unavailable interactions, including the current recording guard on bypass. Reuse the same bypass and preset placements throughout WF5B. Batch 1 includes a shared header selector, factory snapshots, user save/load across projects, modified indication and one Undo transaction for preset recall. Keep actual project values independent of preset availability.
 - Reuse explicit-value refresh and existing Tracktion property mapping for Undo/Redo. Avoid rounding saved values on open or refresh. For EQ frequency use logarithmic position and Hz display, with parse/format round trips. For bipolar values, center zero and test extrema. Keep discrete switches such as Freeze keyboard-accessible with explicit Off/On labels.
 
 | Existing control | Batch 1 readout and entry proposal |
@@ -24,7 +24,7 @@ The precision above is for display and entry. Existing continuous parameter stor
 
 ## Library inventory and parameter proposals
 
-These are product-facing proposals. Ranges and defaults remain reviewable. Pin exact DSP source and notices when the implementation is selected. Use the Tracktion graph and existing JUCE/bundled modules, with small effect processors where a matching native insert is unavailable.
+The owner approved the proposed ranges and defaults. Gate Hold and Delay Sync remain follow-up investigations. Pin exact DSP source and notices when the implementation is selected. Use the Tracktion graph and existing JUCE/bundled modules, with small effect processors where a matching native insert is unavailable.
 
 | Batch | Effect and backend | Proposed controls and starting defaults |
 | --- | --- | --- |
@@ -52,7 +52,18 @@ For Batch 4, propose 0.1 dB/percentage readouts and logarithmic Tone/Mid Frequen
 
 Each expansion batch verifies independent instances, graph order, accepted slot rules, Undo/Redo, supported clipboard operations, project reopen and offline export. Check representative mixed workloads, physical-device monitoring and stable callback operation on Linux. Windows x64 /MD compatibility is maintained in code and dependencies. Windows build dispatch requires separate authorization. Packaging and acceptance records are additive. W21, W24, WF3 and other deferred work remain tracked separately.
 
-## Decisions requested for coding approval
+## Owner-approved Batch 1 production amendments
 
-1. Approve the Batch 1 entry, bypass editing and reset behavior and the proposed handling of presets. If functional preset selection is required for Batch 1, approve which Compressor and Reverb factory settings to include.
-2. Approve the core parameter proposals and staged acceptance order. Confirm the proposed initial sample-domain limiter scope, gate without hold, and free-time delay. Final geometry, palette and spacing remain subject to live acceptance.
+The vertical bar orientation supersedes the horizontal proposal. The owner approved numerical validation, reset, bypass editing and Undo. Batch 1 includes factory and user preset functionality, modified indication, and undoable preset recall. The Inspector stays in its existing workflow and presents a horizontal track meter. Add the shared color scale and overload reset to track rows in their original layout. Use vertical selected-insert meters in the Effects Editor.
+
+The owner approved ranges and defaults and the initial sample-domain Limiter. Investigate Gate Hold and Free/tempo-synchronized Delay in their own batches. Packaging and live acceptance criteria are in the [Batch 1 test record](../testing/wf5b-batch1.md). Batch 2 awaits Batch 1 live acceptance and further authorization.
+
+### Follow-up feasibility for Batches 2 and 3
+
+The pinned JUCE NoiseGate has a detector and attack/release filtering with no Hold control. Evaluate a sample-counted Hold between crossing below threshold and closing, using the existing JUCE detector and gain-envelope primitives. Compare 0 ms against the original prototype and verify retrigger, stereo linking and repeated threshold crossings before exposing Hold.
+
+JUCE DelayLine takes delay in samples. Evaluate Free time in milliseconds and Sync in musical note lengths using the existing Tracktion tempo sequence at the insert's edit time. Resolve the tempo at render/play boundaries and on tempo changes. Clamp targets to preallocated capacity and smooth or crossfade tap changes. Test tempo ramps, loop wrap, offline alignment and stable state across rate changes. The exact Sync divisions and Hold range remain for their respective review batches.
+
+### Batch 1 owner acceptance and CB1
+
+The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. Batch 2 awaits CB1 owner acceptance and separate authorization. [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)

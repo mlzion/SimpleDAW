@@ -7,6 +7,8 @@
 #include <memory>
 #include <array>
 #include <cstdio>
+#include <charconv>
+#include <cstring>
 #include <filesystem>
 #include <numeric>
 #include <set>
@@ -427,6 +429,9 @@ static bool testLinuxAlsa(bool duplex)
 
 #include "../tests/DrumMaster.inc"
 #include "ParameterSlider.h"
+#include "LevelMeter.h"
+#include "EffectParameterStyle.h"
+#include "ParameterPresetStore.h"
 #include "EffectsEditor.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,

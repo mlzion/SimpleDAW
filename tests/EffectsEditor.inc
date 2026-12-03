@@ -14,6 +14,24 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
         return passed;
     };
     const auto near = [](double a, double b) { return std::abs(a - b) < 0.0001; };
+    MeterReading level;
+    level.update(2, 0.04f);
+    level.update(-30, 0.04f);
+    if (!check(level.overload && near(level.peak, 2) && level.level < 2,
+               "level ballistics retain overload and peak across quieter frames"))
+        return false;
+    level.resetPeak();
+    if (!check(!level.overload && near(level.peak, -60), "meter click reset state"))
+        return false;
+    ParameterSlider scaling;
+    scaling.setParameterScale(20, 20000, ParameterSlider::Scale::logarithmic);
+    if (!check(near(scaling.proportionOfLengthToValue(0.5), std::sqrt(400000.0)),
+               "frequency slider uses logarithmic position"))
+        return false;
+    scaling.setParameterScale(-10, 24, ParameterSlider::Scale::bipolar);
+    if (!check(near(scaling.proportionOfLengthToValue(0.5), 0)
+            && near(scaling.valueToProportionOfLength(12), 0.75), "bipolar slider centers zero"))
+        return false;
     const auto file = dir.getChildFile("test.tracktionedit");
     MainGui gui(engine, dir.getChildFile("gui.settings"));
     gui.setProject(te::createEmptyEdit(engine, file), file);
@@ -64,6 +82,44 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && gui.editingPanelArea.getRight() == gui.inspectorDivider.getX(), "overlay bounds and Universal Actions ownership"))
         return false;
 
+    const auto headerIsAligned = [&] {
+        const auto presetGroup = editor.presetBox.getBounds().getUnion(editor.savePresetButton.getBounds());
+        const auto headerY = editor.title.getY();
+        return editor.title.getRight() < presetGroup.getX()
+            && presetGroup.getRight() < editor.bypass.getX()
+            && std::abs(presetGroup.getCentreX() - editor.getWidth() / 2) <= 1
+            && presetGroup.getY() == headerY && editor.bypass.getY() == headerY
+            && editor.closeButton.getY() == headerY;
+    };
+    if (!check(headerIsAligned() && gui.inspectorMeter.getHeight() == LevelMeter::horizontalHeight
+            && gui.inspectorVolume.getSliderStyle() == ju::Slider::LinearHorizontal
+            && gui.inspectorGain.getSliderStyle() == ju::Slider::LinearHorizontal,
+               "CB1 centered header, standardized Inspector meter and horizontal Track/Item controls"))
+        return false;
+
+    if (!check(control("room size").slider.getSliderStyle() == ju::Slider::LinearVertical
+            && editor.applyPreset(editor.presets.front()) && near(reverb->getDamp(), 0.6)
+            && near(reverb->getDry(), 0.5), "vertical control and complete factory preset"))
+        return false;
+    auto& sizeReadout = control("room size").value;
+    sizeReadout.setText("72.5%", ju::sendNotification);
+    if (!check(near(reverb->getRoomSize(), 0.725) && editor.presetBox.getText().endsWith(" *"),
+               "typed percentage changes the native value and marks the preset modified"))
+        return false;
+    sizeReadout.setText("NaN%", ju::sendNotification);
+    if (!check(near(reverb->getRoomSize(), 0.725) && sizeReadout.getText() == "72.5%",
+               "invalid input restores the formatted value"))
+        return false;
+    gui.useHistory(false);
+    gui.useHistory(false);
+    if (!check(near(reverb->getRoomSize(), 0.25) && near(reverb->getDamp(), 0.5)
+            && near(reverb->getWet(), 0.2) && near(reverb->getDry(), 0.75),
+               "one Undo restores all preset parameters after undoing the later edit"))
+        return false;
+    if (!check(editor.saveCurrentPreset("Reusable room") && !editor.saveCurrentPreset("Small Room")
+            && !editor.saveCurrentPreset("reusable room"), "user save and duplicate/factory protection"))
+        return false;
+
     gui.actionSelection.selectTrack(secondID);
     gui.actionSelection.requestedArea = EditingArea::inspector;
     gui.updateControls();
@@ -97,6 +153,8 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
         || !check(gui.openEffectsEditor(firstID, reverbID), "reopen after an unrelated control"))
         return false;
 
+    gui.actionSelection.selectTrack(firstID);
+    gui.updateControls();
     auto& chain = first->pluginList;
     chain.state.moveChild(chain.state.indexOf(reverb->state), chain.state.indexOf(sibling->state),
                           &gui.edit->getUndoManager());
@@ -110,9 +168,29 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && near(sibling->getDamp(), 0.5), "reorder, bypass readout, and native Wet/Dry endpoints"))
         return false;
 
+    const auto rowColour = [&](int row) {
+        ju::Image image(ju::Image::RGB, 190, 32, true);
+        ju::Graphics graphics(image);
+        gui.inspectorEffectsModel.paintListBoxItem(row, graphics, 190, 32, true);
+        return image.getPixelAt(185, 15);
+    };
+    const auto visibleEffects = audioInserts(first);
+    const int reverbRow = static_cast<int>(std::distance(visibleEffects.begin(),
+        std::find(visibleEffects.begin(), visibleEffects.end(), reverb)));
+    if (!check(editor.bypassFlashStart.has_value()
+            && EffectsEditor::bypassFlashColour(0) != EffectsEditor::bypassFlashColour(800)
+            && EffectsEditor::bypassFlashColour(0) == EffectsEditor::bypassFlashColour(1600),
+               "CB1 bypass uses a periodic yellow pulse")
+        || !check(gui.actionTrack() == first && reverbRow < static_cast<int>(visibleEffects.size())
+            && rowColour(reverbRow) == MainGui::InspectorEffectsModel::rowBackground(false),
+               "CB1 paints a gray Inspector row for the bypassed effect"))
+        return false;
     reverb->setEnabled(true);
     gui.updateControls();
-    if (!check(editor.bypass.getButtonText() == "ACTIVE", "bypass restoration"))
+    if (!check(editor.bypass.getButtonText() == "ACTIVE" && !editor.bypassFlashStart
+            && !editor.bypass.isColourSpecified(ju::TextButton::buttonOnColourId)
+            && rowColour(reverbRow) == MainGui::InspectorEffectsModel::rowBackground(true),
+               "CB1 bypass restoration clears flash and restores Inspector row"))
         return false;
     reverb->setEnabled(false);
     if (!check(gui.openEffectsEditor(firstID, compressorID) && editor.controls.size() == 5,
@@ -153,7 +231,11 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
         || !check(gui.openEffectsEditor(firstID, reverbID) && editor.bypass.getButtonText() == "BYPASSED"
             && near(control("room size").slider.getValue(), 0.8) && near(control("damping").slider.getValue(), 0.35)
             && near(control("wet level").slider.getValue(), 0.4) && near(control("dry level").slider.getValue(), 0.0),
-                  "reopen saved Reverb values and bypass"))
+                  "reopen saved Reverb values and bypass")
+        || !check(editor.presetBox.getText() == "Reusable room *"
+            && std::any_of(editor.presets.begin(), editor.presets.end(), [](const auto& preset) {
+                return preset["name"].toString() == "Reusable room";
+            }), "preset provenance and user library survive project replacement"))
         return false;
 
     first->pluginList[2]->deleteFromParent();
@@ -225,6 +307,18 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             return level > 0.05f;
         }), "hosted playback produces audio"))
         return false;
+    const auto meterLevels = [&] (const auto& condition) {
+        return waitForPeak([&](float) {
+            editor.pollMeterReadings();
+            return condition(editor.inputMeter.reading[0].level, editor.outputMeter.reading[0].level);
+        });
+    };
+    adjust("threshold", 0.01);
+    adjust("ratio", control("ratio").slider.getMaximum());
+    if (!check(meterLevels([&](float in, float out) { return in > -40 && out < in - 1 && editor.reductionDisplay > 1; }),
+               "native insert input/output and actual compressor gain reduction"))
+        return false;
+    adjust("threshold", 1);
     adjust("output gain", 12.0);
     if (!check(waitForPeak([baseline](float level) { return level > baseline * 2; }),
                "Compressor slider changes hosted playback output"))
@@ -233,6 +327,9 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     if (!check(editor.bypass.getButtonText() == "BYPASSED"
             && waitForPeak([baseline](float level) { return level > 0.02f && level < baseline * 1.6f; }),
                "live Compressor bypass removes its output gain"))
+        return false;
+    if (!check(meterLevels([&](float in, float out) { return in > -40 && std::abs(in - out) < 0.15f
+            && editor.reductionDisplay == 0; }), "bypassed Compressor reports matching input/output and no gain reduction"))
         return false;
     editor.bypass.onClick();
     if (!check(waitForPeak([baseline](float level) { return level > baseline * 2; }),
@@ -243,6 +340,9 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     adjust("dry level", 0.0);
     if (!check(waitForPeak([](float level) { return level < 0.001f; }),
                "Reverb Wet/Dry sliders attenuate hosted playback output"))
+        return false;
+    if (!check(meterLevels([](float in, float out) { return in > -35 && out < -55; }),
+               "Reverb meter sees input while its output is muted"))
         return false;
     editor.bypass.onClick();
     if (!check(editor.bypass.getButtonText() == "BYPASSED"
@@ -261,6 +361,9 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     gui.play();
     gui.closeEffectsEditor();
     if (!check(!editor.isOpen() && transport.isPlaying(), "closing the editor leaves playback running"))
+        return false;
+    if (!check(!first->pluginList[0]->simpleDawMeter.active.load()
+            && !first->pluginList[1]->simpleDawMeter.active.load(), "closed editor releases meter subscriptions"))
         return false;
     gui.selectTrack(te::getAudioTracks(*gui.edit).indexOf(first));
     auto* fader = first->getVolumePlugin();

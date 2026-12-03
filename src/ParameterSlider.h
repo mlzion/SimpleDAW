@@ -7,6 +7,43 @@
 class ParameterSlider final : public ju::Slider, private ju::Timer
 {
 public:
+    std::function<void(int)> onKeyStep;
+
+    bool keyPressed(const ju::KeyPress& key) override
+    {
+        if (onKeyStep && (key == ju::KeyPress::upKey || key == ju::KeyPress::downKey
+            || key == ju::KeyPress::leftKey || key == ju::KeyPress::rightKey))
+        {
+            onKeyStep(key == ju::KeyPress::upKey || key == ju::KeyPress::rightKey ? 1 : -1);
+            return true;
+        }
+        return ju::Slider::keyPressed(key);
+    }
+
+    enum class Scale { linear, logarithmic, bipolar };
+
+    void setParameterScale(double minimum, double maximum, Scale scale)
+    {
+        if (scale == Scale::logarithmic && minimum > 0 && maximum > minimum)
+        {
+            setNormalisableRange({ minimum, maximum,
+                [](double low, double high, double position) { return low * std::pow(high / low, position); },
+                [](double low, double high, double value) { return std::log(value / low) / std::log(high / low); } });
+        }
+        else if (scale == Scale::bipolar && minimum < 0 && maximum > 0)
+        {
+            setNormalisableRange({ minimum, maximum,
+                [](double low, double high, double position) {
+                    return position < 0.5 ? low * (1 - 2 * position) : high * (2 * position - 1);
+                },
+                [](double low, double high, double value) {
+                    return 0.5 + 0.5 * value / (value < 0 ? -low : high);
+                } });
+        }
+        else
+            setRange(minimum, maximum);
+    }
+
     void setParameterContext(ju::ValueTree next)
     {
         if (next != context)

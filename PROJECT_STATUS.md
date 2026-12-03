@@ -1,9 +1,13 @@
 # SimpleDAW project status
 
 
-## v0.26.4 — WF5B Native Effects Library plan for approval
+## v0.26.4 — WF5B Batch 1 CB1
 
-The owner accepted WF5A and approved the native-first roadmap and standardized Effects Editor design. Compressor and Reverb are the first live acceptance batch. Five gain and drive effects are in the WF5B inventory. WF5C plans five amplifier sound targets and a common independently selectable cabinet IR system, with external VST3 support next. The WF5B plan is pending coding approval. This update changed documentation only, with no app build or Windows CI. W21, W24, WF3 and existing deferred items carry forward. PRs #33 and #34 remain open and unmerged. [Master Design](docs/specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment) · [WF5B plan](docs/tasks/wf5b-native-effects-plan.md)
+The original Batch 1 build `002f3db` passed 16/16 live owner checks. CB1 build `ec7a0e5` refines the shared parameter controls, header, bypass presentation and Inspector meter. All 18 Linux CTests and packaged X11 verification passed. The intermittent hosted count-in result was reproduced on both builds. Batch 2 awaits live CB1 acceptance and separate authorization. W21, W24, WF3 and existing outstanding requirements carry forward. [Original acceptance](docs/testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](docs/testing/wf5b-batch1-cb1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/3d87a1237a22c7d28bfb3718d4b497709e61b210/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1-CB1.zip)
+
+## v0.26.4 — WF5B Batch 1 original owner acceptance
+
+The owner accepted WF5A and approved the native-first roadmap and standardized Effects Editor design. Compressor and Reverb are the first live acceptance batch. Five gain and drive effects are in the WF5B inventory. WF5C plans five amplifier sound targets and a common independently selectable cabinet IR system, with external VST3 support next. The owner authorized Batch 1 and approved vertical controls, functional presets and global metering. Batch 1 implements these for Compressor and Reverb, with Inspector and track meter refinements. The Ubuntu 22.04 x86-64 candidate at `002f3db` passed all 18 Linux CTests and packaged X11 verification. The AppImage and matching source archive were checksum-verified. The owner accepted all 16 live checks on this build. Windows CI remains separately gated. W21, W24, WF3 and existing deferred items carry forward. PRs #33 and #34 remain open and unmerged. [Master Design](docs/specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment) · [WF5B plan](docs/tasks/wf5b-native-effects-plan.md) · [Batch 1 acceptance checklist](docs/testing/wf5b-batch1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/04cb268d3c8400a39d6c6c77e7d31431c4e6cc5b/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1.zip)
 
 ## v0.26.4 — WF5A research accepted
 

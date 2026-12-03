@@ -13,11 +13,12 @@ inline constexpr std::array<const char*, 3> eqGainIDs {
     "Low-pass gain", "Mid gain 1", "High-pass gain"
 };
 
-class EffectsEditor final : public ju::Component
+class EffectsEditor final : public ju::Component, private ju::Timer
 {
 public:
-    EffectsEditor(std::function<te::Edit*()> getEdit, std::function<void()> onClose)
-        : edit(std::move(getEdit))
+    EffectsEditor(ju::PropertiesFile& settings, std::function<te::Edit*()> getEdit, std::function<void()> onClose,
+                  std::function<void()> onBypassChanged)
+        : edit(std::move(getEdit)), presetStore(settings)
     {
         for (auto* label : { &title, &mixGuide })
         {
@@ -25,20 +26,38 @@ public:
             addAndMakeVisible(*label);
         }
         title.setFont(ju::FontOptions(20.0f, ju::Font::bold));
+        title.setMinimumHorizontalScale(0.65f);
         addAndMakeVisible(bypass);
-        bypass.onClick = [this] {
+        bypass.onClick = [this, onBypassChanged = std::move(onBypassChanged)] {
             if (target && !edit()->getTransport().isRecording())
                 if (auto* plugin = resolve(*target).second)
                 {
                     toggleEffectBypass(*plugin);
                     refresh();
+                    onBypassChanged();
                 }
         };
         mixGuide.setFont(ju::FontOptions(14.0f));
         addAndMakeVisible(closeButton);
         closeButton.onClick = std::move(onClose);
+        addAndMakeVisible(presetBox);
+        presetBox.setTitle("Effect preset");
+        presetBox.setTextWhenNothingSelected("Presets");
+        presetBox.onChange = [this] {
+            if (ju::isPositiveAndBelow(presetBox.getSelectedId() - 1, static_cast<int>(presets.size())))
+                applyPreset(presets[static_cast<size_t>(presetBox.getSelectedId() - 1)]);
+        };
+        addAndMakeVisible(savePresetButton);
+        savePresetButton.onClick = [this] { promptForPresetName(); };
+        addAndMakeVisible(inputMeter);
+        addAndMakeVisible(outputMeter);
+        addAndMakeVisible(gainReduction);
+        gainReduction.setJustificationType(ju::Justification::centredRight);
+        gainReduction.setMinimumHorizontalScale(0.65f);
         setTitle("Effects Editor");
     }
+
+    ~EffectsEditor() override { close(); }
 
     bool open(te::EditItemID trackID, te::EditItemID pluginID)
     {
@@ -58,9 +77,18 @@ public:
             auto parameter = plugin->getAutomatableParameterByID(definition.id);
             if (!parameter)
                 continue;
-            auto& control = *controls.emplace_back(std::make_unique<Control>(definition, *parameter));
+            auto& control = *controls.emplace_back(std::make_unique<Control>(definition, *parameter, parameterStyle));
             addAndMakeVisible(control);
             auto& slider = control.slider;
+            control.value.onTextChange = [this, &control] {
+                if (auto parameter = parameterFor(control))
+                {
+                    if (const auto entered = control.parse(control.value.getText()))
+                        control.slider.setValue(control.mapRatio(parameter->getValueRange().clipValue(*entered)),
+                                                ju::sendNotificationSync);
+                    control.update(*parameter);
+                }
+            };
             slider.onDragStart = [this, &control] {
                 if (parameterFor(control))
                     edit()->getUndoManager().beginNewTransaction(control.name.getText());
@@ -82,8 +110,16 @@ public:
                 if (!dragging)
                     history.beginNewTransaction();
                 control.update(*parameter);
+                if (target)
+                    if (auto* selected = resolve(*target).second)
+                        refreshPreset(*selected);
             };
         }
+        meterTarget = plugin;
+        if (isVisible())
+            beginMetering(*plugin);
+        gainReduction.setVisible(dynamic_cast<te::CompressorPlugin*>(plugin) != nullptr);
+        loadPresets(*plugin);
         mixGuide.setVisible(dynamic_cast<te::ReverbPlugin*>(plugin) != nullptr);
         refresh();
         resized();
@@ -157,7 +193,16 @@ public:
 
     void close()
     {
+        stopTimer();
+        if (meterTarget)
+            meterTarget->simpleDawMeter.active.store(false, std::memory_order_relaxed);
+        meterTarget = nullptr;
         target.reset();
+        bypassFlashStart.reset();
+        ++targetGeneration;
+        currentPresetXml.clear();
+        currentPreset = {};
+        currentPresetValues.clear();
         for (const auto& control : controls)
         {
             if (control->slider.getThumbBeingDragged() >= 0)
@@ -191,10 +236,42 @@ public:
         bypass.setButtonText(enabled ? "ACTIVE" : "BYPASSED");
         bypass.setToggleState(!enabled, ju::dontSendNotification);
         bypass.setEnabled(!edit()->getTransport().isRecording());
+        const auto now = ju::Time::getMillisecondCounterHiRes();
+        if (enabled)
+            bypassFlashStart.reset();
+        else if (!bypassFlashStart)
+            bypassFlashStart = now;
+        if (bypassFlashStart)
+        {
+            bypass.setColour(ju::TextButton::buttonOnColourId, bypassFlashColour(now - *bypassFlashStart));
+            bypass.setColour(ju::TextButton::textColourOnId, ju::Colours::black);
+        }
+        else
+        {
+            bypass.removeColour(ju::TextButton::buttonOnColourId);
+            bypass.removeColour(ju::TextButton::textColourOnId);
+        }
         for (const auto& control : controls)
             if (auto parameter = plugin->getAutomatableParameterByID(control->definition.id))
+            {
+                control->slider.setColour(ju::Slider::trackColourId,
+                                          enabled ? ju::Colour(0xff44bddb) : ju::Colour(0xff65808a));
                 control->update(*parameter);
+            }
+        refreshPreset(*plugin);
         return true;
+    }
+
+    void visibilityChanged() override
+    {
+        if (meterTarget && isVisible())
+            beginMetering(*meterTarget);
+        else
+        {
+            stopTimer();
+            if (meterTarget)
+                meterTarget->simpleDawMeter.active.store(false, std::memory_order_relaxed);
+        }
     }
 
     void setActive(bool active)
@@ -216,24 +293,34 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced(9, 6);
-        auto header = area.removeFromTop(34);
-        closeButton.setBounds(header.removeFromRight(100));
-        bypass.setBounds(header.removeFromRight(116));
-        title.setBounds(header);
+        const auto header = area.removeFromTop(30);
+        auto actions = header.withTrimmedLeft(std::max(0, header.getWidth() - 154));
+        closeButton.setBounds(actions.removeFromRight(62));
+        actions.removeFromRight(4);
+        bypass.setBounds(actions);
+        auto presets = header.withSizeKeepingCentre(ju::jlimit(0, 286, header.getWidth() - 324), header.getHeight());
+        title.setBounds(header.withRight(presets.getX() - 8));
+        savePresetButton.setBounds(presets.removeFromRight(ju::jmin(94, presets.getWidth() / 2)));
+        presetBox.setBounds(presets.withTrimmedRight(4));
+        gainReduction.setBounds(gainReduction.isVisible() ? area.removeFromTop(19) : ju::Rectangle<int>{});
         if (mixGuide.isVisible())
             mixGuide.setBounds(area.removeFromBottom(18));
-        const auto rows = (controls.size() + 2) / 3;
-        for (size_t index = 0; index < controls.size(); index += 3)
-        {
-            auto row = area.removeFromTop(area.getHeight() / static_cast<int>(rows - index / 3));
-            const int width = row.getWidth() / 3;
-            for (size_t column = index; column < ju::jmin(index + 3, controls.size()); ++column)
-                controls[column]->setBounds(row.removeFromLeft(width).reduced(3, 1));
-        }
+        const int meterWidth = ju::jlimit(68, 82, area.getWidth() / 8);
+        outputMeter.setBounds(area.removeFromRight(meterWidth));
+        inputMeter.setBounds(area.removeFromRight(meterWidth));
+        for (size_t i = 0; i < controls.size(); ++i)
+            controls[i]->setBounds(area.removeFromLeft(area.getWidth() / static_cast<int>(controls.size() - i)).reduced(2, 0));
     }
 
 private:
     friend class MainGui;
+
+    static ju::Colour bypassFlashColour(double elapsedMs)
+    {
+        return std::fmod(elapsedMs, 1600.0) < 800.0 ? ju::Colour(0xffffdf53) : ju::Colour(0xffb69f57);
+    }
+
+    std::optional<double> bypassFlashStart;
 
     struct Target { te::EditItemID track, plugin; };
 
@@ -266,35 +353,101 @@ private:
 
     struct Control final : ju::Component
     {
-        Control(Definition descriptor, te::AutomatableParameter& parameter)
+        Control(Definition descriptor, te::AutomatableParameter& parameter, EffectParameterStyle& style)
             : definition(descriptor), range(parameter.getValueRange())
         {
             name.setText(parameter.getParameterName(), ju::dontSendNotification);
-            name.setFont(ju::FontOptions(16.0f, ju::Font::bold));
-            value.setJustificationType(ju::Justification::centredRight);
-            maximum.setJustificationType(ju::Justification::centredRight);
-            minimum.setFont(ju::FontOptions(13.0f));
-            maximum.setFont(ju::FontOptions(13.0f));
-            minimum.setText(format(parameter, mapRatio(range.getStart())), ju::dontSendNotification);
-            maximum.setText(format(parameter, mapRatio(range.getEnd())), ju::dontSendNotification);
-            for (auto* label : { &name, &value, &minimum, &maximum })
+            name.setFont(ju::FontOptions(14.0f, ju::Font::bold));
+            name.setJustificationType(ju::Justification::centred);
+            name.setMinimumHorizontalScale(0.6f);
+            value.setEditable(true, true, false);
+            value.setTitle(parameter.getParameterName() + " value");
+            value.setJustificationType(ju::Justification::centred);
+            value.setFont(ju::FontOptions(14.0f));
+            value.setColour(ju::Label::backgroundColourId, ju::Colour(0xff161d23));
+            value.setColour(ju::Label::outlineColourId, ju::Colour(0xff516674));
+            for (auto* label : { &name, &value })
             {
                 label->setColour(ju::Label::textColourId, ju::Colours::white);
                 addAndMakeVisible(*label);
             }
             addAndMakeVisible(slider);
+            slider.setLookAndFeel(&style);
+            slider.setWantsKeyboardFocus(true);
             slider.setTitle(name.getText());
-            slider.setSliderStyle(ju::Slider::LinearHorizontal);
+            slider.setSliderStyle(ju::Slider::LinearVertical);
             slider.setTextBoxStyle(ju::Slider::NoTextBox, false, 0, 0);
-            slider.setRange(range.getStart(), range.getEnd(), definition.display == Display::toggle ? 1.0 : 0.0);
+            if (definition.display == Display::toggle)
+                slider.setRange(range.getStart(), range.getEnd(), 1.0);
+            else
+                slider.setParameterScale(range.getStart(), range.getEnd(), range.getStart() < 0 && range.getEnd() > 0
+                    ? ParameterSlider::Scale::bipolar : ParameterSlider::Scale::linear);
             if (ju::String(definition.id) == "threshold")
                 slider.setSkewFactorFromMidPoint(0.1);
             if (const auto defaultValue = parameter.getDefaultValue())
                 slider.setDoubleClickReturnValue(true, mapRatio(*defaultValue));
             slider.setScrollWheelEnabled(false);
+            slider.onKeyStep = [this](int direction) {
+                const auto current = slider.getValue();
+                const auto increment = definition.display == Display::toggle ? 1.0 : 0.0;
+                const auto next = increment > 0 ? current + direction * increment
+                    : slider.proportionOfLengthToValue(ju::jlimit(0.0, 1.0,
+                        slider.valueToProportionOfLength(current) + direction * 0.01));
+                slider.setValue(next, ju::sendNotificationSync);
+            };
             slider.setColour(ju::Slider::backgroundColourId, ju::Colours::darkgrey);
             slider.setColour(ju::Slider::trackColourId, ju::Colours::cyan);
             slider.setColour(ju::Slider::thumbColourId, ju::Colours::lightgrey);
+        }
+
+        ~Control() override { slider.setLookAndFeel(nullptr); }
+
+        std::optional<float> parse(ju::String text) const
+        {
+            const ju::String id(definition.id);
+            text = text.trim().toLowerCase();
+            if (definition.display == Display::toggle)
+            {
+                if (text == "on") return 1.0f;
+                if (text == "off") return 0.0f;
+            }
+            if (definition.display == Display::ratio && (text == "inf" || text == "inf:1"
+                || text == "infinity" || text == ju::String(ju::CharPointer_UTF8("∞:1"))
+                || text == ju::String(ju::CharPointer_UTF8("∞"))))
+                return 0.0f;
+            const bool wet = id == "wet level";
+            const bool dry = id == "dry level";
+            if ((wet || dry) && (text == "mute" || text == "-inf" || text == "-inf db"
+                || text == ju::String(ju::CharPointer_UTF8("−∞"))))
+                return 0.0f;
+            const auto* unit = definition.display == Display::ratio ? ":1"
+                : definition.display == Display::percent ? "%"
+                : id == "attack" || id == "release" ? "ms"
+                : id == "threshold" || wet || dry || id == "output gain" ? "db" : "";
+            if (*unit && text.endsWith(unit))
+                text = text.dropLastCharacters(ju::String(unit).length()).trimEnd();
+            if (text.startsWithChar('+'))
+            {
+                text = text.substring(1);
+                if (text.startsWithChar('-'))
+                    return {};
+            }
+            const auto* begin = text.toRawUTF8();
+            const auto* end = begin + std::strlen(begin);
+            float number = 0;
+            const auto parsed = std::from_chars(begin, end, number);
+            if (parsed.ec != std::errc() || parsed.ptr != end || !std::isfinite(number))
+                return {};
+            if (definition.display == Display::percent)
+                return number / 100.0f;
+            if (definition.display == Display::ratio)
+                return 1.0f / std::max(1.0f, number);
+            if (id == "threshold" || wet || dry)
+            {
+                const auto scale = wet ? 3.0f : dry ? 2.0f : 1.0f;
+                return ju::Decibels::decibelsToGain(ju::jlimit(-120.0f, 30.0f, number), -120.0f) / scale;
+            }
+            return number;
         }
 
         float mapRatio(float native) const
@@ -307,13 +460,18 @@ private:
         {
             if (definition.display == Display::percent)
                 return ju::String(native * 100.0f, 1) + "%";
+            const ju::String id(definition.id);
+            if (id == "wet level" || id == "dry level")
+                return native <= 0.0f ? ju::String("Mute")
+                    : ju::String(ju::Decibels::gainToDecibels(native * (id == "wet level" ? 3.0f : 2.0f)), 1) + " dB";
             return parameter.valueToString(native);
         }
 
         void update(te::AutomatableParameter& parameter)
         {
             const auto base = parameter.getCurrentExplicitValue();
-            value.setText(format(parameter, base), ju::dontSendNotification);
+            if (!value.isBeingEdited())
+                value.setText(format(parameter, base), ju::dontSendNotification);
             if (slider.getThumbBeingDragged() < 0)
                 slider.setValue(mapRatio(base), ju::dontSendNotification);
         }
@@ -326,21 +484,219 @@ private:
 
         void resized() override
         {
-            auto area = getLocalBounds().reduced(5, 0);
-            auto labels = area.removeFromTop(20);
-            value.setBounds(labels.removeFromRight(ju::jmin(78, labels.getWidth() / 2)));
-            name.setBounds(labels);
-            auto endpoints = area.removeFromBottom(15);
-            minimum.setBounds(endpoints.removeFromLeft(endpoints.getWidth() / 2));
-            maximum.setBounds(endpoints);
-            slider.setBounds(area);
+            auto area = getLocalBounds().reduced(3, 1);
+            name.setBounds(area.removeFromTop(22));
+            value.setBounds(area.removeFromBottom(24).reduced(1, 1));
+            slider.setBounds(area.withSizeKeepingCentre(ju::jmin(36, area.getWidth()), area.getHeight()));
         }
 
         Definition definition;
         ju::Range<float> range;
-        ju::Label name, value, minimum, maximum;
+        ju::Label name, value;
         ParameterSlider slider;
     };
+
+    static ju::ValueTree makePreset(const ju::String& type, const ju::String& id, const ju::String& name,
+                                    const std::vector<Definition>& definitions, std::initializer_list<float> values)
+    {
+        auto preset = ParameterPresetStore::create(type, id, name);
+        size_t i = 0;
+        for (auto value : values)
+            preset.appendChild(ParameterPresetStore::value(definitions[i++].id, value), nullptr);
+        return preset;
+    }
+
+    void loadPresets(te::Plugin& plugin)
+    {
+        const auto type = plugin.getPluginType();
+        const auto& definitions = *parameterDefinitions(plugin);
+        presets.clear();
+        const auto factory = [&](const char* id, const char* name, std::initializer_list<float> values) {
+            presets.push_back(makePreset(type, id, name, definitions, values));
+        };
+        if (dynamic_cast<te::CompressorPlugin*>(&plugin))
+        {
+            factory("factory.gentle.v1", "Gentle", { 0.2511886f, 0.667f, 35, 160, 0 });
+            factory("factory.vocal.v1", "Vocal", { 0.12589254f, 0.3333333f, 12, 110, 2 });
+            factory("factory.firm.v1", "Firm", { 0.1f, 0.167f, 5, 70, 3 });
+        }
+        else
+        {
+            factory("factory.small-room.v1", "Small Room", { 0.25f, 0.6f, 0.7f, 0.11f, 0.5f, 0 });
+            factory("factory.large-room.v1", "Large Room", { 0.65f, 0.45f, 0.9f, 0.16f, 0.5f, 0 });
+            factory("factory.hall.v1", "Hall", { 0.9f, 0.3f, 1, 0.2f, 0.5f, 0 });
+        }
+        presetBox.clear(ju::dontSendNotification);
+        presetBox.addSectionHeading("Factory");
+        const int factoryCount = static_cast<int>(presets.size());
+        for (auto preset : presetStore.read())
+            if (preset.hasType("Preset") && preset["type"].toString() == type)
+                presets.push_back(preset);
+        for (int i = 0; i < static_cast<int>(presets.size()); ++i)
+        {
+            if (i == factoryCount)
+                presetBox.addSectionHeading("User");
+            presetBox.addItem(presets[static_cast<size_t>(i)]["name"].toString(), i + 1);
+        }
+    }
+
+    using ParameterValues = std::vector<std::pair<te::AutomatableParameter::Ptr, float>>;
+
+    static std::optional<ParameterValues> presetValues(te::Plugin& plugin, const ju::ValueTree& preset)
+    {
+        const auto* definitions = parameterDefinitions(plugin);
+        if (!definitions || !preset.hasType("Preset") || preset["type"].toString() != plugin.getPluginType()
+            || preset.getNumChildren() != static_cast<int>(definitions->size()))
+            return {};
+        ParameterValues result;
+        for (const auto& definition : *definitions)
+        {
+            auto child = preset.getChildWithProperty("parameter", definition.id);
+            auto parameter = plugin.getAutomatableParameterByID(definition.id);
+            if (!child.hasType("Value") || !child.hasProperty("number") || !parameter)
+                return {};
+            const auto value = static_cast<float>(child["number"]);
+            const auto range = parameter->getValueRange();
+            if (!std::isfinite(value) || value < range.getStart() || value > range.getEnd())
+                return {};
+            result.emplace_back(std::move(parameter), value);
+        }
+        return result;
+    }
+
+    bool applyPreset(const ju::ValueTree& preset)
+    {
+        auto* plugin = target ? resolve(*target).second : nullptr;
+        if (!plugin)
+            return false;
+        auto parameters = presetValues(*plugin, preset);
+        if (!parameters)
+            return false;
+        auto& undo = plugin->edit.getUndoManager();
+        undo.beginNewTransaction("Apply effect preset");
+        for (const auto& [parameter, value] : *parameters)
+            if (parameter->getCurrentExplicitValue() != value)
+                parameter->setParameter(value, ju::sendNotification);
+        plugin->state.setProperty("simpleDawSelectedPreset", preset.toXmlString(), &undo);
+        undo.beginNewTransaction();
+        refresh();
+        return true;
+    }
+
+    void refreshPreset(te::Plugin& plugin)
+    {
+        const auto xml = plugin.state.getProperty("simpleDawSelectedPreset").toString();
+        if (xml != currentPresetXml)
+        {
+            currentPresetXml = xml;
+            currentPreset = ju::ValueTree::fromXml(xml);
+            currentPresetValues = presetValues(plugin, currentPreset).value_or(ParameterValues{});
+        }
+        if (currentPresetValues.empty())
+        {
+            if (presetBox.getText().isNotEmpty())
+                presetBox.setText({}, ju::dontSendNotification);
+            return;
+        }
+        const auto modified = std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
+            [](const auto& entry) { return std::abs(entry.first->getCurrentExplicitValue() - entry.second) > 0.000001f; });
+        const auto name = currentPreset["name"].toString() + (modified ? " *" : "");
+        if (presetBox.getText() != name)
+            presetBox.setText(name, ju::dontSendNotification);
+    }
+
+    bool saveCurrentPreset(ju::String name)
+    {
+        auto* plugin = target ? resolve(*target).second : nullptr;
+        name = name.trim();
+        if (!plugin || name.isEmpty() || name.length() > 48
+            || std::any_of(presets.begin(), presets.end(), [&](const auto& preset) {
+                   return preset["name"].toString().equalsIgnoreCase(name);
+               }))
+            return false;
+        auto preset = ParameterPresetStore::create(plugin->getPluginType(), ju::Uuid().toString(), name);
+        for (const auto& control : controls)
+            if (auto parameter = parameterFor(*control))
+                preset.appendChild(ParameterPresetStore::value(control->definition.id, parameter->getCurrentExplicitValue()), nullptr);
+        if (!presetValues(*plugin, preset) || !presetStore.saveNew(preset))
+            return false;
+        loadPresets(*plugin);
+        return applyPreset(preset);
+    }
+
+    void promptForPresetName()
+    {
+        if (!target)
+            return;
+        auto dialog = std::make_unique<ju::AlertWindow>("Save effect preset", "Enter a new preset name.",
+            ju::MessageBoxIconType::NoIcon, this);
+        dialog->addTextEditor("name", {}, "Name");
+        dialog->addButton("Save", 1, ju::KeyPress(ju::KeyPress::returnKey));
+        dialog->addButton("Cancel", 0, ju::KeyPress(ju::KeyPress::escapeKey));
+        auto* window = dialog.release();
+        ju::Component::SafePointer<EffectsEditor> safe(this);
+        const auto requested = *target;
+        const auto generation = targetGeneration;
+        window->enterModalState(true, ju::ModalCallbackFunction::create(
+            [safe, requested, generation, window](int result) {
+                if (result != 1 || safe == nullptr || !safe->target || safe->targetGeneration != generation
+                    || safe->target->plugin != requested.plugin)
+                    return;
+                if (!safe->saveCurrentPreset(window->getTextEditorContents("name")))
+                    ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "Preset unavailable",
+                        "Use a new name of 1–48 characters and check that SimpleDAW settings can be written.", "OK", safe.getComponent());
+            }), true);
+    }
+
+    void beginMetering(te::Plugin& plugin)
+    {
+        auto& meter = plugin.simpleDawMeter;
+        for (auto* peaks : { &meter.input, &meter.output })
+            for (auto& peak : *peaks)
+                peak.store(0, std::memory_order_relaxed);
+        meter.reduction.store(0, std::memory_order_relaxed);
+        meter.inputChannels.store(0, std::memory_order_relaxed);
+        meter.outputChannels.store(0, std::memory_order_relaxed);
+        inputMeter.reading = {};
+        outputMeter.reading = {};
+        inputMeter.channels = outputMeter.channels = 1;
+        inputMeter.repaint();
+        outputMeter.repaint();
+        gainReduction.setText("Gain reduction  0.0 dB", ju::dontSendNotification);
+        reductionDisplay = 0;
+        meter.active.store(true, std::memory_order_relaxed);
+        startTimerHz(25);
+    }
+
+    void timerCallback() override
+    {
+        if (isShowing())
+            pollMeterReadings();
+    }
+
+    void pollMeterReadings()
+    {
+        if (!meterTarget)
+            return;
+        auto& meter = meterTarget->simpleDawMeter;
+        const auto poll = [](LevelMeter& widget, std::atomic<int>& channels, std::atomic<float> (&peaks)[2]) {
+            const auto count = ju::jlimit(1, 2, channels.load(std::memory_order_relaxed));
+            bool changed = count != widget.channels;
+            widget.channels = count;
+            for (int ch = 0; ch < count; ++ch)
+                changed |= widget.reading[static_cast<size_t>(ch)].update(
+                    ju::Decibels::gainToDecibels(peaks[ch].exchange(0, std::memory_order_relaxed)), 0.04f);
+            if (changed)
+                widget.repaint();
+        };
+        poll(inputMeter, meter.inputChannels, meter.input);
+        poll(outputMeter, meter.outputChannels, meter.output);
+        const auto reduction = meter.reduction.exchange(0, std::memory_order_relaxed);
+        reductionDisplay = meterTarget->isEnabled()
+            ? std::max(reduction, reductionDisplay - 2.4f) : 0.0f;
+        if (gainReduction.isVisible())
+            gainReduction.setText("Gain reduction  " + ju::String(reductionDisplay, 1) + " dB", ju::dontSendNotification);
+    }
 
     std::pair<te::AudioTrack*, te::Plugin*> resolve(Target ids) const
     {
@@ -363,6 +719,19 @@ private:
     }
 
     std::function<te::Edit*()> edit;
+    ParameterPresetStore presetStore;
+    EffectParameterStyle parameterStyle;
+    std::vector<ju::ValueTree> presets;
+    ju::String currentPresetXml;
+    ju::ValueTree currentPreset;
+    ParameterValues currentPresetValues;
+    unsigned targetGeneration = 0;
+    float reductionDisplay = 0;
+    ju::ComboBox presetBox;
+    ju::TextButton savePresetButton { "SAVE PRESET" };
+    te::Plugin::Ptr meterTarget;
+    LevelMeter inputMeter { "IN dBFS", true }, outputMeter { "OUT dBFS", true };
+    ju::Label gainReduction;
     std::optional<Target> target;
     std::vector<std::unique_ptr<Control>> controls;
     ju::TextButton bypass;
