@@ -2,6 +2,10 @@
 
 Baseline `e7ec4ca`. This candidate covers the standardized Compressor/Reverb editor, shared presets and meters, and Inspector/track meter refinements. Native insert routing and processing remain the baseline. W21 playback start, W24 engine-timed handoff, WF3 instruments and all existing deferred requirements carry forward.
 
+## GitHub owner download
+
+[Linux acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/04cb268d3c8400a39d6c6c77e7d31431c4e6cc5b/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1.zip) · [Bundle SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/04cb268d3c8400a39d6c6c77e7d31431c4e6cc5b/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1.zip.sha256)
+
 ## Owner live checklist
 
 | ID | Check | Expected |

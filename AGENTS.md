@@ -19,6 +19,7 @@
 - Documentation-only changes should not trigger Windows compilation. Record skipped/not-run tests accurately; never describe a test as passed unless it ran.
 - When ready, ask the user to approve a CI run on the intended branch, then invoke the manually dispatched Windows x64 workflow. Report the exact run and artifact. A new run after minor changes should be justified rather than automatic.
 - Keep implementation PRs unmerged until the user completes live acceptance and explicitly approves merging.
+- Always publish owner acceptance bundles and checksums on GitHub and provide direct, verified download links in the handoff and acceptance record. Use a dedicated downloads branch or another durable GitHub location. Workspace paths alone are inaccessible to the owner.
 
 ## End of every development assignment
 
