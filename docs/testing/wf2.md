@@ -64,3 +64,18 @@ The owner reported 33/35 PASS on `f2cd4da`. W11 failed because MIDI Synth was mi
 2. With one ordinary track selected, press bottom MIN/MAX twice. Confirm that only its row changes and that the Timeline stays aligned. Add another selected track at a different height and check that the first press maximizes both, and the second minimizes both.
 3. Select clips on two tracks and repeat. Verify the two parent rows resize while clip selection, the Inspector and UAT targets remain intact. Repeat with the Piano Roll and Drum Pattern Editor open. Clear selection and verify all resizable rows toggle. Confirm the Drum Master resizes, its lanes stay at MIN, and collapsed lanes stay hidden.
 4. Start with audio disabled, or try playback with no active output. Verify that the status line directs you to **Settings → Audio and MIDI Devices**.
+
+### CB1 verification and download
+
+[Download the CB1 Linux x86-64 ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/bdbfd6a49629b649ab1bfc8323f4dd52c4b45edf/SimpleDAW-v0.26.4-Linux-x86_64-WF2-CB1.zip). It contains the AppImage, corresponding source at `55e2c9d823df514992112d8d601013bb4d77ecee`, debug symbols, payload SHA-256 checksums and owner retest checklist. The AppImage and symbols share build ID `d358563f152e329e362233ba4fd24125cc021d1e`. The downloaded ZIP SHA-256 is `48411767eb9bbbc37667bd1ac468181fb0e9b2fd749f144b5040356ab7648088`.
+
+| Scope | Result |
+| --- | --- |
+| W11 | Packaged X11 confirmed the command at the top of Add Effect on a MIDI track, insertion ahead of Reverb, duplicate prevention and access to the VST3 chooser. An automated offline render produced audible output from the inserted Four Oscillator. The original missing-entry report could not be reproduced on the earlier MIDI fixture. Third-party plugin runtime remains unqualified. |
+| W15 | Packaged X11 verified single and multiple tracks, mixed-height MAX normalization, clip parents, both musical editors, empty selection, synchronized Track List and Timeline geometry, and fixed, collapsible drum lanes. The model check verified unchanged selection, project state, Undo history and transport position. |
+| Audio Settings and recovery | Both corrected status messages rendered in packaged X11. A JACK dummy server and software ALSA PCM passed mono/stereo capture, playback, switch and restart. Startup recovery passed with interrupted initialization, repeated launches, invalid settings, last-known-good restore and an unavailable endpoint. |
+| Accepted WF2 regression | All 18 Linux CTests passed. The targeted packaged run covered track creation, volume reset with Undo/Redo, recent-project order and persistence, unsaved protection, default folder restore and retained user sample paths. Musical editor gestures, linked editing, permanent UAT, ruler isolation and Drum Draw timing regression checks passed. Offline X11 verification passed, including 100 New and 100 Open chooser cancellation cycles, accepted chooser operations, drum rendering and immutable payload checks. |
+
+The available application source and history use Tracktion Four Oscillator for the MIDI Synth and have no SoundFont renderer. The SoundFonts preference remains stored. The chooser, loading and loaded-reference persistence remain pending selection of a supported renderer. This candidate is available to retest W11 synth discovery and W15 track heights while SoundFont work remains open.
+
+`5e9b779` corrects instrument discovery, track heights and Settings references. `478d051` checks the exact width. `55e2c9d` records owner acceptance and the Master Design update. The cached Ubuntu build and test environment was reused offline with build outputs in RAM. The original acceptance and diagnostic evidence was retained.
