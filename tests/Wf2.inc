@@ -43,7 +43,7 @@
         clickHeight();
         if (!check(gui.heightForTrack(midi) == 76 && gui.heightForTrack(audio) == 44
                 && gui.actionTrack() == midi && gui.heightButton->getButtonText() == "MAX"
-                && gui.heightButton->getWidth() == headerWidth - 4
+                && gui.heightButton->getWidth() == headerWidth
                 && gui.rowTop(gui.visibleTracks().indexOf(second) + 1)
                     - gui.rowTop(gui.visibleTracks().indexOf(second)) == gui.heightForTrack(second),
                    "single-track MAX, bottom width and row geometry"))
