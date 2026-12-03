@@ -1,5 +1,10 @@
 # SimpleDAW project status
 
+
+## v0.26.4 — WF5A research for owner review
+
+WF5A recommends retaining native DSP as the default and qualifying one private, headless ySFX pilot after owner authorization. The isolated Linux harness built the pinned runtime, measured 1,440 gain configurations, and exercised mixed effects, Bostone and Tale MIDI. Plexi's cross-rate IR path and real-time file loading require adaptation. Four Oscillator and the deferred WF3 SoundFont path remain the instrument baseline. Hardware callback qualification, Windows x64 verification, library promotion and production integration remain open. [WF5A report](docs/research/wf5a-runtime-qualification.md) · [Harness and results](research/wf5a/README.md)
+
 ## v0.26.4 — WF4 owner acceptance closed
 
 Build `e7ec4ca` is the accepted application baseline. The owner passed W22–W32 and approved deferring W21 to the next WF phase. W26 passed. The secondary SSD mounting issue is external to SimpleDAW. W24 passed functional acceptance and carries forward an engine-timed handoff improvement. The accepted build passed 18 Linux CTests and packaged native X11 verification. PR #33 remains open, draft and unmerged. [Acceptance record](docs/testing/wf4.md) · [Next WF phase](docs/specifications/README.md#next-wf-phase) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
