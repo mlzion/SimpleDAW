@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5B Batch 1 CB1
 
-The original Batch 1 build `002f3db` passed 16/16 live owner checks. CB1 refines the shared parameter controls, header, bypass presentation and Inspector meter. Batch 2 awaits live CB1 acceptance and separate authorization. W21, W24, WF3 and existing outstanding requirements carry forward. [Original acceptance](docs/testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](docs/testing/wf5b-batch1-cb1.md)
+The original Batch 1 build `002f3db` passed 16/16 live owner checks. CB1 build `ec7a0e5` refines the shared parameter controls, header, bypass presentation and Inspector meter. All 18 Linux CTests and packaged X11 verification passed. The intermittent hosted count-in result was reproduced on both builds. Batch 2 awaits live CB1 acceptance and separate authorization. W21, W24, WF3 and existing outstanding requirements carry forward. [Original acceptance](docs/testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](docs/testing/wf5b-batch1-cb1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/3d87a1237a22c7d28bfb3718d4b497709e61b210/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1-CB1.zip)
 
 ## v0.26.4 — WF5B Batch 1 original owner acceptance
 
