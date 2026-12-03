@@ -18,3 +18,14 @@ Baseline `e7ec4ca`. This candidate covers the standardized Compressor/Reverb edi
 | B1-10 | Verify checksums, launch the AppImage using the installed desktop environment, and check playback and audio setup. | Package opens and behaves consistently with the accepted baseline. Record Linux distribution, backend, rate, buffer and display setup. Use extract-and-run when FUSE is unavailable. |
 
 Current factory snapshots use Gentle, Vocal and Firm for Compressor, and Small Room, Large Room and Hall for Reverb. The Reverb snapshots share the native algorithm. A distinct Plate requires a separate qualified backend. The new horizontal Inspector meter aggregates the existing track meter's channels. Track rows retain their compact size, so numerical readouts and scale labels are available in the Inspector rather than each track row. Meter retrofits for the deferred Mixer and instruments follow their respective scopes.
+
+## Candidate build and automated verification
+
+- Application and source revision `002f3dbe655c28b6ffc8bd39972bc428e7057a5b`. Built offline with the repository's Ubuntu 22.04 x86-64 packaging image, GCC 12.3, Release `-O1`, and the pinned JUCE and Tracktion revisions. The AppImage's embedded revision and archive's revision manifest match the tested commit.
+- All 18 Linux CTests passed under Xvfb in 41.10 seconds. The expanded Effects Editor test exercised vertical control binding, logarithmic and bipolar scaling, dBFS peak latch/reset, typed value validation, preset protection and provenance, grouped Undo, hosted Compressor reduction/bypass, Reverb input/output, and meter deactivation on close. Existing effects foundation tests still passed.
+- AppImage SHA-256 `92f625aab35cb5e3b8b0a7e9889b2792abd3a54e65d7b3bfbcdadd840bc067ac`.
+- Corresponding source archive SHA-256 `52924539b69801b80ad8962f7d35f68dc2b291ac905c9457c06bf030634803a7`.
+- Packaged X11 verification passed, including explicit extraction, extract-and-run, project round-trip, bundled drum render, editor and device regressions, native startup/shutdown, software ALSA output and duplex, 200 New/Open chooser cancellation cycles, and unchanged AppImage payload.
+- Physical-device acceptance, direct FUSE mounting and Windows x64 verification remain open. Windows CI was not dispatched.
+
+After verifying `SHA256SUMS`, launch the AppImage from a writable working directory. If FUSE is unavailable, use `APPIMAGE_EXTRACT_AND_RUN=1 ./SimpleDAW-v0.26.4-Linux-x86_64.AppImage`. Report the checklist IDs and any differences observed.
