@@ -7,26 +7,65 @@ class EffectParameterStyle final : public ju::LookAndFeel_V4
 public:
     int getSliderThumbRadius(ju::Slider&) override { return 7; }
 
+    ju::Slider::SliderLayout getSliderLayout(ju::Slider& slider) override
+    {
+        auto layout = ju::LookAndFeel_V4::getSliderLayout(slider);
+        if (hasInlineTitle(slider))
+            layout.sliderBounds.removeFromLeft(titleWidth(layout.sliderBounds.getWidth()));
+        return layout;
+    }
+
     void drawLinearSlider(ju::Graphics& g, int x, int y, int width, int height,
                           float position, float, float, ju::Slider::SliderStyle,
                           ju::Slider& slider) override
     {
-        auto bar = ju::Rectangle<float>(static_cast<float>(x), static_cast<float>(y),
-                                        static_cast<float>(width), static_cast<float>(height))
-                       .withSizeKeepingCentre(static_cast<float>(ju::jmin(width, 28)), static_cast<float>(height));
+        const bool vertical = slider.isVertical();
+        const auto bounds = ju::Rectangle<int>(x, y, width, height);
+        if (hasInlineTitle(slider))
+        {
+            const auto labelBounds = bounds.withX(2).withWidth(std::max(0, x - 4));
+            g.setColour(slider.isEnabled() ? ju::Colours::white : ju::Colours::lightgrey);
+            g.setFont(ju::FontOptions(12.0f));
+            g.drawFittedText(slider.getName(), labelBounds, ju::Justification::centredLeft, 1, 0.65f);
+        }
+
+        const auto bar = bounds.toFloat().withSizeKeepingCentre(
+            static_cast<float>(vertical ? ju::jmin(width, 28) : width),
+            static_cast<float>(vertical ? height : ju::jmin(height, 24)));
+        if (bar.isEmpty())
+            return;
+        const auto run = [bar, vertical](float start, float length, float inset) {
+            return vertical ? bar.reduced(inset, 0).withY(start).withHeight(length)
+                            : bar.reduced(0, inset).withX(start).withWidth(length);
+        };
+        const bool bipolar = slider.getMinimum() < 0 && slider.getMaximum() > 0;
+        const auto zero = bipolar ? slider.getPositionOfValue(0) : vertical ? bar.getBottom() - 1 : bar.getX() + 1;
+        const auto low = vertical ? bar.getY() : bar.getX();
+        const auto high = vertical ? bar.getBottom() : bar.getRight();
+        position = ju::jlimit(low, high, position);
         g.setColour(ju::Colour(0xff161d23));
         g.fillRect(bar);
-        const bool bipolar = slider.getMinimum() < 0 && slider.getMaximum() > 0;
-        const auto start = bipolar ? slider.getPositionOfValue(0) : bar.getBottom() - 1;
-        const auto colour = slider.findColour(ju::Slider::trackColourId);
-        g.setColour(colour.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.35f));
-        g.fillRect(bar.reduced(1, 0).withY(std::min(start, position)).withHeight(std::abs(position - start)));
+        g.setColour(slider.findColour(ju::Slider::trackColourId).withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.35f));
+        g.fillRect(run(std::min(zero, position), std::abs(position - zero), 1));
+        if (!vertical && bipolar)
+        {
+            g.setColour(ju::Colour(0xff67818f));
+            g.fillRect(run(zero, 1, 2));
+        }
         g.setColour(slider.hasKeyboardFocus(true) ? ju::Colours::white : ju::Colour(0xff67818f));
         g.drawRect(bar, 1.0f);
-        if (bar.getHeight() < 12.0f)
+        if (high - low < 12.0f)
             return;
-        const auto handleY = ju::jlimit(bar.getY() + 1.0f, bar.getBottom() - 11.0f, position - 5.0f);
+        const auto handle = ju::jlimit(low + 1.0f, high - 11.0f, position - 5.0f);
         g.setColour(ju::Colours::white.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.45f));
-        g.drawRect(bar.reduced(3.0f, 0).withY(handleY).withHeight(10.0f), 1.5f);
+        g.drawRect(run(handle, 10.0f, 3.0f), 1.5f);
     }
+
+private:
+    static bool hasInlineTitle(ju::Slider& slider)
+    {
+        return slider.isHorizontal() && static_cast<bool>(slider.getProperties()["drawParameterTitle"]);
+    }
+
+    static int titleWidth(int sliderWidth) { return ju::jmin(74, sliderWidth / 2); }
 };

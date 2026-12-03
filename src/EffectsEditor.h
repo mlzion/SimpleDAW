@@ -16,7 +16,8 @@ inline constexpr std::array<const char*, 3> eqGainIDs {
 class EffectsEditor final : public ju::Component, private ju::Timer
 {
 public:
-    EffectsEditor(ju::PropertiesFile& settings, std::function<te::Edit*()> getEdit, std::function<void()> onClose)
+    EffectsEditor(ju::PropertiesFile& settings, std::function<te::Edit*()> getEdit, std::function<void()> onClose,
+                  std::function<void()> onBypassChanged)
         : edit(std::move(getEdit)), presetStore(settings)
     {
         for (auto* label : { &title, &mixGuide })
@@ -25,13 +26,15 @@ public:
             addAndMakeVisible(*label);
         }
         title.setFont(ju::FontOptions(20.0f, ju::Font::bold));
+        title.setMinimumHorizontalScale(0.65f);
         addAndMakeVisible(bypass);
-        bypass.onClick = [this] {
+        bypass.onClick = [this, onBypassChanged = std::move(onBypassChanged)] {
             if (target && !edit()->getTransport().isRecording())
                 if (auto* plugin = resolve(*target).second)
                 {
                     toggleEffectBypass(*plugin);
                     refresh();
+                    onBypassChanged();
                 }
         };
         mixGuide.setFont(ju::FontOptions(14.0f));
@@ -195,6 +198,7 @@ public:
             meterTarget->simpleDawMeter.active.store(false, std::memory_order_relaxed);
         meterTarget = nullptr;
         target.reset();
+        bypassFlashStart.reset();
         ++targetGeneration;
         currentPresetXml.clear();
         currentPreset = {};
@@ -232,6 +236,21 @@ public:
         bypass.setButtonText(enabled ? "ACTIVE" : "BYPASSED");
         bypass.setToggleState(!enabled, ju::dontSendNotification);
         bypass.setEnabled(!edit()->getTransport().isRecording());
+        const auto now = ju::Time::getMillisecondCounterHiRes();
+        if (enabled)
+            bypassFlashStart.reset();
+        else if (!bypassFlashStart)
+            bypassFlashStart = now;
+        if (bypassFlashStart)
+        {
+            bypass.setColour(ju::TextButton::buttonOnColourId, bypassFlashColour(now - *bypassFlashStart));
+            bypass.setColour(ju::TextButton::textColourOnId, ju::Colours::black);
+        }
+        else
+        {
+            bypass.removeColour(ju::TextButton::buttonOnColourId);
+            bypass.removeColour(ju::TextButton::textColourOnId);
+        }
         for (const auto& control : controls)
             if (auto parameter = plugin->getAutomatableParameterByID(control->definition.id))
             {
@@ -274,18 +293,19 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced(9, 6);
-        auto header = area.removeFromTop(30);
-        closeButton.setBounds(header.removeFromRight(70));
-        header.removeFromRight(5);
-        bypass.setBounds(header.removeFromRight(100));
-        title.setBounds(header);
-        auto presetRow = area.removeFromTop(29);
-        presetBox.setBounds(presetRow.removeFromLeft(200).reduced(0, 2));
-        savePresetButton.setBounds(presetRow.removeFromLeft(96).reduced(4, 2));
-        gainReduction.setBounds(presetRow);
+        const auto header = area.removeFromTop(30);
+        auto actions = header.withTrimmedLeft(std::max(0, header.getWidth() - 154));
+        closeButton.setBounds(actions.removeFromRight(62));
+        actions.removeFromRight(4);
+        bypass.setBounds(actions);
+        auto presets = header.withSizeKeepingCentre(ju::jlimit(0, 286, header.getWidth() - 324), header.getHeight());
+        title.setBounds(header.withRight(presets.getX() - 8));
+        savePresetButton.setBounds(presets.removeFromRight(ju::jmin(94, presets.getWidth() / 2)));
+        presetBox.setBounds(presets.withTrimmedRight(4));
+        gainReduction.setBounds(gainReduction.isVisible() ? area.removeFromTop(19) : ju::Rectangle<int>{});
         if (mixGuide.isVisible())
             mixGuide.setBounds(area.removeFromBottom(18));
-        const int meterWidth = ju::jlimit(54, 82, area.getWidth() / 8);
+        const int meterWidth = ju::jlimit(68, 82, area.getWidth() / 8);
         outputMeter.setBounds(area.removeFromRight(meterWidth));
         inputMeter.setBounds(area.removeFromRight(meterWidth));
         for (size_t i = 0; i < controls.size(); ++i)
@@ -294,6 +314,13 @@ public:
 
 private:
     friend class MainGui;
+
+    static ju::Colour bypassFlashColour(double elapsedMs)
+    {
+        return std::fmod(elapsedMs, 1600.0) < 800.0 ? ju::Colour(0xffffdf53) : ju::Colour(0xffb69f57);
+    }
+
+    std::optional<double> bypassFlashStart;
 
     struct Target { te::EditItemID track, plugin; };
 

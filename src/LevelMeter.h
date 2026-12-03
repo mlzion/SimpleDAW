@@ -69,6 +69,9 @@ struct MeterReading
 class LevelMeter final : public ju::Component
 {
 public:
+    static constexpr int barThickness = 18;
+    static constexpr int horizontalHeight = barThickness + 33;
+
     LevelMeter(ju::String title, bool verticalIn) : label(std::move(title)), vertical(verticalIn)
     {
         setTitle(label);
@@ -88,7 +91,10 @@ public:
             peaks.removeFromRight(24);
             for (int ch = 0; ch < channels; ++ch)
             {
-                reading[static_cast<size_t>(ch)].paint(g, tracks.removeFromLeft(tracks.getWidth() / (channels - ch)).reduced(1, 0), true);
+                auto lane = tracks.removeFromLeft(tracks.getWidth() / (channels - ch));
+                const auto bar = lane.withSizeKeepingCentre(ju::jmin(barThickness, std::max(0, lane.getWidth() - 2)),
+                                                           lane.getHeight());
+                reading[static_cast<size_t>(ch)].paint(g, bar, true);
                 const auto& channel = reading[static_cast<size_t>(ch)];
                 g.setColour(channel.overload ? ju::Colours::salmon : ju::Colours::white);
                 g.drawFittedText(channel.peakText(), peaks.removeFromLeft(peaks.getWidth() / (channels - ch)),
@@ -107,7 +113,7 @@ public:
             g.drawFittedText(label + "   " + channel.peakText() + " dBFS", area.removeFromTop(15),
                              ju::Justification::centredLeft, 1);
             const auto labels = area.removeFromBottom(14);
-            channel.paint(g, area, false);
+            channel.paint(g, area.withSizeKeepingCentre(area.getWidth(), ju::jmin(barThickness, area.getHeight())), false);
             g.setColour(ju::Colours::white);
             for (const int db : { -60, -24, -12, 0 })
             {

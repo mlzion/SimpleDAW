@@ -63,3 +63,7 @@ The owner approved ranges and defaults and the initial sample-domain Limiter. In
 The pinned JUCE NoiseGate has a detector and attack/release filtering with no Hold control. Evaluate a sample-counted Hold between crossing below threshold and closing, using the existing JUCE detector and gain-envelope primitives. Compare 0 ms against the original prototype and verify retrigger, stereo linking and repeated threshold crossings before exposing Hold.
 
 JUCE DelayLine takes delay in samples. Evaluate Free time in milliseconds and Sync in musical note lengths using the existing Tracktion tempo sequence at the insert's edit time. Resolve the tempo at render/play boundaries and on tempo changes. Clamp targets to preallocated capacity and smooth or crossfade tap changes. Test tempo ramps, loop wrap, offline alignment and stable state across rate changes. The exact Sync divisions and Hold range remain for their respective review batches.
+
+### Batch 1 owner acceptance and CB1
+
+The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. Batch 2 awaits CB1 owner acceptance and separate authorization. [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)

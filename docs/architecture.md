@@ -50,3 +50,16 @@ Settings enables or disables the kit and its processing graph. Collapse only aff
 ## WF4 integration
 
 The live Tracktion ClickNode generates metronome and count-in audio downstream of project processing. Count-in uses the stopped monitoring graph and publishes beat progress to the application. Playback and recording enter the existing transport after the count. Managed projects retain Tracktion serialization and relative media references. Save As builds an independent project from a staged copy of the serialized tree. The UAT history reads the existing UndoManager and the track reorder command moves the existing track states. [WF4 architecture and Move audit](specifications/wf4-transport-project-gui.md)
+
+## WF5B shared parameter and meter standards
+
+| Workspace | Sliders | Meters |
+| --- | --- | --- |
+| Inspector | Horizontal with outlined rectangular handles and editable readings | Horizontal track level with an 18 logical-pixel bar |
+| Timeline tracks | Existing layout | Existing dimensions and orientation |
+| Effects Editor | Vertical | Vertical input/output at the selected insert |
+| Future amplifier editors | Vertical | Vertical |
+| Future instrument editors | Shared control style | Appropriate to the instrument |
+| Future Mixer | Shared control style | Vertical |
+
+Shared drawing preserves each native control's range, default, mapping, editing guards and Undo behavior. The Inspector uses individual effect rows for the chain, with gray bypassed rows and persistent selection highlighting. The Effects Editor uses one header row, with preset selection and Save centered and a slow yellow flash for bypass. Meter drawing shares the 0 dBFS mark, peak conventions and overload latch. Timeline rows retain their existing bounds. [CB1 retest](testing/wf5b-batch1-cb1.md)

@@ -82,6 +82,21 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && gui.editingPanelArea.getRight() == gui.inspectorDivider.getX(), "overlay bounds and Universal Actions ownership"))
         return false;
 
+    const auto headerIsAligned = [&] {
+        const auto presetGroup = editor.presetBox.getBounds().getUnion(editor.savePresetButton.getBounds());
+        const auto headerY = editor.title.getY();
+        return editor.title.getRight() < presetGroup.getX()
+            && presetGroup.getRight() < editor.bypass.getX()
+            && std::abs(presetGroup.getCentreX() - editor.getWidth() / 2) <= 1
+            && presetGroup.getY() == headerY && editor.bypass.getY() == headerY
+            && editor.closeButton.getY() == headerY;
+    };
+    if (!check(headerIsAligned() && gui.inspectorMeter.getHeight() == LevelMeter::horizontalHeight
+            && gui.inspectorVolume.getSliderStyle() == ju::Slider::LinearHorizontal
+            && gui.inspectorGain.getSliderStyle() == ju::Slider::LinearHorizontal,
+               "CB1 centered header, standardized Inspector meter and horizontal Track/Item controls"))
+        return false;
+
     if (!check(control("room size").slider.getSliderStyle() == ju::Slider::LinearVertical
             && editor.applyPreset(editor.presets.front()) && near(reverb->getDamp(), 0.6)
             && near(reverb->getDry(), 0.5), "vertical control and complete factory preset"))
@@ -138,6 +153,8 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
         || !check(gui.openEffectsEditor(firstID, reverbID), "reopen after an unrelated control"))
         return false;
 
+    gui.actionSelection.selectTrack(firstID);
+    gui.updateControls();
     auto& chain = first->pluginList;
     chain.state.moveChild(chain.state.indexOf(reverb->state), chain.state.indexOf(sibling->state),
                           &gui.edit->getUndoManager());
@@ -151,9 +168,29 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && near(sibling->getDamp(), 0.5), "reorder, bypass readout, and native Wet/Dry endpoints"))
         return false;
 
+    const auto rowColour = [&](int row) {
+        ju::Image image(ju::Image::RGB, 190, 32, true);
+        ju::Graphics graphics(image);
+        gui.inspectorEffectsModel.paintListBoxItem(row, graphics, 190, 32, true);
+        return image.getPixelAt(185, 15);
+    };
+    const auto visibleEffects = audioInserts(first);
+    const int reverbRow = static_cast<int>(std::distance(visibleEffects.begin(),
+        std::find(visibleEffects.begin(), visibleEffects.end(), reverb)));
+    if (!check(editor.bypassFlashStart.has_value()
+            && EffectsEditor::bypassFlashColour(0) != EffectsEditor::bypassFlashColour(800)
+            && EffectsEditor::bypassFlashColour(0) == EffectsEditor::bypassFlashColour(1600),
+               "CB1 bypass uses a periodic yellow pulse")
+        || !check(gui.actionTrack() == first && reverbRow < static_cast<int>(visibleEffects.size())
+            && rowColour(reverbRow) == MainGui::InspectorEffectsModel::rowBackground(false),
+               "CB1 paints a gray Inspector row for the bypassed effect"))
+        return false;
     reverb->setEnabled(true);
     gui.updateControls();
-    if (!check(editor.bypass.getButtonText() == "ACTIVE", "bypass restoration"))
+    if (!check(editor.bypass.getButtonText() == "ACTIVE" && !editor.bypassFlashStart
+            && !editor.bypass.isColourSpecified(ju::TextButton::buttonOnColourId)
+            && rowColour(reverbRow) == MainGui::InspectorEffectsModel::rowBackground(true),
+               "CB1 bypass restoration clears flash and restores Inspector row"))
         return false;
     reverb->setEnabled(false);
     if (!check(gui.openEffectsEditor(firstID, compressorID) && editor.controls.size() == 5,

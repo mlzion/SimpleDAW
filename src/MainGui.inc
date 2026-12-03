@@ -562,7 +562,7 @@ public:
         for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain,
                              &inspectorFadeIn, &inspectorFadeOut })
             slider->setTooltip(slider->getName());
-        inspectorVolume.setSliderStyle(ju::Slider::LinearVertical);
+        inspectorVolume.setSliderStyle(ju::Slider::LinearHorizontal);
         inspectorVolume.setScrollWheelEnabled(false);
         inspectorVolume.setRange(-60, 6, 0.1);
         inspectorVolume.setTextValueSuffix(" dB");
@@ -680,6 +680,17 @@ public:
             configureLiveSlider(slider);
             slider.onValueChange = [this, index] { setInspectorEQ(index); };
             inspectorControls.addChildComponent(slider);
+        }
+        for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain, &inspectorFadeIn,
+                             &inspectorFadeOut, &inspectorVelocity, &inspectorTranspose,
+                             &inspectorEQ[0], &inspectorEQ[1], &inspectorEQ[2] })
+        {
+            slider->setLookAndFeel(&inspectorParameterStyle);
+            slider->setColour(ju::Slider::trackColourId, ju::Colour(0xff44bddb));
+            slider->setTitle(slider->getName());
+            // Audio clip sliders already have labels in the Inspector layout.
+            slider->getProperties().set("drawParameterTitle",
+                slider != &inspectorGain && slider != &inspectorFadeIn && slider != &inspectorFadeOut);
         }
         inspectorAutomation.addItem("Automation: Volume", 1);
         inspectorAutomation.addItem("Automation: Pan", 2);
@@ -891,8 +902,8 @@ public:
             layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1], trackInputButtons[1] },
                       trackControls.removeFromTop(38));
             auto fader = trackControls.removeFromTop(120);
-            inspectorMeter.setBounds(fader.removeFromBottom(40).reduced(2));
-            inspectorVolume.setBounds(fader);
+            inspectorMeter.setBounds(fader.removeFromBottom(LevelMeter::horizontalHeight).reduced(2, 0));
+            inspectorVolume.setBounds(fader.withSizeKeepingCentre(fader.getWidth(), 36));
             inspectorPan.setBounds(trackControls.removeFromTop(36));
             for (auto& eq : inspectorEQ)
                 eq.setBounds(trackControls.removeFromTop(32));
@@ -7676,6 +7687,7 @@ private:
             const auto effects = audioInserts(inspectorTrack);
             const auto previousEffect = inspectorEffectID;
             inspectorEffects.updateContent();
+            inspectorEffectsModel.syncAppearance(effects);
             const auto selected = std::find_if(effects.begin(), effects.end(), [&](auto* plugin) {
                 return plugin->itemID == previousEffect;
             });
@@ -7857,14 +7869,37 @@ private:
         {
             return static_cast<int>(audioInserts(owner.actionTrack()).size());
         }
+        static ju::Colour rowBackground(bool enabled)
+        {
+            return ju::Colour(enabled ? 0xff245d77 : 0xff45484c);
+        }
+        void syncAppearance(const std::vector<te::Plugin*>& effects)
+        {
+            for (size_t i = 0; i < effects.size(); ++i)
+            {
+                const auto state = std::pair { effects[i]->itemID, effects[i]->isEnabled() };
+                if (i == rows.size())
+                {
+                    rows.push_back(state);
+                    owner.inspectorEffects.repaintRow(static_cast<int>(i));
+                }
+                else if (rows[i] != state)
+                {
+                    rows[i] = state;
+                    owner.inspectorEffects.repaintRow(static_cast<int>(i));
+                }
+            }
+            rows.resize(effects.size());
+        }
         void paintListBoxItem(int row, ju::Graphics& g, int width, int height, bool selected) override
         {
             const auto effects = audioInserts(owner.actionTrack());
             if (row < 0 || static_cast<size_t>(row) >= effects.size())
                 return;
             auto* plugin = effects[static_cast<size_t>(row)];
-            g.fillAll(ju::Colour(0xff245d77));
-            g.setColour(plugin->isEnabled() ? ju::Colours::limegreen : ju::Colours::orange);
+            const auto enabled = plugin->isEnabled();
+            g.fillAll(rowBackground(enabled));
+            g.setColour(enabled ? ju::Colours::limegreen : ju::Colours::lightgrey);
             g.fillRect(6, height / 2 - 3, 6, 6);
             g.setColour(ju::Colours::white);
             g.drawFittedText(plugin->getName(), 18, 0, width - 24, height, ju::Justification::centredLeft, 1);
@@ -7887,6 +7922,7 @@ private:
             owner.openEffectsEditor(track->itemID, owner.inspectorEffectID);
         }
         MainGui& owner;
+        std::vector<std::pair<te::EditItemID, bool>> rows;
     };
     te::EditItemID inspectorEffectID;
     InspectorEffectsModel inspectorEffectsModel { *this };
@@ -7902,6 +7938,7 @@ private:
     ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;
     ju::ComboBox inspectorOutput, inspectorAutomation;
+    EffectParameterStyle inspectorParameterStyle;
     std::array<ParameterSlider, 3> inspectorEQ;
     std::vector<ju::Component*> trackInputButtons, heightInspectorButtons, colourInspectorButtons;
     std::vector<ju::Component*> trackInspectorToggles;
@@ -7909,7 +7946,7 @@ private:
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
     ju::ImageComponent outgoingEditor;
-    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); } };
+    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { updateControls(); } };
     PianoRoll pianoRoll;
     DrumEditorSurface drumEditor { *this };
     te::EditItemID drumPatternID;
