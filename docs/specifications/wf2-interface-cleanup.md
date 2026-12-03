@@ -1,6 +1,6 @@
 # WF2 interface cleanup
 
-WF2 covers W08–W16 on the accepted WF1B CB1 baseline. The approved musical editor mouse standard and W03 focus conventions remain in force. [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
+WF2 covers W08–W16 on the accepted WF1B CB1 baseline. The owner accepted WF2 CB1 build `55e2c9d`, including the W11 and W15 corrections. The approved musical editor mouse standard and W03 focus conventions remain in force. [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
 
 | ID | Interface rule |
 | --- | --- |
@@ -14,13 +14,13 @@ WF2 covers W08–W16 on the accepted WF1B CB1 baseline. The approved musical edi
 | W15 | The track-height MIN/MAX control occupies the far-left bottom segment at Track List width. The Track Inspector’s per-track height control remains available. |
 | W16 | Double-click an eligible slider track or thumb to reset its model parameter. Existing drag, text-entry, linked-clip and transport behavior remain in force. |
 
-Add Effect uses the existing Four Oscillator synth and Tracktion VST3 loader. The accepted baseline has no application-owned SoundFont chooser or persistence path. Plugin-owned state continues to use the existing project serialization. Third-party VST3 runtime qualification remains open.
+Add Effect uses the existing Four Oscillator synth and Tracktion VST3 loader. The owner deferred the SoundFont renderer, application-owned chooser and instrument interface to WF3. The Four Oscillator and the SoundFonts folder preference remain part of WF2. FluidSynth is outside this closeout. Plugin-owned state continues to use the existing project serialization. Third-party VST3 runtime qualification remains open.
 
 ## W15 track heights
 
 The bottom MIN/MAX control applies to the highlighted ordinary tracks and Drum Master. With clip editing focus it uses the highlighted clip parents, including a parent associated with an open musical editor. With no track or clip selection it applies to all visible resizable tracks. It maximizes the group if any target is at MIN, then minimizes it when all targets are at MAX. Other rows retain their heights.
 
-MIN is 44 px and MAX is 76 px. Drum lanes remain fixed at MIN, and a lane-only selection disables the control. Drum Master collapse and lane visibility follow MD0. The Track List and Timeline share the same row positions. The bottom control changes the current project's arrangement view for the open session. It preserves selection, focus, transport position, project content and Undo history. Existing project-level heights and the old height preference remain readable as initial view defaults.
+The owner accepted mixed-height group normalization and fixed MIN drum lane height in CB1. MIN is 44 px and MAX is 76 px. Drum lanes remain fixed at MIN, and a lane-only selection disables the control. Drum Master collapse and lane visibility follow MD0. The Track List and Timeline share the same row positions. The bottom control changes the current project's arrangement view for the open session. It preserves selection, focus, transport position, project content and Undo history. Existing project-level heights and the old height preference remain readable as initial view defaults.
 
 ## Parameter reset inventory
 
@@ -52,7 +52,7 @@ A recent item uses the same open path and unsaved-project confirmation as File �
 
 Settings → Default Folders provides independent folder browsing for Projects, Audio imports, MIDI imports, Drum Samples, SoundFonts, the additional VST3 search location, and Exports. Restore Defaults clears these preferences. All preferences are application-local. An unavailable configured folder is retained and the chooser starts in Documents. Standard defaults use Documents. The optional user drum library defaults to `Documents/SimpleDAW/Drum Samples`. Create that folder yourself or select an existing folder. The application does not create, move or delete media. Save As retains the existing same-folder guard for relative project media.
 
-The SoundFonts preference is stored for the future chooser. The accepted application has no native SoundFont picker. The VST3 location starts the existing file or bundle chooser, which scans the selected candidate. Changing it leaves plugin references untouched. Automatic project folder creation and media management remain in WF4.
+The SoundFonts preference is stored for the WF3 chooser. The VST3 location starts the existing file or bundle chooser, which scans the selected candidate. Changing it leaves plugin references untouched. Automatic project folder creation and media management remain in WF4.
 
 ### Bundled and user drum samples
 

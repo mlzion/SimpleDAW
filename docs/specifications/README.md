@@ -67,14 +67,22 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | Work package | Status |
 | --- | --- |
 | WF1B W01–W07 | Owner-accepted on CB1, source `63e0d7e`. Draft PR #33 remains open and unmerged. |
-| WF2 W08–W16 | The owner reported 33/35 PASS on `f2cd4da`, with W11 and W15 requiring correction. Linux CB1 candidate `55e2c9d` is available for retest. SoundFont loading requires a renderer decision. [Verification and owner acceptance](../testing/wf2.md). |
+| WF2 W08–W16 | Accepted by the owner on Linux CB1 build `55e2c9d`. The original `f2cd4da` run recorded 33/35 PASS; CB1 closed W11 and W15. [Verification and owner acceptance](../testing/wf2.md). |
 | WF2 scope amendments | WF2-RP01 and configurable default folders, including a user drum library, passed owner acceptance on `f2cd4da` and passed packaged regression in CB1. Automatic project folder creation and media management remain in WF4. [Specification](wf2-interface-cleanup.md#wf2-rp01-recent-projects) |
+| WF3 | SoundFont rendering, application-owned chooser integration and the instrument interface are deferred here. The accepted Four Oscillator and folder preference carry forward. |
+| WF4 | Handoff prepared. Automatic project folder creation and media management await authorization. [WF4 handoff](#wf4-handoff) |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
-- **Baseline:** [Accepted source](https://github.com/mlzion/SimpleDAW/tree/63e0d7e5f0a47924b71d40fa0b08d91f874b3470) and [CB1 artifact, checksums and acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout).
+- **Baseline:** Accepted WF2 source `55e2c9d` and its Linux artifact carry forward. The WF1B baseline remains recorded. [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
 - **Platform qualification:** Direct hardware ALSA and the original startup failure remain open. Carry forward physical audio/MIDI and sparse channel mask checks, Plasma Wayland, direct FUSE, third-party Linux VST3 loading, and native horizontal wheel input on pinned JUCE X11. Retain prior PipeWire-mediated ALSA and JACK acceptance evidence. [WF1A CB1](../testing/wf1a-cb1.md) · [WF1B evidence](../testing/wf1b.md)
 - **Build infrastructure:** Docker VFS container creation hit the disk-space limit. The RAM-backed Ubuntu toolchain recovery is recorded. Reusable build capacity remains an infrastructure follow-up. Windows qualification requires separate authorization. [Recovery record](../testing/wf1b.md#candidate-and-recovery-evidence)
 - **Historical records:** Recover the original WF0 audit and authoritative W01–W29 workflow register when available. Preserve the partial register and existing acceptance history. [Workflow register](../WORKFLOW_IMPROVEMENT_LOG.md)
+
+## WF4 handoff
+
+Start from the accepted WF2 application baseline `55e2c9d` and the documentation closeout on the integration branch. The remaining WF4 scope carried forward from WF2 is automatic project folder creation and project media management. Confirm the authoritative WF4 requirements before implementation.
+
+Preserve the existing independent default folder preferences, six-entry Recent Projects history, bundled and user drum libraries, and the resolution of existing project media references. The accepted Save As flow retains its same-folder guard for relative media. Use existing projects with relative, absolute and bundled sample references when qualifying the WF4 changes, including temporarily unavailable storage. [WF2 folder and media behavior](wf2-interface-cleanup.md#wf2-default-folders-and-drum-library)
 
 ## Deferred integration — MX0 Mixer Foundation
 

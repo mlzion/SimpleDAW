@@ -76,6 +76,20 @@ The owner reported 33/35 PASS on `f2cd4da`. W11 failed because MIDI Synth was mi
 | Audio Settings and recovery | Both corrected status messages rendered in packaged X11. A JACK dummy server and software ALSA PCM passed mono/stereo capture, playback, switch and restart. Startup recovery passed with interrupted initialization, repeated launches, invalid settings, last-known-good restore and an unavailable endpoint. |
 | Accepted WF2 regression | All 18 Linux CTests passed. The targeted packaged run covered track creation, volume reset with Undo/Redo, recent-project order and persistence, unsaved protection, default folder restore and retained user sample paths. Musical editor gestures, linked editing, permanent UAT, ruler isolation and Drum Draw timing regression checks passed. Offline X11 verification passed, including 100 New and 100 Open chooser cancellation cycles, accepted chooser operations, drum rendering and immutable payload checks. |
 
-The available application source and history use Tracktion Four Oscillator for the MIDI Synth and have no SoundFont renderer. The SoundFonts preference remains stored. The chooser, loading and loaded-reference persistence remain pending selection of a supported renderer. This candidate is available to retest W11 synth discovery and W15 track heights while SoundFont work remains open.
+This build uses Tracktion Four Oscillator for MIDI Synth and stores the SoundFonts folder preference. SoundFont rendering, chooser integration and loaded-reference persistence were outside its verification. See the owner deferral below.
 
 `5e9b779` corrects instrument discovery, track heights and Settings references. `478d051` checks the exact width. `55e2c9d` records owner acceptance and the Master Design update. The cached Ubuntu build and test environment was reused offline with build outputs in RAM. The original acceptance and diagnostic evidence was retained.
+
+## WF2 CB1 acceptance closeout
+
+The owner accepted Linux CB1 build `55e2c9d823df514992112d8d601013bb4d77ecee`. The original `f2cd4da` result remains 33/35 PASS, with W11 MIDI Synth discovery and W15 bottom track height targeting recorded as the original failures.
+
+| Check | Closeout result |
+| --- | --- |
+| R01, R02, R04–R12 | Owner PASS |
+| R03 | Packaged VST3 chooser access verified by Codex. Owner did not run this check. Third-party VST3 runtime qualification remains open. |
+| R13 | Owner accepted based on Codex verification of both corrected audio status messages. |
+
+The owner accepted W11 and W15, including fixed MIN drum lane height and mixed-height group normalization. No owner-reported failures remain. The owner deferred the SoundFont renderer, chooser integration and instrument interface to WF3. The existing Four Oscillator and SoundFonts folder preference carry forward. FluidSynth is outside this closeout.
+
+The accepted CB1 source, Linux ZIP, and checksums are recorded in [CB1 verification and download](#cb1-verification-and-download). The [original acceptance ZIP and checksums](#updated-linux-candidate-with-scope-amendments) also remain available. This closeout used the existing verification evidence and changed documentation only. Carry-forward qualification and WF4 authorization are tracked in the [development plan](../specifications/README.md#current-development-plan--wf1b-to-wf2).

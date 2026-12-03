@@ -30,16 +30,16 @@ The original WF1A entries above retain their historical numbering. The full auth
 
 ## WF2 workflow register
 
-The owner recorded 33/35 PASS on `f2cd4da`. W11 and W15 require corrective acceptance. Recent Projects, default folders, the drum sample library and the other WF2 checks passed.
+The owner recorded 33/35 PASS on `f2cd4da` and accepted both W11 and W15 on CB1 build `55e2c9d`. W08–W16 and the WF2 scope amendments are accepted. [Acceptance closeout](testing/wf2.md#wf2-cb1-acceptance-closeout)
 
 | IDs | Owner-authorized scope |
 | --- | --- |
 | W08–W10 | Remove redundant arm menu commands, consolidate Options into Settings, and place Help last. |
 | W11–W12 | Offer instruments and effects through the Track Inspector. |
 | W13–W14 | Add Track List creation buttons and use focused insertion anchors. |
-| W15 | Toggle the heights of selected tracks or selected clip parents, or all resizable tracks when selection is empty. The control remains at the far-left bottom. |
+| W15 | Toggle selected tracks, selected clip parents or all resizable tracks if selection is empty. Mixed groups maximize first. Drum lanes stay at MIN. The control remains at the far-left bottom. |
 | W16 | Reset eligible owned parameters to their existing defaults. |
 
 [WF2 specification](specifications/wf2-interface-cleanup.md) · [Per-item verification and owner checklist](testing/wf2.md)
 
-WF2-RP01 adds the owner-approved six-entry Recent Projects menu. Default folder preferences and the user drum library move into WF2 from WF4. The W01–W29 numbering is unchanged. [Scope amendments](specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects)
+WF2-RP01 adds the owner-approved six-entry Recent Projects menu. Default folder preferences and the user drum library move into WF2 from WF4. SoundFont rendering, chooser integration and the instrument interface are deferred to WF3. Automatic project folder creation and media management await WF4 authorization. The W01–W29 numbering is unchanged. [Scope amendments](specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects)
