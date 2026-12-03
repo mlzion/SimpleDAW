@@ -1,8 +1,8 @@
 # SimpleDAW project status
 
-## v0.26.4 — WF2 awaits owner acceptance
+## v0.26.4 — WF2 Corrective Build 1
 
-WF2 W08–W16 and the two owner-approved amendments are implemented on draft PR #33 from closeout `932e200` and accepted WF1B application baseline `63e0d7e`. Updated Linux candidate `f2cd4da` passed all 18 CTests and packaged interaction, audio, startup recovery and file chooser checks. Recent Projects and configurable default folders are included. The accepted baseline has no native SoundFont chooser. [Compliance matrix, GitHub download and owner checklist](docs/testing/wf2.md)
+The owner recorded 33/35 PASS on WF2 build `f2cd4da`. W11 MIDI Synth discovery and W15 bottom track height targeting failed. Recent Projects, default folders, drum sample library and the remaining owner checks passed. CB1 corrects the Inspector menu, bottom height control and audio Settings references. The existing Four Oscillator lacks SoundFont support. The application-owned chooser depends on selecting a compatible renderer. [CB1 scope and owner retest](docs/testing/wf2.md#wf2-cb1-owner-retest)
 
 ## v0.26.4 — WF1B accepted
 

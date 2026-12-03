@@ -30,14 +30,14 @@ The original WF1A entries above retain their historical numbering. The full auth
 
 ## WF2 workflow register
 
-W08–W16 are implemented and Linux-verified. Owner live acceptance is pending.
+The owner recorded 33/35 PASS on `f2cd4da`. W11 and W15 require corrective acceptance. Recent Projects, default folders, the drum sample library and the other WF2 checks passed.
 
 | IDs | Owner-authorized scope |
 | --- | --- |
 | W08–W10 | Remove redundant arm menu commands, consolidate Options into Settings, and place Help last. |
 | W11–W12 | Offer instruments and effects through the Track Inspector. |
 | W13–W14 | Add Track List creation buttons and use focused insertion anchors. |
-| W15 | Place workspace MIN/MAX at the bottom left. |
+| W15 | Toggle the heights of selected tracks or selected clip parents, or all resizable tracks when selection is empty. The control remains at the far-left bottom. |
 | W16 | Reset eligible owned parameters to their existing defaults. |
 
 [WF2 specification](specifications/wf2-interface-cleanup.md) · [Per-item verification and owner checklist](testing/wf2.md)

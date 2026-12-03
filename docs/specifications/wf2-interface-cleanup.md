@@ -7,14 +7,20 @@ WF2 covers W08–W16 on the accepted WF1B CB1 baseline. The approved musical edi
 | W08 | Arm tracks through the Track List and Track Inspector. Remove ARM Audio and ARM MIDI from the menus. |
 | W09 | Settings contains Audio and MIDI Devices, Audio Monitoring Report and Enable Drum Master. The last item retains the existing checked state and stopped-state guard. |
 | W10 | Menu order is File, Edit, Insert, Settings, Help. Help retains About SimpleDAW. |
-| W11 | Track Inspector Add Effect offers Reverb, Compressor, Load VST3 and, for ordinary MIDI tracks, Add MIDI Synth. A track can have one instrument. Instruments precede effects. Audio effects retain the eight-insert limit and insertion position before built-in EQ and fader. |
+| W11 | Track Inspector Add Effect lists Add MIDI Synth first. It is enabled for ordinary MIDI tracks without an instrument. The disabled entry explains when the track type or an existing instrument prevents insertion. Reverb, Compressor and Load VST3 remain available as applicable. A track can have one instrument. Instruments precede effects. Audio effects retain the eight-insert limit and insertion position before built-in EQ and fader. |
 | W12 | Reverb is available through Track Inspector Add Effect. Existing plugin state and effect order remain compatible. |
 | W13 | Side-by-side + Audio and + MIDI under TRACKS share the Insert menu track creation commands and the 24 ordinary-track limit. |
 | W14 | Add below the lowest selected track or selected clip parent. A drum reference resolves to the complete Drum Master subtree. With an empty selection, add at the end. Focus the new track and clear clip selection. |
-| W15 | The workspace MIN/MAX control occupies the far-left bottom segment at Track List width. The Track Inspector’s per-track height control remains available. |
+| W15 | The track-height MIN/MAX control occupies the far-left bottom segment at Track List width. The Track Inspector’s per-track height control remains available. |
 | W16 | Double-click an eligible slider track or thumb to reset its model parameter. Existing drag, text-entry, linked-clip and transport behavior remain in force. |
 
 Add Effect uses the existing Four Oscillator synth and Tracktion VST3 loader. The accepted baseline has no application-owned SoundFont chooser or persistence path. Plugin-owned state continues to use the existing project serialization. Third-party VST3 runtime qualification remains open.
+
+## W15 track heights
+
+The bottom MIN/MAX control applies to the highlighted ordinary tracks and Drum Master. With clip editing focus it uses the highlighted clip parents, including a parent associated with an open musical editor. With no track or clip selection it applies to all visible resizable tracks. It maximizes the group if any target is at MIN, then minimizes it when all targets are at MAX. Other rows retain their heights.
+
+MIN is 44 px and MAX is 76 px. Drum lanes remain fixed at MIN, and a lane-only selection disables the control. Drum Master collapse and lane visibility follow MD0. The Track List and Timeline share the same row positions. The bottom control changes the current project's arrangement view for the open session. It preserves selection, focus, transport position, project content and Undo history. Existing project-level heights and the old height preference remain readable as initial view defaults.
 
 ## Parameter reset inventory
 

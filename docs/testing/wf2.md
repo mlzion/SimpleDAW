@@ -55,3 +55,12 @@ The [updated Linux x86-64 acceptance ZIP](https://raw.githubusercontent.com/mlzi
 `a18d0dc` implements both amendments, `6049d91` adds specifications and regression tests, and `f2cd4da` uses a portable separator for duplicate-name labels. Ideas Sandbox disposition is recorded on `design-sandbox` at `ca3715b`.
 
 The Linux audio tests used software fixtures. The SoundFonts folder is stored in preferences. Its file-dialog behavior remains pending an application-owned SoundFont chooser. VST3 uses the existing manual loader with the configured starting location. The audio-disabled and no-output status messages still refer to Options. Open the device selector from Settings. Prior platform, build capacity, playback qualification and historical documentation items remain open.
+
+## WF2 CB1 owner retest
+
+The owner reported 33/35 PASS on `f2cd4da`. W11 failed because MIDI Synth was missing from Track Inspector Add Effect. W15 failed because bottom MIN/MAX did not operate on the intended tracks. All other results, including Recent Projects, default folders and the user drum library, passed. The original acceptance ZIP remains linked above.
+
+1. Create an ordinary MIDI track and select it in the Track List. Open Track Inspector → Add Effect. Choose **Add MIDI Synth**, play a MIDI clip, and verify audible output. Open Add Effect again and verify the existing instrument prevents a second insertion. Add Reverb on the same track and verify processing after the instrument. Open and cancel Load VST3. On an Audio or drum track, the MIDI Synth entry explains the MIDI track restriction.
+2. With one ordinary track selected, press bottom MIN/MAX twice. Confirm that only its row changes and that the Timeline stays aligned. Add another selected track at a different height and check that the first press maximizes both, and the second minimizes both.
+3. Select clips on two tracks and repeat. Verify the two parent rows resize while clip selection, the Inspector and UAT targets remain intact. Repeat with the Piano Roll and Drum Pattern Editor open. Clear selection and verify all resizable rows toggle. Confirm the Drum Master resizes, its lanes stay at MIN, and collapsed lanes stay hidden.
+4. Start with audio disabled, or try playback with no active output. Verify that the status line directs you to **Settings → Audio and MIDI Devices**.
