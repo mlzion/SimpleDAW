@@ -289,6 +289,8 @@ private:
             slider.setRange(range.getStart(), range.getEnd(), definition.display == Display::toggle ? 1.0 : 0.0);
             if (ju::String(definition.id) == "threshold")
                 slider.setSkewFactorFromMidPoint(0.1);
+            if (const auto defaultValue = parameter.getDefaultValue())
+                slider.setDoubleClickReturnValue(true, mapRatio(*defaultValue));
             slider.setScrollWheelEnabled(false);
             slider.setColour(ju::Slider::backgroundColourId, ju::Colours::darkgrey);
             slider.setColour(ju::Slider::trackColourId, ju::Colours::cyan);
@@ -337,7 +339,7 @@ private:
         Definition definition;
         ju::Range<float> range;
         ju::Label name, value, minimum, maximum;
-        ju::Slider slider;
+        ParameterSlider slider;
     };
 
     std::pair<te::AudioTrack*, te::Plugin*> resolve(Target ids) const

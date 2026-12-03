@@ -8,7 +8,15 @@ The dated PDFs are historical reference documents. The index records subsequent 
 | [Universal Actions Integration Specification](SimpleDAW_Universal_Actions_Integration_Spec.pdf) | Integration draft and decision register, 20 November 2026; separates accepted principles, pending details and recommendations. 3 pages. |
 | [Development Phase Plan — Draft 0.1](SimpleDAW_Development_Phase_Plan_Draft_0_1.pdf) | Preliminary phases 0–12, dependencies and acceptance criteria, 20 November 2026. Phase identifiers are not application versions. 3 pages. |
 
-## Current Master Specification amendment
+## Current Master Specification amendments
+
+- [WF4 transport and project design](wf4-transport-project-gui.md#master-design-amendment-w21) — owner-approved W21 playback-start revision and WF4 closeout.
+
+- [WF2 interface cleanup](wf2-interface-cleanup.md) — W08–W16 and parameter reset inventory.
+
+- [WF1B W03 exclusive editing focus and selection indication](wf1b-w03-editing-focus.md) (final owner-accepted CB1 conventions)
+
+- [Musical Editor Mouse Interaction Standard](musical-editor-mouse-interaction.md) (owner-approved WF1B addendum)
 
 - [MIDI track routing](midi-track-routing.md) — approved amendment to Master Specification sections 8 and 14. Governs Setup, both Inspectors, Piano Roll audition, MIDI import and saved-project compatibility.
 
@@ -52,8 +60,39 @@ MD0 shipped in v0.25.1 after Piano Roll P0. The accepted implementation covers t
 
 Drum Mixer remains sequenced after the normal Mixer. MDT recording and monitoring remain scoped to MD1. The dated phase-plan PDF remains the original planning record.
 
-## Next integration — MX0 Mixer Foundation
+## WF1A integration direction
 
-Draft PR #28 is the next integration phase after MD0. Its foundation covers the mixer workspace, channel scrolling, pinned FX1, FX2 and Master strips, and native Tracktion mixer controls and meters. Integration against accepted MD0, Windows CI, and live acceptance await separate authorization. [MX0 Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
+The owner approved direct clip and note sizing in place of the permanent Size group, with permanent Universal Actions retained for the other editing operations. The WF1A record reconciles the historical documents and describes the current transport permissions. [WF1A reconciliation](../testing/wf1a-integration.md#master-design-reconciliation)
+
+## Current development plan
+
+| Work package | Status |
+| --- | --- |
+| WF1B W01–W07 | Owner-accepted on CB1, source `63e0d7e`. Draft PR #33 remains open and unmerged. |
+| WF2 W08–W16 | Accepted by the owner on Linux CB1 build `55e2c9d`. The original `f2cd4da` run recorded 33/35 PASS; CB1 closed W11 and W15. [Verification and owner acceptance](../testing/wf2.md). |
+| WF2 scope amendments | WF2-RP01 and configurable default folders, including a user drum library, passed owner acceptance on `f2cd4da` and passed packaged regression in CB1. Automatic project folder creation and media management remain in WF4. [Specification](wf2-interface-cleanup.md#wf2-rp01-recent-projects) |
+| WF3 | SoundFont rendering, application-owned chooser integration and the instrument interface are deferred here. The accepted Four Oscillator and folder preference carry forward. |
+| WF4 | Owner acceptance closed on `e7ec4ca`. W22–W32 passed. W21 correction deferred with owner approval. [Acceptance record](../testing/wf4.md) |
+| WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
+
+- **Baseline:** The next WF phase starts from the accepted WF4 application build `e7ec4ca`. Historical WF2 and WF1B baselines and artifacts remain recorded. [WF4 accepted build](../testing/wf4.md#accepted-linux-x86-64-build) · [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
+- **Platform qualification:** Direct hardware ALSA and the original startup failure remain open. Carry forward physical audio/MIDI and sparse channel mask checks, Plasma Wayland, direct FUSE, third-party Linux VST3 loading, and native horizontal wheel input on pinned JUCE X11. Retain prior PipeWire-mediated ALSA and JACK acceptance evidence. [WF1A CB1](../testing/wf1a-cb1.md) · [WF1B evidence](../testing/wf1b.md)
+- **Build infrastructure:** Docker VFS container creation hit the disk-space limit. The RAM-backed Ubuntu toolchain recovery is recorded. Reusable build capacity remains an infrastructure follow-up. Windows qualification requires separate authorization. [Recovery record](../testing/wf1b.md#candidate-and-recovery-evidence)
+- **Historical records:** Recover the original WF0 audit and authoritative W01–W29 workflow register when available. Preserve the partial register and existing acceptance history. [Workflow register](../WORKFLOW_IMPROVEMENT_LOG.md)
+
+## WF4 handoff
+
+WF4 owner acceptance is closed on `e7ec4ca`. W22–W32 passed, including W26. The secondary SSD mounting issue is external to SimpleDAW. [Acceptance record](../testing/wf4.md)
+
+## Next WF phase
+
+- Implement the W21 correction. All new playback begins at the edit cursor, regardless of Loop status or cursor position. [Master Design amendment](wf4-transport-project-gui.md#master-design-amendment-w21)
+- Improve the W24 count-in handoff so the audio engine governs the transition into transport. W24 functional owner acceptance passed. [Qualification limits](../testing/wf4.md#known-qualification-limits)
+- Carry forward outstanding Windows integration and platform qualification, including direct ALSA hardware, Plasma Wayland and third-party Linux VST3. Windows builds require separate authorization.
+- Preserve WF3 scope, its approval requirements, and existing deferred features. Keep PR #33 open, draft and unmerged.
+
+## Deferred integration — MX0 Mixer Foundation
+
+Draft PR #28 retains the separately scoped Mixer Foundation. Its foundation covers the mixer workspace, channel scrolling, pinned FX1, FX2 and Master strips, and native Tracktion mixer controls and meters. Integration against accepted MD0, Windows CI, and live acceptance await separate authorization. [MX0 Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
 
 FX return routing remains in MX1. Drum Mixer lane expansion remains in MX2, after the normal Mixer. Master Drum Track recording and monitoring remain in MD1. Experimental Context UI CUI0/CUI1 stays on its separate branch and draft PR. [Context UI PR #29](https://github.com/mlzion/SimpleDAW/pull/29)

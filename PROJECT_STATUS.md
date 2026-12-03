@@ -1,14 +1,36 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF4 owner acceptance closed
+
+Build `e7ec4ca` is the accepted application baseline. The owner passed W22–W32 and approved deferring W21 to the next WF phase. W26 passed. The secondary SSD mounting issue is external to SimpleDAW. W24 passed functional acceptance and carries forward an engine-timed handoff improvement. The accepted build passed 18 Linux CTests and packaged native X11 verification. PR #33 remains open, draft and unmerged. [Acceptance record](docs/testing/wf4.md) · [Next WF phase](docs/specifications/README.md#next-wf-phase) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+
+## v0.26.4 — WF2 accepted
+
+The owner accepted WF2 CB1 build `55e2c9d`, including W11 MIDI Synth discovery and W15 track heights. The original `f2cd4da` live run recorded 33/35 PASS. The corrective retest closed both failures, with no outstanding owner-reported failures. W08–W16, Recent Projects, default folders and the user drum library are accepted. The Four Oscillator and SoundFonts folder preference remain in the baseline. The SoundFont renderer, chooser and instrument interface move to WF3. The WF2 closeout prepared the WF4 handoff. [Acceptance records and checksums](docs/testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF4 handoff](docs/specifications/README.md#wf4-handoff)
+
+## v0.26.4 — WF1B accepted
+
+The owner accepted W01–W07 on WF1B CB1 build `63e0d7e`. The original candidate `4a3988d` passed 26/27 owner live checks. CB1 resolved the functional W03 failure. The owner accepted flashing and a white border on selected tracks and clips regardless of Inspector or editor activity, and a faint, steady border on contextual parents. The accepted Drum Draw delay remains in the baseline. CB1 previously passed 18/18 Linux CTests and packaged X11 verification. Draft PR #33 stays open and unmerged. [Acceptance, artifact and source](docs/testing/wf1b.md#wf1b-cb1-acceptance-closeout)
+
+The accepted WF1B source and carry-forward items are recorded in the current development plan. [Development plan](docs/specifications/README.md#current-development-plan--wf1b-to-wf2)
+
+## v0.26.4 — WF1A CB1 accepted
+
+Owner acceptance of the initial WF1A build recorded 21/24 passes, with B03 stereo input selection and E04 ALSA startup reliability failing, and E02 Linux VST3 deferred. CB1 adds crash-resistant Linux audio startup, parallel mono/stereo capture routes and the Piano Roll label correction in draft PR #33. The Linux candidate at `86e831f` passed 18/18 CTests, software audio recovery and native JACK recording and playback, and packaged native X11 regression checks. The owner passed R01–R09 and R11, with R10 N/A because the crash did not recur. JACK and the default PipeWire ALSA device passed, including mono/stereo recording and restart. Direct ALSA hardware and the original crash cause remain unqualified. The complete WF0 audit and W01–W29 register are requested. [CB1 acceptance and retest](docs/testing/wf1a-cb1.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+
+## v0.26.4 — WF1A integration foundation
+
+WF1A combines accepted MD0, the existing v0.26.3 direct gestures with permanent UAT, and the Linux L0 CB2 corrections. Draft PR #33 awaits owner live acceptance. The candidate at `9a211f4` passed 18/18 Linux CTests, native X11 editing and chooser checks, offline X11 and Weston/XWayland packaging checks, and JACK dummy recording/playback. The ALSA crash did not reproduce with software PCMs on CB2 or WF1A. Owner hardware verification remains open. [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33). WF1B and new W01–W29 implementation require separate authorization. [Integration and owner checklist](docs/testing/wf1a-integration.md) · [ALSA diagnostic](docs/testing/wf1a-alsa-diagnostic.md) · [Workflow register](docs/WORKFLOW_IMPROVEMENT_LOG.md)
+
 ## v0.25.1 — Master Drum Track MD0 — ACCEPTED
 
 The owner passed all scheduled Windows live tests and corrective retests, including D63-R9 through R12. The integrated audio render verified D44. All 17 Linux x64 Release and all 17 Windows x64 Release `/MD` CTests passed on accepted commit `25ff152ffbd918ef9eba710939a4cf40730efff8`. Windows verification covered executable version, runtime imports, isolated startup and shutdown, and ZIP contents including matching source and all ten drum WAVs. [Windows run](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785) · [Accepted ZIP](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785/artifacts/15063758284)
 
 [PR #27](https://github.com/mlzion/SimpleDAW/pull/27) merged into `main` at `ba3e4acdd6183a36b7f471d9457cdffc63fde13a`. The merge tree matches the accepted commit. The final controls and the remaining MD1 and Drum Mixer boundaries are documented in the acceptance record and phase plan. [MD0 acceptance](docs/testing/md0-drum-master.md#final-acceptance) · [Development plan](docs/specifications/README.md#md0-master-drum-track--accepted-and-merged)
 
-## Next integration — MX0 Mixer Foundation
+## Deferred integration — MX0 Mixer Foundation
 
-MX0 is the next integration phase after MD0. The Mixer Foundation remains on `feature/mixer-mx0` in draft PR #28. Its reported Linux results apply to the MX0 branch. Integration with the accepted MD0 baseline, Windows x64 `/MD` CI, and live acceptance are pending separate authorization. [Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
+MX0 remains separately scoped after MD0. The Mixer Foundation remains on `feature/mixer-mx0` in draft PR #28. Its reported Linux results apply to the MX0 branch. Integration with the accepted MD0 baseline, Windows x64 `/MD` CI, and live acceptance are pending separate authorization. [Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
 
 MX1 retains FX return routing. MX2 retains Drum Mixer lane expansion. MD1 retains Master Drum Track live recording and monitoring. Experimental Context UI CUI0/CUI1 remains on its separate draft PR #29. [Development plan and scope boundaries](docs/specifications/README.md#next-integration--mx0-mixer-foundation)
 

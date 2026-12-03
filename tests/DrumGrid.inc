@@ -85,6 +85,11 @@
         if (!check(gui.selectedDrumPattern() == clip && gui.drumGridHasFocus() && !gui.pianoRoll.isVisible(),
                    "double click opens the focused Drum Pattern Editor"))
             return false;
+        if (!check(gui.arrangement.getBottom() == gui.editingPanelArea.getY()
+                && gui.rowTop(0) + gui.rowHeight(0) <= gui.arrangement.getHeight()
+                && gui.trackHasClipContext(*master) && gui.drumGridHasFocus(),
+                "master row and clip remain above the dock with editor focus"))
+            return false;
         auto visible = cells(*clip);
         if (!check(visible.size() == 32 && visible.front().step.index == 0 && visible.back().step.index == 31,
                    "four bars initially display 32 steps aligned to the timeline"))
@@ -92,6 +97,16 @@
         gui.setSize(gui.getWidth(), 700);
         if (!check(gui.drumEditor.horizontal.isVisible() && gui.drumEditor.vertical.isVisible()
             && gui.clipPulse(clip->itemID, 500.0) == 1.0f, "scrollbars and timeline pulse are active"))
+            return false;
+        gui.selectTrack(1);
+        if (!check(gui.actionSelection.clips.empty() && gui.trackIsHighlighted(*lane)
+                && !gui.trackHasClipContext(*master) && !gui.clipPulse(clip->itemID, 500.0)
+                && !gui.drumGridHasFocus(), "track focus clears the drum clip association and pulse"))
+            return false;
+        gui.focusDrumEditor();
+        if (!check(gui.actionSelection.tracks.empty() && gui.trackHasClipContext(*master)
+                && gui.clipPulse(clip->itemID, 500.0) == 1.0f && gui.drumGridHasFocus(),
+                "editor refocus restores only the associated drum clip and its pulse"))
             return false;
         gui.drumEditor.vertical.onMove(1);
         if (!check(gui.drumFirstLane == 1, "vertical scrollbar scrolls the lanes"))
@@ -118,7 +133,7 @@
         gesture(cell, cell, left, 2);
         settle();
         if (!check(gui.drumPopup.isVisible() && gui.drumSubdivisionButtons[0].getToggleState()
-            && !gui.drumSubdivisionButtons[1].getToggleState(), "double-click opens subdivisions without deleting the hit"))
+            && !gui.drumSubdivisionButtons[1].getToggleState(), "Double-click opens subdivisions without deleting the hit"))
             return false;
         gui.drumSubdivisionButtons[1].onClick();
         const auto hitState = [&] {
@@ -135,29 +150,103 @@
             return false;
         gui.useHistory(true);
 
-        gesture(cell, cell, right);
-        ju::MouseWheelDetails wheel {};
-        wheel.deltaX = 0.05f;
-        wheel.deltaY = 1.0f;
-        gui.drumEditor.mouseWheelMove(event(next, next, 0), wheel);
-        if (!check(gui.drumEditor.velocityFeedback == "Velocity 112"
-            && hitState()[0].velocity == 112 && hitState()[1].velocity == 112
-            && clip->getSequence().getNotes().getLast()->getVelocity() == 100,
-            "wheel adjusts only the selected step and all its subdivisions, with numeric feedback"))
+        gui.drumEditor.mode.setToggleState(true, ju::dontSendNotification);
+        gesture(cell, cell, left);
+        gesture(cell, cell, left, 2);
+        if (!check(gui.drumPopup.isVisible() && hitState().size() == 2,
+                   "Select double-click opens subdivisions without changing hits"))
+            return false;
+        gui.closeDrumPopup();
+        gui.drumEditor.mode.setToggleState(false, ju::dontSendNotification);
+        gesture(cell, cell, left);
+        settle();
+        if (!check(hitState().empty() && clip->getSequence().getNotes().size() == 1,
+                   "Draw click deletes only the targeted step and its subdivisions"))
             return false;
         gui.useHistory(false);
-        if (!check(gui.drumEditor.velocityFeedback == "Velocity 100", "velocity undo restores numeric feedback"))
+        if (!check(hitState().size() == 2, "one Undo restores both subdivisions"))
             return false;
-        gui.useHistory(true);
-        gesture(cell, next, left);
-        wheel.deltaY = -0.1f;
-        gui.drumEditor.mouseWheelMove(event(next, next, 0), wheel);
-        if (!check(gui.drumSteps.size() == 2 && gui.drumEditor.velocityFeedback == "Velocity 96 - 108"
+        gesture(cell, cell, left);
+        gui.drumEditor.keyPressed(ju::KeyPress(ju::KeyPress::escapeKey));
+        settle();
+        if (!check(hitState().size() == 2, "Escape cancels a pending Draw deletion"))
+            return false;
+        const auto emptyStep = visible[4].bounds.getCentre();
+        gesture(emptyStep, emptyStep, left);
+        gesture(emptyStep, emptyStep, left, 2);
+        settle();
+        if (!check(clip->getSequence().getNotes().size() == 3,
+                   "double-click on an empty drum step leaves the pattern intact"))
+            return false;
+        gui.drumEditor.mode.setToggleState(true, ju::dontSendNotification);
+
+        const auto unchanged = gui.makeDrumEditor(*clip).notes();
+        gui.drumEditor.mouseWheelMove(event(next, next, 0), { 0.05f, 1.0f, false, false, false });
+        if (!check(gui.makeDrumEditor(*clip).notes() == unchanged, "wheel scrolls without adjusting velocity"))
+            return false;
+
+        gesture(next, next, left);
+        gesture(cell, cell.translated(0, -8), right);
+        if (!check(hitState()[0].velocity == 108 && hitState()[1].velocity == 108
+                && clip->getSequence().getNotes().getLast()->getVelocity() == 100
+                && gui.drumSteps == std::set<DrumStep> { {36, 1} },
+                "right drag adjusts an unselected step independently without toggling selection"))
+            return false;
+        gui.useHistory(false);
+        gesture(cell, cell, left);
+        gesture(cell, cell.translated(0, -12), right);
+        if (!check(hitState()[0].velocity == 112 && hitState()[1].velocity == 112
+            && clip->getSequence().getNotes().getLast()->getVelocity() == 100,
+            "right drag adjusts a selected hit and all subdivisions"))
+            return false;
+        gesture(next, next, right);
+        gesture(cell, cell.translated(0, 4), right);
+        if (!check(gui.drumSteps.size() == 2
             && hitState()[0].velocity == 108 && hitState()[1].velocity == 108
-            && clip->getSequence().getNotes().getLast()->getVelocity() == 96, "box and wheel adjust the selected group"))
+            && clip->getSequence().getNotes().getLast()->getVelocity() == 96,
+            "right drag applies one relative delta to the group"))
             return false;
+        const auto rememberedCell = visible[3].bounds.getCentre();
+        gui.drumEditor.mode.setToggleState(false, ju::dontSendNotification);
+        gesture(rememberedCell, rememberedCell, left);
+        settle();
+        gui.drumEditor.mode.setToggleState(true, ju::dontSendNotification);
+        const auto rememberedNotes = gui.makeDrumEditor(*clip).notes();
+        if (!check(std::any_of(rememberedNotes.begin(), rememberedNotes.end(), [](const auto& note) {
+                    return note.start == .75 && note.velocity == 108;
+                }), "new hit uses the directly adjusted drum velocity"))
+            return false;
+        gui.useHistory(false);
+        const auto bottom = gui.drumEditor.velocityBottom();
+        gesture({cell.x - 10, bottom - NoteGrid::lane + 2}, {next.x + 5, bottom - 6}, left);
+        if (!check(gui.drumSteps == std::set<DrumStep> { {36, 0}, {36, 1} },
+                "empty velocity-lane drag selects both visible hit bars"))
+            return false;
+        const auto beforePanelDrag = gui.makeDrumEditor(*clip).notes();
+        const ju::Point<int> bar { cell.x, bottom - 10 };
+        for (const auto button : { left, right })
+        {
+            gesture(bar, bar.translated(0, 6), button, 2);
+            const auto adjusted = gui.makeDrumEditor(*clip).notes();
+            if (!check(adjusted.size() == beforePanelDrag.size()
+                && adjusted[0].velocity < beforePanelDrag[0].velocity
+                && adjusted.back().velocity - beforePanelDrag.back().velocity
+                    == adjusted[0].velocity - beforePanelDrag[0].velocity,
+                "rapid second press over a velocity bar still adjusts the group with either button"))
+                return false;
+            gui.useHistory(false);
+        }
         using Action = UniversalAction;
         const auto beforeMoves = gui.makeDrumEditor(*clip).notes();
+        gesture(cell, next, left);
+        const auto directGroup = gui.makeDrumEditor(*clip).notes();
+        if (!check(directGroup.size() == 3 && directGroup[0].start == .25 && directGroup[1].start == .3125
+            && directGroup[2].start == .5 && gui.drumSteps.contains({36, 1}) && gui.drumSteps.contains({36, 2}),
+            "group drag preserves notes in selected cells vacated by the same gesture"))
+            return false;
+        gui.useHistory(false);
+        if (!check(gui.makeDrumEditor(*clip).notes() == beforeMoves, "one Undo restores the full direct move"))
+            return false;
         if (!check(!gui.canDispatch(Action::left) && !gui.canDispatch(Action::up)
             && !gui.canDispatch(Action::endPlus) && !gui.canDispatch(Action::clone),
             "grid edges, SIZE and MODIFY disable their commands"))
@@ -194,13 +283,15 @@
         layered.setProperty(drumMaster::noteProperty, originalPitch, nullptr);
         if (!check(!ambiguousMove, "a shared pitch with ambiguous lane ownership blocks vertical movement"))
             return false;
-        gesture(next, next, left);
-        settle();
-        if (!check(clip->getSequence().getNotes().size() == 2, "single-click removes the occupied step"))
+        gesture(cell, next, left);
+        if (!check(clip->getSequence().getNotes().size() == 2 && hitState().empty()
+            && gui.drumSteps.contains({36, 1}), "direct drag replaces an occupied destination atomically"))
             return false;
         gui.useHistory(false);
-        if (!check(clip->getSequence().getNotes().size() == 3, "single-click removal is undoable"))
+        if (!check(gui.makeDrumEditor(*clip).notes() == beforeMoves && hitState().size() == 2,
+            "one Undo restores displaced hit and both moving subdivisions"))
             return false;
+        gesture(cell, cell, left);
         const ju::Point<int> velocityPoint(cell.x, gui.drumVelocityY(82));
         const auto previous = velocityPoint.withY(gui.drumVelocityY(108));
         gui.drumEditor.mouseDown(event(previous, previous, left));
@@ -233,14 +324,22 @@
         const auto laneHeader = ju::Point<int>(15, gui.rowTop(2) + gui.rowHeight(2) / 2);
         arrangerClick(laneHeader, 1);
         if (!check(gui.selectedDrumPattern() == clip && gui.actionTrack() == gui.trackAt(2)
-            && gui.drumLaneID == gui.trackAt(2)->itemID && gui.clipPulse(clip->itemID, 500.0) == 1.0f,
-            "track selection changes the velocity lane while the pattern and its pulse stay open"))
+            && gui.drumLaneID == gui.trackAt(2)->itemID && !gui.clipPulse(clip->itemID, 500.0),
+            "track selection changes the velocity lane and stops the open pattern pulse"))
             return false;
 
+        gui.mouseDown(event({ 5, 5 }, { 5, 5 }, left, 1, &gui.drumEditor.close));
+        gui.drumEditor.close.onClick();
+        if (!check(!gui.drumEditor.isVisible() && !gui.selectedClip() && gui.viewStart == savedView
+            && gui.pixelsPerSecond == savedScale && gui.activeEditingArea() == EditingArea::tracks,
+            "X restores the arrangement without stealing track focus from an inactive editor"))
+            return false;
+        gui.openDrumEditor(*clip);
         gui.drumEditor.close.onClick();
         if (!check(!gui.drumEditor.isVisible() && gui.selectedClip() == clip && gui.viewStart == savedView
-            && gui.pixelsPerSecond == savedScale && gui.activeEditingArea() == EditingArea::timeline && !gui.clipPulse(clip->itemID, 500.0),
-            "X returns focus and the selected clip to the unchanged arrangement viewport"))
+            && gui.pixelsPerSecond == savedScale && gui.activeEditingArea() == EditingArea::timeline
+            && gui.clipPulse(clip->itemID, 500.0).has_value() == gui.panels.inspectorOpen,
+            "X returns the focused clip to the unchanged arrangement and any visible Clip Inspector"))
             return false;
         const auto originalPosition = clip->getPosition();
         const auto correctionAction = [&](UniversalAction action) {

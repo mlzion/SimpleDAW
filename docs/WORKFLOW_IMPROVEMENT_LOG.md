@@ -1,0 +1,53 @@
+# WF1A workflow register
+
+WF1A integrates the existing foundations below. WF1A CB1 is owner-accepted. The separately authorized [WF1B W01–W07 scope](testing/wf1b.md) is owner-accepted on CB1 build `63e0d7e`. W08–W29 were outside the WF1B implementation. The complete WF0 audit and authoritative W01–W29 register have been requested for reconciliation. Existing experimental decisions are available in the [CB2 history](https://github.com/mlzion/SimpleDAW/blob/73b26d79ad2a315eb109f008eb630262b74f4b94/docs/WORKFLOW_IMPROVEMENT_LOG.md).
+
+| ID | Existing baseline carried into WF1A | Status |
+| --- | --- | --- |
+| W01 | Piano Roll reveals edited Timeline row | Existing experimental implementation integrated |
+| W02 | Master Drum Track placement and lane protection | Existing behavior retained |
+| W03 | Ruler edit cursor and time-window gestures | Existing direct implementation and v0.26.3 F07 isolation integrated |
+| W04 | Timeline snap choices, 1 Bar default | Existing grid carried into the permanent snap selector |
+| W05 | Compact Track List titles and hidden input badges | Existing experimental presentation integrated |
+| W06 | Direct editing and wheel gestures; permanent Size group replaced | Existing v0.26.3 gesture implementation integrated with permanent UAT |
+| W07–W29 | Source register unavailable in the repository | Deferred. Restore authoritative entries when available. |
+
+[WF1A design reconciliation and owner acceptance](testing/wf1a-integration.md)
+
+## Accepted WF1B workflow register
+
+| WF1B entry | Owner-accepted behavior | Status |
+| --- | --- | --- |
+| W01 | Remembered drum hit velocity | Accepted |
+| W02 | Draw-mode event insertion and deletion and drum subdivision access | Accepted |
+| W03 | Exclusive track and clip editing focus, selection indication and contextual parent outlines | Accepted with final visual conventions |
+| W04 | Common velocity panel selection, drag and navigation gestures | Accepted |
+| W05 | Fit time window to selected clips | Accepted |
+| W06 | Active ruler control highlighting | Accepted |
+| W07 | Drum Pattern Editor arrangement reveal and restoration | Accepted |
+
+The original WF1A entries above retain their historical numbering. The full authoritative W01–W29 register is still required from the owner. [Mouse standard](specifications/musical-editor-mouse-interaction.md) · [W03 Master Design](specifications/wf1b-w03-editing-focus.md)
+
+## WF2 workflow register
+
+The owner recorded 33/35 PASS on `f2cd4da` and accepted both W11 and W15 on CB1 build `55e2c9d`. W08–W16 and the WF2 scope amendments are accepted. [Acceptance closeout](testing/wf2.md#wf2-cb1-acceptance-closeout)
+
+| IDs | Owner-authorized scope |
+| --- | --- |
+| W08–W10 | Remove redundant arm menu commands, consolidate Options into Settings, and place Help last. |
+| W11–W12 | Offer instruments and effects through the Track Inspector. |
+| W13–W14 | Add Track List creation buttons and use focused insertion anchors. |
+| W15 | Toggle selected tracks, selected clip parents or all resizable tracks if selection is empty. Mixed groups maximize first. Drum lanes stay at MIN. The control remains at the far-left bottom. |
+| W16 | Reset eligible owned parameters to their existing defaults. |
+
+[WF2 specification](specifications/wf2-interface-cleanup.md) · [Per-item verification and owner checklist](testing/wf2.md)
+
+WF2-RP01 adds the owner-approved six-entry Recent Projects menu. Default folder preferences and the user drum library move into WF2 from WF4. SoundFont rendering, chooser integration and the instrument interface are deferred to WF3. Automatic project folder creation and media management await WF4 authorization. The W01–W29 numbering is unchanged. [Scope amendments](specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects)
+
+## WF4 workflow register
+
+The authorized W21–W32 register assigns work to WF4A through WF4D. It records implementation, the retained Move controls, and owner acceptance coverage. The historical WF0 register recovery remains outstanding. [WF4 requirements](specifications/wf4-transport-project-gui.md#approved-requirements-and-implementation) · [Verification](testing/wf4.md)
+
+### WF4 owner acceptance closeout
+
+The owner accepted `e7ec4ca` with W22–W32 passing. W26 passed and the secondary SSD mounting issue is external to SimpleDAW. W21 correction is deferred with owner approval. All new playback begins at the edit cursor, regardless of Loop status or cursor position. W24 passed functionally and its engine-timed count-in handoff improvement carries forward. Windows integration, platform qualification, WF3 scope and the existing deferred features remain open. [Acceptance record](testing/wf4.md) · [Next WF phase](specifications/README.md#next-wf-phase)

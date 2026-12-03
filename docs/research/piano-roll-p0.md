@@ -1,5 +1,7 @@
 # Piano Roll P0 integration
 
+The owner-approved [Musical Editor Mouse Interaction Standard](../specifications/musical-editor-mouse-interaction.md) supersedes conflicting mouse gestures in this historical document.
+
 Double-click an ordinary MIDI clip in the Timeline to open the Piano Roll. It shares the slide-up editing area with Effects Editor E1. Switching editors hides the previous panel and retains its valid target and selection. Timeline clip selection and Track List selection remain independent. The Inspector owns clip-wide parameters, including playback velocity, transpose, mute, color, and loop controls.
 
 ## Editing

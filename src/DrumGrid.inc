@@ -7,12 +7,21 @@
         ju::Rectangle<int> bounds;
     };
 
-    struct DrumEditorSurface final : ju::Component
+    struct DrumEditorSurface final : ju::Component, private ju::Timer
     {
         explicit DrumEditorSurface(MainGui& gui) : owner(gui)
         {
             setWantsKeyboardFocus(true);
+            setMouseClickGrabsKeyboardFocus(false);
             addAndMakeVisible(close);
+            addAndMakeVisible(mode);
+            mode.setClickingTogglesState(true);
+            mode.onClick = [this] {
+                owner.resetDrumGesture();
+                cancelClick();
+                mode.setButtonText(mode.getToggleState() ? "Select" : "Draw");
+            };
+
             addChildComponent(horizontal);
             addChildComponent(vertical);
             horizontal.onMove = [this](double quarter) {
@@ -31,6 +40,7 @@
         void resized() override
         {
             close.setBounds(getWidth() - 36, 3, 32, 26);
+            mode.setBounds(getWidth() - 106, 3, 64, 26);
             horizontal.setBounds(drumNameWidth, getHeight() - NoteGrid::scroll, gridRight() - drumNameWidth, NoteGrid::scroll);
             vertical.setBounds(gridRight(), drumHeaderHeight, NoteGrid::scroll, rowBottom() - drumHeaderHeight);
         }
@@ -40,65 +50,94 @@
         int rowBottom() const { return velocityBottom() - NoteGrid::lane; }
         int visibleRows() const { return ju::jmax(1, (rowBottom() - drumHeaderHeight) / drumRowHeight); }
 
-        void showVelocityAt(ju::Point<int> pointer)
-        {
-            velocityAnchor = pointer;
-            velocityUntil = ju::Time::getMillisecondCounterHiRes() + 1100.0;
-        }
-
         void paint(ju::Graphics& g) override { owner.paintDrumEditor(g); }
         void mouseDown(const ju::MouseEvent& event) override
         {
-            owner.focusDrumEditor();
             if (event.mods.isLeftButtonDown() || event.mods.isRightButtonDown())
                 owner.drumMouseDown(event);
         }
         void mouseDrag(const ju::MouseEvent& event) override
         {
-            if (velocityStep)
+            if (dragged || event.getDistanceFromDragStart() >= 4)
             {
-                owner.previewDrumVelocity(event.getPosition());
-                return;
-            }
-            if (event.getDistanceFromDragStart() >= 5)
+                dragged = true;
                 owner.drumDrag(event.getPosition());
+            }
         }
         void mouseUp(const ju::MouseEvent& event) override
         {
-            if (velocityStep)
-                owner.finishDrumVelocity();
-            else
-                owner.drumMouseUp(event);
+            owner.drumMouseUp(event);
         }
-        void mouseWheelMove(const ju::MouseEvent& event, const ju::MouseWheelDetails& wheel) override
+        void mouseWheelMove(const ju::MouseEvent&, const ju::MouseWheelDetails& wheel) override
         {
-            owner.focusDrumEditor();
-            // Precision wheels can report both axes for an ordinary vertical
-            // gesture. Give the dominant axis to the intended operation.
-            if (std::abs(wheel.deltaX) > std::abs(wheel.deltaY))
-                owner.scrollDrumTime(-wheel.deltaX);
-            else if (wheel.deltaY != 0.0f && !owner.adjustDrumVelocity(wheel.deltaY, event.getPosition()))
+            cancelClick();
+            owner.resetDrumGesture();
+            if (wheel.deltaY != 0.0f)
                 owner.scrollDrumRows(wheel.deltaY > 0 ? -1 : 1);
+            else if (wheel.deltaX != 0.0f)
+                owner.scrollDrumTime(-wheel.deltaX);
         }
         bool keyPressed(const ju::KeyPress& key) override
         {
             if (key != ju::KeyPress::escapeKey)
                 return false;
-            if (owner.drumPopupStep)
+            if (pendingClick || owner.drumAnchor)
+            {
+                cancelClick();
+                owner.resetDrumGesture();
+                repaint();
+            }
+            else if (owner.drumPopupStep)
                 owner.closeDrumPopup();
             else
                 owner.closeDrumEditor();
             return true;
         }
 
+        struct PendingClick
+        {
+            DrumStep step;
+            std::vector<GridNote> hits;
+        };
+        void queueClick(DrumStep step, const std::vector<GridNote>& hits)
+        {
+            pendingClick = PendingClick { step, hits };
+            startTimer(ju::MouseEvent::getDoubleClickTimeout() + 25);
+        }
+        void cancelClick()
+        {
+            stopTimer();
+            pendingClick.reset();
+        }
+        void timerCallback() override
+        {
+            stopTimer();
+            if (auto click = std::exchange(pendingClick, std::nullopt))
+                owner.commitDrumClick(*click);
+        }
+        void focusLost(FocusChangeType) override
+        {
+            cancelClick();
+            owner.resetDrumGesture();
+            repaint();
+        }
+
         MainGui& owner;
-        ju::TextButton close { "X" };
-        ju::String velocityFeedback;
+        ju::TextButton close { "X" }, mode { "Draw" };
         EditorScrollBar horizontal { false }, vertical { true };
         std::optional<DrumStep> velocityStep;
         ju::Point<int> velocityAnchor;
-        double velocityUntil = 0.0;
-        int previewVelocity = 0;
+        ju::ValueTree velocityTarget;
+        bool velocityBox = false;
+        bool rightPress = false, dragged = false, selecting = false;
+        std::optional<DrumStep> pressedStep;
+        std::optional<DrumCell> subdivisionCell;
+        std::optional<PendingClick> pendingClick;
+        bool velocityFromLane = false;
+        std::vector<GridNote> velocityOriginals, velocityPreview;
+        std::vector<GridNote> movePreview;
+        std::vector<ju::ValueTree> displaced;
+        std::set<DrumStep> moveSources, moveDestinations, drawPreview;
     };
 
     te::EditItemID drumLaneID;
@@ -115,6 +154,16 @@
 
     void focusDrumEditor()
     {
+        if (auto* clip = selectedDrumPattern())
+        {
+            actionSelection.setClips({ clip->itemID });
+            if (inspectorContext != EditingArea::timeline)
+            {
+                inspectorContext = EditingArea::timeline;
+                resized();
+            }
+            selection = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack()));
+        }
         actionSelection.requestedArea = EditingArea::window;
         if (drumEditor.isShowing())
             drumEditor.grabKeyboardFocus();
@@ -132,17 +181,26 @@
         {
             drumPreviousViewStart = viewStart;
             drumPreviousTimelineScale = pixelsPerSecond;
+            drumPreviousFirstRow = firstRow;
         }
-        hideDrumEditor();
+        hideDrumEditor(false);
         drumPatternID = clip.itemID;
-        actionSelection.clips = { clip.itemID };
+        actionSelection.setClips({ clip.itemID });
         inspectorContext = EditingArea::timeline;
         drumFirstLane = 0;
+        drumZoom = 1.0;
         const auto lanes = drumEditorLanes();
         drumLaneID = lanes.isEmpty() ? te::EditItemID{} : lanes.getFirst()->itemID;
         drumEditor.setVisible(true);
         drumEditor.toFront(false);
         resized();
+        const auto range = clip.getPosition().time;
+        const auto start = range.getStart().inSeconds();
+        const auto end = range.getEnd().inSeconds();
+        if (range.getLength().inSeconds() > visibleSeconds() || start < viewStart)
+            reveal(range.getStart());
+        else if (end > viewStart + visibleSeconds())
+            setViewStart(end - visibleSeconds());
         selectDrumVelocityLane(actionTrack());
         fitDrumViewport(clip.getPosition().getStart().inSeconds());
         focusDrumEditor();
@@ -150,7 +208,7 @@
             slideEditorIn(drumEditor);
     }
 
-    void hideDrumEditor()
+    void hideDrumEditor(bool restoreView = true)
     {
         if (!drumPatternID.isValid())
             return;
@@ -159,30 +217,24 @@
         drumPatternID = {};
         drumSteps.clear();
         drumPasteStep.reset();
-        drumEditor.velocityStep.reset();
-        drumEditor.velocityUntil = 0.0;
-        drumPendingClicks.clear();
-        drumAnchor.reset();
-        drumSelectionBox = {};
+        drumEditor.cancelClick();
+        resetDrumGesture();
         closeDrumPopup();
         if (actionSelection.requestedArea == EditingArea::window)
             actionSelection.requestedArea = EditingArea::timeline;
+        if (restoreView)
+        {
+            viewStart = drumPreviousViewStart;
+            pixelsPerSecond = drumPreviousTimelineScale;
+            firstRow = drumPreviousFirstRow;
+            resized();
+        }
     }
 
     void closeDrumEditor()
     {
-        const auto id = drumPatternID;
         const auto outgoing = drumEditor.createComponentSnapshot(drumEditor.getLocalBounds());
         hideDrumEditor();
-        viewStart = drumPreviousViewStart;
-        pixelsPerSecond = drumPreviousTimelineScale;
-        actionSelection.requestedArea = EditingArea::timeline;
-        if (edit)
-            if (auto* clip = te::findClipForID(*edit, id))
-            {
-                actionSelection.clips = { id };
-                selection = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack()));
-            }
         if (arrangement.isShowing())
             arrangement.grabKeyboardFocus();
         slideEditorOut(outgoing);
@@ -225,10 +277,9 @@
         if (!editingStopped())
         {
             closeDrumPopup();
-            drumEditor.velocityStep.reset();
-            drumPendingClicks.clear();
-            drumAnchor.reset();
-            drumSelectionBox = {};
+            drumEditor.cancelClick();
+            if (drumAnchor)
+                resetDrumGesture();
         }
         else if (drumPopupStep)
             refreshDrumPopup();
@@ -241,23 +292,6 @@
             scrollDrumRows(0);
         syncDrumScrollbars();
 
-        ju::String feedback;
-        if (!drumSteps.empty())
-        {
-            auto editor = makeDrumEditor(*clip);
-            const DrumPattern pattern(*clip, editor);
-            int lowest = 128, highest = 0;
-            for (auto step : drumSteps)
-                for (const auto& hit : pattern.hits(step))
-                {
-                    lowest = std::min(lowest, hit.velocity);
-                    highest = std::max(highest, hit.velocity);
-                }
-            if (highest > 0)
-                feedback = lowest == highest ? "Velocity " + ju::String(highest)
-                    : "Velocity " + ju::String(lowest) + " - " + ju::String(highest);
-        }
-        drumEditor.velocityFeedback = feedback;
         drumEditor.repaint();
     }
 
@@ -270,7 +304,7 @@
         drumViewportClipRange = clip->getPosition().time;
         const auto start = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getStart());
         const auto end = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getEnd());
-        drumVisibleQuarters = std::min(end - start, DrumPattern::step * DrumPattern::maxVisibleSteps);
+        drumVisibleQuarters = std::min(end - start, DrumPattern::step * ju::roundToInt(DrumPattern::maxVisibleSteps / drumZoom));
         if (drumVisibleQuarters <= 0.0)
             return;
         const auto requested = DrumPattern::quarterAtTime(tempo, te::TimePosition::fromSeconds(seconds));
@@ -283,6 +317,43 @@
         closeDrumPopup();
         syncDrumScrollbars();
         drumEditor.repaint();
+    }
+
+    void zoomDrumPattern(double factor)
+    {
+        if (!selectedDrumPattern())
+            return;
+        const auto& tempo = edit->tempoSequence;
+        double center = DrumPattern::quarterAtTime(tempo, editCursor);
+        auto lanes = drumEditorLanes();
+        int firstLane = lanes.size(), lastLane = -1;
+        if (!drumSteps.empty())
+        {
+            auto firstStep = drumSteps.begin()->index, lastStep = firstStep;
+            for (const auto& step : drumSteps)
+            {
+                firstStep = std::min(firstStep, step.index);
+                lastStep = std::max(lastStep, step.index);
+                for (int row = 0; row < lanes.size(); ++row)
+                    if (auto* sampler = drumMaster::sampler(*lanes[row]); sampler
+                        && int(sampler->state.getChildWithName(drumMaster::laneType)
+                            .getProperty(drumMaster::noteProperty, -1)) == step.pitch)
+                    {
+                        firstLane = std::min(firstLane, row);
+                        lastLane = std::max(lastLane, row);
+                    }
+            }
+            const auto origin = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getStart());
+            center = origin + (firstStep + lastStep + 1) * DrumPattern::step / 2.0;
+        }
+        drumZoom = ju::jlimit(1.0, 8.0, drumZoom * factor);
+        const auto clipEnd = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getEnd());
+        const auto clipStart = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getStart());
+        const auto width = std::min(clipEnd - clipStart,
+                                    DrumPattern::step * ju::roundToInt(DrumPattern::maxVisibleSteps / drumZoom));
+        fitDrumViewport(DrumPattern::timeAtQuarter(tempo, std::max(0.0, center - width / 2.0)).inSeconds());
+        if (lastLane >= firstLane)
+            scrollDrumRows((firstLane + lastLane - drumEditor.visibleRows() + 1) / 2 - drumFirstLane);
     }
 
     void scrollDrumTime(double pages)
@@ -408,8 +479,9 @@
         forDrumCells(clip, pattern, track, y, height, [&](const DrumCell& cell) {
             const auto& hits = pattern.hits(cell.step);
             const auto selected = drumSteps.contains(cell.step);
+            const bool preview = drumEditor.moveDestinations.contains(cell.step) || drumEditor.drawPreview.contains(cell.step);
             g.setColour(ju::Colour(0xff202329).interpolatedWith(colour,
-                hits.empty() ? 0.10f : 0.30f + hits.front().velocity / 255.0f));
+                preview ? 0.85f : hits.empty() ? 0.10f : 0.30f + hits.front().velocity / 255.0f));
             g.fillRect(cell.bounds.reduced(1));
             if (selected)
             {
@@ -481,61 +553,77 @@
         const int bottom = drumEditor.velocityBottom();
         g.setColour(ju::Colour(0xff192028));
         g.fillRect(0, top, drumEditor.gridRight(), bottom - top);
-        auto* lane = trackForID(drumLaneID);
-        if (!lane)
-            return;
         g.setColour(ju::Colours::lightgrey);
-        g.drawFittedText("Velocity / " + lane->getName(), { 8, top, drumNameWidth - 12, bottom - top },
-                         ju::Justification::centredLeft, 2);
-        forDrumCells(clip, pattern, *lane, top, bottom - top, [&](const DrumCell& cell) {
-            const auto& hits = pattern.hits(cell.step);
-            if (hits.empty())
-                return;
-            const auto velocity = drumEditor.velocityStep == cell.step ? drumEditor.previewVelocity : hits.front().velocity;
-            const auto x = cell.bounds.getCentreX();
-            const auto y = drumVelocityY(velocity);
-            g.setColour(drumSteps.contains(cell.step) ? ju::Colours::white : ju::Colour(0xff68b9ee));
-            g.drawVerticalLine(x, static_cast<float>(y), static_cast<float>(bottom - 3));
-            g.fillRect(x - 3, y - 2, 7, 4);
-        });
+        g.drawText("Velocity", 8, top, drumNameWidth - 12, bottom - top, ju::Justification::centredLeft);
+        for (const bool selectedPass : { false, true })
+            for (auto* lane : drumEditorLanes())
+                forDrumCells(clip, pattern, *lane, top, bottom - top, [&](const DrumCell& cell) {
+                    const auto& hits = pattern.hits(cell.step);
+                    if (hits.empty() || drumSteps.contains(cell.step) != selectedPass)
+                        return;
+                    const auto preview = std::find_if(drumEditor.velocityPreview.begin(), drumEditor.velocityPreview.end(),
+                        [&](const auto& note) { return note.id == hits.front().id; });
+                    const auto velocity = preview == drumEditor.velocityPreview.end() ? hits.front().velocity : preview->velocity;
+                    const auto x = cell.bounds.getCentreX();
+                    const auto y = drumVelocityY(velocity);
+                    g.setColour(selectedPass ? ju::Colours::white : ju::Colour(0xff68b9ee));
+                    g.drawVerticalLine(x, static_cast<float>(y), static_cast<float>(bottom - 3));
+                    g.fillRect(x - 3, y - 2, 7, 4);
+                });
     }
 
-    bool beginDrumVelocity(ju::Point<int> point)
+    std::optional<DrumStep> drumVelocityAt(ju::Point<int> point, te::MidiClip& clip, const DrumPattern& pattern)
     {
-        auto* clip = selectedDrumPattern();
-        auto* lane = trackForID(drumLaneID);
-        if (!clip || !lane)
-            return false;
-        auto model = makeDrumEditor(*clip);
-        const DrumPattern pattern(*clip, model);
-        forDrumCells(*clip, pattern, *lane, drumEditor.rowBottom(), NoteGrid::lane, [&](const DrumCell& cell) {
-            if (cell.bounds.contains(point) && !pattern.hits(cell.step).empty())
-                drumEditor.velocityStep = cell.step;
-        });
-        if (!drumEditor.velocityStep)
-            return false;
-        previewDrumVelocity(point);
-        return true;
+        std::optional<DrumStep> result;
+        int closest = std::numeric_limits<int>::max();
+        for (const bool selectedPass : { true, false })
+        {
+            for (auto* lane : drumEditorLanes())
+                forDrumCells(clip, pattern, *lane, drumEditor.rowBottom(), NoteGrid::lane, [&](const DrumCell& cell) {
+                    const auto& hits = pattern.hits(cell.step);
+                    if (hits.empty() || drumSteps.contains(cell.step) != selectedPass)
+                        return;
+                    const auto distance = std::abs(drumVelocityY(hits.front().velocity) - point.y);
+                    if (std::abs(cell.bounds.getCentreX() - point.x) <= 6
+                        && point.y >= drumVelocityY(hits.front().velocity) - 6 && distance < closest)
+                    {
+                        result = cell.step;
+                        closest = distance;
+                    }
+                });
+            if (result)
+                break;
+        }
+        return result;
+    }
+
+    void beginDrumVelocity(DrumStep step, const DrumPattern& pattern)
+    {
+        drumEditor.velocityStep = step;
+        drumEditor.velocityTarget = pattern.hits(step).front().id;
+        if (!drumSteps.contains(step))
+        {
+            drumEditor.velocityOriginals = pattern.hits(step);
+            return;
+        }
+        for (auto cell : drumSteps)
+        {
+            const auto& hits = pattern.hits(cell);
+            drumEditor.velocityOriginals.insert(drumEditor.velocityOriginals.end(), hits.begin(), hits.end());
+        }
     }
 
     void previewDrumVelocity(ju::Point<int> point)
     {
-        const auto fraction = (drumEditor.velocityBottom() - 4 - point.y) / static_cast<double>(NoteGrid::lane - 8);
-        drumEditor.previewVelocity = ju::jlimit(1, 127, ju::roundToInt(1.0 + 126.0 * fraction));
-        drumEditor.showVelocityAt(point);
+        const auto dy = drumAnchor->y - point.y;
+        auto delta = drumEditor.velocityFromLane ? ju::roundToInt(dy * 126.0 / (NoteGrid::lane - 8)) : dy;
+        drumEditor.velocityPreview = drumEditor.velocityOriginals;
+        for (const auto& note : drumEditor.velocityOriginals)
+            delta = std::clamp(delta, 1 - note.velocity, 127 - note.velocity);
+        for (auto& note : drumEditor.velocityPreview)
+            note.velocity += delta;
+        drumEditor.velocityAnchor = point;
         drumEditor.repaint();
-    }
-
-    void finishDrumVelocity()
-    {
-        if (auto* clip = selectedDrumPattern(); clip && editingStopped())
-        {
-            auto model = makeDrumEditor(*clip);
-            DrumPattern(*clip, model).velocity({ *drumEditor.velocityStep }, drumEditor.previewVelocity, true);
-        }
-        drumEditor.velocityStep.reset();
-        drumEditor.velocityUntil = 0.0;
-        updateControls();
     }
 
     std::vector<GridNote> drumPasteNotes(const DrumPattern& pattern, const MidiNoteEditor& model) const
@@ -765,10 +853,12 @@
                     g.fillRect(cell.bounds.getX(), cell.bounds.getY(), ju::jmin(7, cell.bounds.getWidth()), 4);
                 }
             });
-        if (drumEditor.velocityStep || ju::Time::getMillisecondCounterHiRes() < drumEditor.velocityUntil)
+        if (!drumEditor.velocityPreview.empty())
         {
-            const auto text = drumEditor.velocityStep ? ju::String(drumEditor.previewVelocity)
-                : drumEditor.velocityFeedback.fromFirstOccurrenceOf(" ", false, false);
+            const auto [low, high] = std::minmax_element(drumEditor.velocityPreview.begin(), drumEditor.velocityPreview.end(),
+                [](const auto& a, const auto& b) { return a.velocity < b.velocity; });
+            const auto text = low->velocity == high->velocity ? ju::String(low->velocity)
+                : ju::String(low->velocity) + "–" + ju::String(high->velocity);
             const auto point = drumEditor.velocityAnchor;
             const auto feedbackY = point.y >= 59 ? point.y - 27 : point.y + 6;
             const auto bounds = ju::Rectangle<int>(point.x + 6, feedbackY, 74, 21)
@@ -864,11 +954,68 @@
             drumPasteStep = index;
     }
 
+    void resetDrumGesture()
+    {
+        drumAnchor.reset();
+        drumSelectionBox = {};
+        drumEditor.pressedStep.reset();
+        drumEditor.subdivisionCell.reset();
+        drumEditor.velocityFromLane = false;
+        drumEditor.velocityStep.reset();
+        drumEditor.velocityTarget = {};
+        drumEditor.velocityBox = false;
+        drumEditor.velocityOriginals.clear();
+        drumEditor.velocityPreview.clear();
+        drumEditor.movePreview.clear();
+        drumEditor.moveSources.clear();
+        drumEditor.moveDestinations.clear();
+        drumEditor.displaced.clear();
+        drumEditor.drawPreview.clear();
+        drumEditor.rightPress = drumEditor.dragged = false;
+    }
+
     void drumMouseDown(const ju::MouseEvent& event)
     {
-        closeDrumPopup();
+        resetDrumGesture();
+        auto* clip = selectedDrumPattern();
+        if (!clip)
+            return;
         const auto point = event.getPosition();
-        if (editingStopped() && event.mods.isLeftButtonDown() && point.y >= 32 && point.y < drumHeaderHeight)
+        const auto right = event.mods.isRightButtonDown();
+        drumEditor.rightPress = right;
+        drumEditor.selecting = drumEditor.mode.getToggleState();
+        const auto cell = drumCellAt(point);
+        const bool multiple = !right && event.getNumberOfClicks() > 1;
+        const bool matchingClick = multiple && cell && drumEditor.pendingClick
+            && drumEditor.pendingClick->step == cell->step;
+        const bool originallyOccupied = matchingClick && !drumEditor.pendingClick->hits.empty();
+        if (matchingClick)
+            drumEditor.cancelClick();
+        else
+            drumEditor.timerCallback();
+        auto model = makeDrumEditor(*clip);
+        const DrumPattern pattern(*clip, model);
+        drumEditor.velocityFromLane = point.y >= drumEditor.rowBottom() && point.y < drumEditor.velocityBottom();
+        const auto laneHit = drumEditor.velocityFromLane ? drumVelocityAt(point, *clip, pattern) : std::nullopt;
+        const auto hit = laneHit ? laneHit
+            : cell && !pattern.hits(cell->step).empty() ? std::optional{cell->step} : std::nullopt;
+        const bool grid = point.x >= drumNameWidth && point.x < drumEditor.gridRight()
+            && point.y >= drumHeaderHeight && point.y < drumEditor.velocityBottom();
+        if (right && !hit)
+            return;
+
+        closeDrumPopup();
+        focusDrumEditor();
+        if (!editingStopped())
+            return;
+        if (right)
+        {
+            drumEditor.pressedStep = hit;
+            drumAnchor = point;
+            beginDrumVelocity(*hit, pattern);
+            return;
+        }
+        if (point.y >= 32 && point.y < drumHeaderHeight)
         {
             setDrumPastePosition(point.x);
             updateControls();
@@ -877,118 +1024,253 @@
         if (point.y >= drumHeaderHeight && point.y < drumEditor.rowBottom())
             if (auto* lane = drumEditorLanes()[drumFirstLane + (point.y - drumHeaderHeight) / drumRowHeight])
                 drumLaneID = lane->itemID;
-        if (editingStopped() && event.mods.isLeftButtonDown() && point.y >= drumEditor.rowBottom()
-            && point.y < drumEditor.velocityBottom() && beginDrumVelocity(point))
+        if (cell && multiple && (matchingClick || drumEditor.selecting))
+        {
+            if (hit && (!matchingClick || originallyOccupied))
+            {
+                drumAnchor = point;
+                drumEditor.subdivisionCell = cell;
+            }
             return;
-        const auto cell = editingStopped() && !event.mods.isShiftDown() ? drumCellAt(event.getPosition()) : std::nullopt;
-        if (!cell)
-        {
-            drumEditor.repaint();
+        }
+        drumEditor.velocityBox = grid && point.y >= drumEditor.rowBottom() && !laneHit;
+        if (!cell && !laneHit && !drumEditor.velocityBox)
             return;
-        }
-        drumPasteStep = cell->step.index;
-        auto* clip = selectedDrumPattern();
-        auto editor = makeDrumEditor(*clip);
-        const DrumPattern pattern(*clip, editor);
-        if (event.mods.isRightButtonDown())
-        {
-            if (!pattern.hits(cell->step).empty() && drumSteps.erase(cell->step) == 0)
-                drumSteps.insert(cell->step);
-        }
-        else if (event.getNumberOfClicks() > 1)
-        {
-            drumPendingClicks.erase(cell->step);
-            openDrumPopup(*cell);
-        }
-        else
-            drumAnchor = event.getPosition();
+        drumAnchor = point;
+        drumEditor.pressedStep = hit;
+        if (cell)
+            drumPasteStep = cell->step.index;
+        if (hit && !laneHit && !drumSteps.contains(*hit))
+            drumSteps = { *hit };
+        if (!hit)
+            drumSteps.clear();
+        if (laneHit)
+            beginDrumVelocity(*laneHit, pattern);
+        else if (hit)
+            drumEditor.moveSources = drumSteps;
         updateControls();
+    }
+
+    void previewDrumMove(ju::Point<int> point, te::MidiClip& clip, const DrumPattern& pattern, const MidiNoteEditor& model)
+    {
+        drumEditor.movePreview.clear();
+        drumEditor.moveDestinations.clear();
+        drumEditor.displaced.clear();
+        if (drumEditor.moveSources != drumSteps)
+            return;
+        const auto tracks = drumEditorLanes();
+        std::vector<int> pitches;
+        for (auto* lane : tracks)
+        {
+            auto* sampler = drumMaster::sampler(*lane);
+            pitches.push_back(sampler ? static_cast<int>(sampler->state.getChildWithName(drumMaster::laneType)
+                .getProperty(drumMaster::noteProperty, -1)) : -1);
+        }
+        const auto rowFor = [&](int pitch) {
+            const auto it = std::find(pitches.begin(), pitches.end(), pitch);
+            return it == pitches.end() || std::find(std::next(it), pitches.end(), pitch) != pitches.end()
+                ? -1 : static_cast<int>(it - pitches.begin());
+        };
+        auto dRow = (std::max(drumHeaderHeight, point.y) - drumHeaderHeight) / drumRowHeight
+            - (drumAnchor->y - drumHeaderHeight) / drumRowHeight;
+        const auto quarter = [&](int x) {
+            return DrumPattern::quarterAtTime(clip.edit.tempoSequence, te::TimePosition::fromSeconds(drumTimeAt(x)));
+        };
+        auto dStep = ju::roundToInt((quarter(point.x) - quarter(drumAnchor->x)) / DrumPattern::step);
+        const auto endQuarter = pattern.quarterForSource(pattern.range.getEnd());
+        for (auto source : drumSteps)
+        {
+            const auto& hits = pattern.hits(source);
+            if (hits.empty())
+                return;
+            const auto row = rowFor(source.pitch);
+            if (row < 0)
+                dRow = 0;
+            else
+                dRow = std::clamp(dRow, -row, static_cast<int>(pitches.size()) - 1 - row);
+            dStep = std::clamp(dStep, -source.index, pattern.count() - 1 - source.index);
+            for (const auto& hit : hits)
+            {
+                const auto available = (endQuarter - pattern.quarterForSource(hit.end())) / DrumPattern::step;
+                dStep = std::min(dStep, std::max(0, static_cast<int>(std::floor(available + 1.0e-8))));
+            }
+        }
+        if (dRow == 0 && dStep == 0)
+            return;
+
+        std::vector<GridNote> changes;
+        std::vector<ju::ValueTree> displaced;
+        std::set<DrumStep> destinations;
+        for (auto source : drumSteps)
+        {
+            const auto row = rowFor(source.pitch);
+            const auto pitch = dRow == 0 || row < 0 ? source.pitch : pitches[row + dRow];
+            const DrumStep target { pitch, source.index + dStep };
+            if (pitch < 0 || (dRow != 0 && (row < 0 || rowFor(pitch) < 0))
+                || !destinations.insert(target).second)
+                return;
+            if (!drumSteps.contains(target))
+                for (const auto& hit : pattern.hits(target))
+                    displaced.push_back(hit.id);
+            for (auto note : pattern.hits(source))
+            {
+                if (dStep != 0)
+                {
+                    const auto shift = dStep * DrumPattern::step;
+                    const auto end = pattern.sourceAtQuarter(pattern.quarterForSource(note.end()) + shift);
+                    note.start = pattern.sourceAtQuarter(pattern.quarterForSource(note.start) + shift);
+                    note.length = end - note.start;
+                }
+                note.pitch = pitch;
+                if (!model.valid(note))
+                    return;
+                changes.push_back(note);
+            }
+        }
+        drumEditor.movePreview = std::move(changes);
+        drumEditor.moveDestinations = std::move(destinations);
+        drumEditor.displaced = std::move(displaced);
     }
 
     void drumDrag(ju::Point<int> point)
     {
         auto* clip = selectedDrumPattern();
-        if (!clip || !drumAnchor)
+        if (!clip || !drumAnchor || !editingStopped() || drumEditor.subdivisionCell)
             return;
-        drumSelectionBox = ju::Rectangle<int>(*drumAnchor, point).expanded(1)
-            .getIntersection(ju::Rectangle<int>(drumNameWidth, drumHeaderHeight, drumEditor.gridRight() - drumNameWidth,
-                                                 drumEditor.rowBottom() - drumHeaderHeight));
-        drumSteps.clear();
-        auto editor = makeDrumEditor(*clip);
-        const DrumPattern pattern(*clip, editor);
-        const auto tracks = drumEditorLanes();
-        for (int row = drumFirstLane, y = drumHeaderHeight; row < tracks.size() && y < drumEditor.rowBottom(); y += drumRowHeight, ++row)
+        if (drumEditor.velocityStep)
+        {
+            previewDrumVelocity(point);
+            return;
+        }
+        if (drumEditor.rightPress)
+            return;
+        auto model = makeDrumEditor(*clip);
+        const DrumPattern pattern(*clip, model);
+        if (drumEditor.velocityBox)
+        {
+            const auto bottom = drumEditor.velocityBottom();
+            drumSelectionBox = ju::Rectangle<int>(*drumAnchor, point).expanded(1).getIntersection(
+                { drumNameWidth, drumEditor.rowBottom(), drumEditor.gridRight() - drumNameWidth, NoteGrid::lane });
+            drumSteps.clear();
+            for (auto* lane : drumEditorLanes())
+                forDrumCells(*clip, pattern, *lane, drumEditor.rowBottom(), NoteGrid::lane, [&](const DrumCell& cell) {
+                    const auto& hits = pattern.hits(cell.step);
+                    if (!hits.empty())
+                    {
+                        const auto x = cell.bounds.getCentreX();
+                        const auto y = drumVelocityY(hits.front().velocity);
+                        if (drumSelectionBox.intersects(ju::Rectangle<int>{ x - 3, y - 2, 7, 4 })
+                            || drumSelectionBox.intersects(ju::Rectangle<int>{ x, y, 1, bottom - 3 - y }))
+                            drumSteps.insert(cell.step);
+                    }
+                });
+        }
+        else if (drumEditor.pressedStep)
+            previewDrumMove(point, *clip, pattern, model);
+        else if (!drumEditor.selecting)
+        {
+            drumEditor.drawPreview.clear();
+            const auto start = drumCellAt(*drumAnchor);
+            const auto end = drumCellAt({ point.x, drumAnchor->y });
+            if (start && end)
+                for (int i = std::min(start->step.index, end->step.index); i <= std::max(start->step.index, end->step.index); ++i)
+                {
+                    const DrumStep step { start->step.pitch, i };
+                    if (pattern.hits(step).empty())
+                        drumEditor.drawPreview.insert(step);
+                }
+        }
+        else
+        {
+            drumSelectionBox = ju::Rectangle<int>(*drumAnchor, point).expanded(1)
+                .getIntersection({drumNameWidth, drumHeaderHeight, drumEditor.gridRight() - drumNameWidth,
+                    drumEditor.rowBottom() - drumHeaderHeight});
+            drumSteps.clear();
+            const auto tracks = drumEditorLanes();
+            for (int row = drumFirstLane, y = drumHeaderHeight; row < tracks.size() && y < drumEditor.rowBottom(); y += drumRowHeight, ++row)
                 forDrumCells(*clip, pattern, *tracks[row], y, drumRowHeight, [&](const DrumCell& cell) {
                     if (cell.bounds.intersects(drumSelectionBox) && !pattern.hits(cell.step).empty())
                         drumSteps.insert(cell.step);
                 });
+        }
         drumEditor.repaint();
     }
 
-    void clickDrumStep(DrumStep step)
+    void commitDrumClick(const DrumEditorSurface::PendingClick& click)
     {
         auto* clip = selectedDrumPattern();
-        if (!clip || !editingStopped())
+        if (!clip || !drumGridHasFocus() || !editingStopped())
             return;
-        auto editor = makeDrumEditor(*clip);
-        DrumPattern pattern(*clip, editor);
-        if (pattern.hits(step).empty())
+        auto model = makeDrumEditor(*clip);
+        DrumPattern pattern(*clip, model);
+        if (pattern.hits(click.step) != click.hits)
+            return;
+        if (click.hits.empty())
         {
-            pattern.toggle(step);
-            drumSteps.erase(step);
-            return;
+            const auto start = pattern.start(click.step);
+            const auto end = std::min(pattern.range.getEnd(), pattern.start(click.step, 4));
+            if (!model.insert({ { {}, start, end - start, click.step.pitch, drumRememberedVelocity } },
+                              "Draw drum hit").empty())
+                drumSteps = { click.step };
         }
-
-        // An occupied cell can also start a double-click. Delay deletion
-        // until that gesture has had time to open the subdivision popup.
-        const auto patternID = drumPatternID;
-        const auto sequence = ++drumClickSequence;
-        drumPendingClicks[step] = sequence;
-        ju::Timer::callAfterDelay(ju::MouseEvent::getDoubleClickTimeout() + 10,
-            [safe = ju::Component::SafePointer<MainGui>(this), step, patternID, sequence] {
-                if (!safe || safe->drumPatternID != patternID)
-                    return;
-                const auto pending = safe->drumPendingClicks.find(step);
-                if (pending == safe->drumPendingClicks.end() || pending->second != sequence)
-                    return;
-                safe->drumPendingClicks.erase(pending);
-                if (auto* target = safe->selectedDrumPattern(); target && safe->editingStopped())
-                {
-                    auto editor = safe->makeDrumEditor(*target);
-                    DrumPattern pattern(*target, editor);
-                    if (!pattern.hits(step).empty() && pattern.toggle(step))
-                        safe->drumSteps.erase(step);
-                    safe->updateControls();
-                }
-            });
+        else if (pattern.toggle(click.step))
+            drumSteps.erase(click.step);
+        updateControls();
     }
 
     void drumMouseUp(const ju::MouseEvent& event)
     {
-        if (!drumAnchor)
-            return;
-        const auto anchor = *drumAnchor;
-        if (event.getDistanceFromDragStart() >= 5 || !drumSelectionBox.isEmpty())
-            drumDrag(event.getPosition());
-        else if (auto cell = drumCellAt(anchor))
-            clickDrumStep(cell->step);
-        drumAnchor.reset();
-        drumSelectionBox = {};
-        updateControls();
-    }
+        if (auto* clip = selectedDrumPattern(); clip && drumAnchor && editingStopped())
+        {
+            auto model = makeDrumEditor(*clip);
+            DrumPattern pattern(*clip, model);
+            const auto dragged = drumEditor.dragged || event.getDistanceFromDragStart() >= 4;
+            if (const auto cell = drumEditor.subdivisionCell)
+            {
+                if (!dragged)
+                    openDrumPopup(*cell);
+            }
+            else if (dragged)
+            {
+                drumDrag(event.getPosition());
+                if (!drumEditor.velocityPreview.empty())
+                {
+                    const auto target = std::find_if(drumEditor.velocityPreview.begin(), drumEditor.velocityPreview.end(),
+                        [&](const auto& note) { return note.id == drumEditor.velocityTarget; });
+                    if (model.change(drumEditor.velocityPreview, "Change drum velocity") && target != drumEditor.velocityPreview.end())
+                        drumRememberedVelocity = target->velocity;
+                }
+                else if (!drumEditor.movePreview.empty()
+                    && model.change(drumEditor.movePreview, "Move drum hits", {}, drumEditor.displaced))
+                    drumSteps = drumEditor.moveDestinations;
+            }
+            else if (drumEditor.rightPress)
+            {
+                if (const auto step = drumEditor.pressedStep; step && drumSteps.erase(*step) == 0)
+                    drumSteps.insert(*step);
+            }
+            else if (!drumEditor.selecting && !drumEditor.velocityFromLane)
+            {
+                if (const auto cell = drumCellAt(*drumAnchor))
+                    drumEditor.queueClick(cell->step, pattern.hits(cell->step));
+            }
+            else if (drumEditor.pressedStep
+                && (!drumEditor.velocityFromLane || event.getNumberOfClicks() == 1))
+                drumSteps = { *drumEditor.pressedStep };
 
-    bool adjustDrumVelocity(float delta, ju::Point<int> pointer)
-    {
-        auto* clip = selectedDrumPattern();
-        if (!clip || !editingStopped() || drumSteps.empty() || delta == 0.0f
-            || drumEditor.velocityFeedback.isEmpty())
-            return false;
-
-        // Normalize precision-wheel input and detents to a useful MIDI change.
-        const auto amount = ju::jlimit(4, 16, ju::roundToInt(std::abs(delta) * 12.0f));
-        auto editor = makeDrumEditor(*clip);
-        DrumPattern(*clip, editor).velocity(drumSteps, delta > 0 ? amount : -amount);
-        drumEditor.showVelocityAt(pointer);
+            if (!drumEditor.drawPreview.empty())
+            {
+                std::vector<GridNote> additions;
+                for (const auto cell : drumEditor.drawPreview)
+                {
+                    const auto start = pattern.start(cell);
+                    const auto end = std::min(pattern.range.getEnd(), pattern.start(cell, 4));
+                    additions.push_back({ {}, start, end - start, cell.pitch, drumRememberedVelocity });
+                }
+                if (!model.insert(additions, "Draw drum hits").empty())
+                    drumSteps = drumEditor.drawPreview;
+            }
+        }
+        resetDrumGesture();
         updateControls();
-        return true;
     }

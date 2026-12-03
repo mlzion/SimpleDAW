@@ -3,9 +3,11 @@
 
 #include <JuceHeader.h>
 #include "MidiPlaybackNotes.h"
+#include "LinuxAudioStartup.h"
 #include <memory>
 #include <array>
 #include <cstdio>
+#include <filesystem>
 #include <numeric>
 #include <set>
 #include <thread>
@@ -35,6 +37,7 @@ public:
     }
 };
 
+const ju::Identifier managedProjectProperty("simpleDawManagedProject");
 const ju::Identifier midiVelocityProperty("simpleDawMidiVelocity");
 const ju::Identifier midiTransposeProperty("simpleDawMidiTranspose");
 
@@ -43,6 +46,14 @@ class SimpleDawEngineBehaviour final : public te::EngineBehaviour
 public:
     explicit SimpleDawEngineBehaviour(bool testingIn) : testing(testingIn) {}
     bool autoInitialiseDeviceManager() override { return !testing; }
+#if JUCE_LINUX
+    LinuxAudioStartup* startup = nullptr;
+
+    bool initialiseLinuxAudio(ju::AudioDeviceManager& manager, const ju::XmlElement* setup) override
+    {
+        return startup && startup->initialise(manager, setup);
+    }
+#endif
 
     ju::MidiMessageSequence createPlaybackMidiSequence(const te::MidiList& list, te::MidiClip& clip,
         te::MidiList::TimeBase timeBase, bool generateMPE) override
@@ -353,7 +364,69 @@ bool DeviceSetup::test(te::Engine& engine)
     return manager.getCurrentAudioDevice() && manager.getAudioDeviceSetup() == beforeRefresh;
 }
 
+#if JUCE_LINUX
+// Used by the offline ALSA fixture. The device manager mixes its test sound
+// after the registered callback, so the fixture verifies it at the PCM sink.
+static bool testLinuxAlsa(bool duplex)
+{
+    ju::AudioDeviceManager manager;
+    ju::AudioDeviceManager::AudioDeviceSetup setup;
+    setup.outputDeviceName = "SimpleDAW L0 Output";
+    setup.inputDeviceName = duplex ? "SimpleDAW L0 Input" : "";
+    setup.sampleRate = 48000;
+    setup.bufferSize = 256;
+    setup.useDefaultInputChannels = setup.useDefaultOutputChannels = false;
+    setup.inputChannels.setRange(0, duplex ? 2 : 0, true);
+    setup.outputChannels.setRange(0, 2, true);
+    (void) manager.getAvailableDeviceTypes();
+    manager.setCurrentAudioDeviceType("ALSA", false);
+    const auto error = manager.setAudioDeviceSetup(setup, true);
+    auto* device = manager.getCurrentAudioDevice();
+    if (error.isNotEmpty() || device == nullptr || !device->isOpen())
+    {
+        std::fprintf(stderr, "ALSA fixture could not open: %s\n", error.toRawUTF8());
+        return false;
+    }
+
+    struct Counter final : ju::AudioIODeviceCallback
+    {
+        std::atomic<int> blocks { 0 };
+        void audioDeviceAboutToStart(ju::AudioIODevice*) override {}
+        void audioDeviceStopped() override {}
+        void audioDeviceIOCallbackWithContext(const float* const*, int, float* const* output,
+                                              int outputs, int frames,
+                                              const ju::AudioIODeviceCallbackContext&) override
+        {
+            for (int channel = 0; channel < outputs; ++channel)
+                if (output[channel] != nullptr)
+                    ju::FloatVectorOperations::clear(output[channel], frames);
+            ++blocks;
+        }
+    } counter;
+    manager.addAudioCallback(&counter);
+    const auto rate = device->getCurrentSampleRate();
+    const auto buffer = device->getCurrentBufferSizeSamples();
+    const auto inputs = device->getActiveInputChannels().countNumberOfSetBits();
+    const auto outputs = device->getActiveOutputChannels().countNumberOfSetBits();
+    const auto wait = [](int ms) { ju::MessageManager::getInstance()->runDispatchLoopUntil(ms); };
+    wait(100);
+    const auto before = counter.blocks.load();
+    manager.playTestSound();
+    wait(650);
+    const auto midway = counter.blocks.load();
+    wait(650);
+    const auto after = counter.blocks.load();
+    manager.removeAudioCallback(&counter);
+    manager.closeAudioDevice();
+    std::fprintf(stderr, "ALSA %s: %.0f Hz / %d frames, %d inputs / %d outputs, callbacks %d -> %d -> %d\n",
+                 duplex ? "duplex" : "output-only", rate, buffer, inputs, outputs, before, midway, after);
+    return rate == setup.sampleRate && buffer == setup.bufferSize && inputs == (duplex ? 2 : 0)
+        && outputs == 2 && before > 0 && midway > before && after > midway;
+}
+#endif
+
 #include "../tests/DrumMaster.inc"
+#include "ParameterSlider.h"
 #include "EffectsEditor.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
@@ -373,6 +446,8 @@ private:
     {
         if (!edit)
             report("Create or open a project first");
+        else if (countInPending())
+            report("Stop the count-in first");
         else if (edit->getTransport().isRecording())
             report("Stop recording first");
         else if (edit->getTransport().isPlaying())
@@ -382,59 +457,136 @@ private:
         return false;
     }
 
-    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action)
+    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action, DefaultFolder folder)
     {
+        const auto directory = chooserFolder(folder);
+        if (directory == ju::File{})
+            return;
+#if JUCE_LINUX
+        jassert(ju::MessageManager::getInstance()->isThisTheMessageThread());
+        if (chooser)
+            return;
+
+        // The internal chooser stays in this component's peer on Linux, so
+        // opening it does not map another compositor-managed X11 window.
         chooser = std::make_unique<ju::FileChooser>(title,
-            ju::File::getSpecialLocation(ju::File::userDocumentsDirectory), filter);
+            directory, filter, false, false, this);
+        const ju::Component::SafePointer<MainGui> owner(this);
+        chooser->launchAsync(flags, [owner, action = std::move(action)](const ju::FileChooser& dialog) {
+            // The pinned JUCE implementation still holds its modal component
+            // during this callback. Complete after that callback unwinds.
+            ju::MessageManager::callAsync([owner, file = dialog.getResult(), action] {
+                if (auto* gui = owner.getComponent())
+                {
+                    gui->chooser.reset();
+                    if (file != ju::File{})
+                        action(file);
+                }
+            });
+        });
+#else
+        chooser = std::make_unique<ju::FileChooser>(title,
+            directory, filter);
         chooser->launchAsync(flags, [action = std::move(action)](const ju::FileChooser& dialog) {
             if (auto file = dialog.getResult(); file != ju::File{})
                 action(file);
         });
+#endif
     }
 
     void chooseProject(bool create)
     {
         if (edit && !ready())
             return;
-
         chooseFile(create ? "Create project" : "Open project", "*.tracktionedit",
             ju::FileBrowserComponent::canSelectFiles
                 | (create ? ju::FileBrowserComponent::saveMode : ju::FileBrowserComponent::openMode),
             [this, create](const ju::File& choice) {
-                const auto file = create ? choice.withFileExtension("tracktionedit") : choice;
-                if (create && file.exists())
-                    return report("Choose a new project filename");
-                if (!create)
-                {
-                    const auto xml = ju::parseXML(file);
-                    if (!xml || !xml->hasTagName("EDIT"))
-                        return report("Could not read this project");
-                }
-                if (!confirmProjectChanges())
-                    return;
+                openProjectFile(create ? choice.withFileExtension("tracktionedit") : choice, create);
+            }, DefaultFolder::projects);
+    }
 
-                auto next = create ? te::createEmptyEdit(engine, file) : te::loadEditFromFile(engine, file);
-                if (!next)
-                    return report("Could not open project");
-                if (create)
-                    next->ensureNumberOfAudioTracks(1);
-                if (!drumMaster::provision(*next, create))
-                    return report("Could not prepare the Master Drum Track");
-                if (create)
-                {
-                    if (!te::EditFileOperations(*next).save(false, true, false))
-                        return report("Could not create project file");
-                }
-                setProject(std::move(next), file);
-                report("Project ready");
-                warnUnavailablePlugins();
-            });
+    bool openProjectFile(const ju::File& choice, bool create)
+    {
+        if (edit && !ready())
+            return false;
+        const auto fail = [this](const ju::String& message) {
+            report(message);
+            return false;
+        };
+        const auto file = create ? managedProjectFile(choice) : choice;
+        if (create && file.getParentDirectory().exists())
+            return fail("Choose a new project folder name");
+        if (!create)
+        {
+            if (!file.existsAsFile())
+                return fail("Project unavailable: " + file.getFullPathName());
+            const auto xml = ju::parseXML(file);
+            if (!xml || !xml->hasTagName("EDIT"))
+                return fail("Could not read this project");
+        }
+        if (!confirmProjectChanges())
+            return false;
+
+        if (create && !reserveProjectFolder(file.getParentDirectory()))
+            return false;
+        auto next = create ? te::createEmptyEdit(engine, file) : te::loadEditFromFile(engine, file);
+        if (!next)
+            return fail("Could not open project");
+        if (create)
+        {
+            next->state.setProperty(managedProjectProperty, true, nullptr);
+            next->ensureNumberOfAudioTracks(1);
+        }
+        if (!drumMaster::provision(*next, create))
+            return fail("Could not prepare the Master Drum Track");
+        if (create && !te::EditFileOperations(*next).save(false, true, false))
+            return fail("Could not create project file");
+        setProject(std::move(next), file);
+        rememberProject(file);
+        report("Project ready");
+        warnUnavailablePlugins();
+        return true;
+    }
+
+    ju::ValueTree comparableProjectState() const
+    {
+        auto state = edit->state.createCopy();
+        const auto transport = state.getChildWithName(te::IDs::TRANSPORT);
+        if (transport.isValid())
+            state.removeChild(transport, nullptr);
+        for (const auto& property : { te::IDs::lastSignificantChange, te::IDs::modifiedBy, te::IDs::appVersion })
+            state.removeProperty(property, nullptr);
+        return state;
     }
 
     bool hasProjectChanges()
     {
         edit->getUndoManager().dispatchPendingMessages();
-        return edit->hasChangedSinceSaved();
+        return !comparableProjectState().isEquivalentTo(savedProjectState);
+    }
+
+    void setSavedProjectCheckpoint()
+    {
+        savedProjectState = comparableProjectState();
+        projectTitleRevision = {};
+        updateProjectTitle(true);
+    }
+
+    void updateProjectTitle(bool force = false)
+    {
+        auto* window = findParentComponentOfClass<ju::DocumentWindow>();
+        if (!edit || !window)
+            return;
+        edit->getUndoManager().dispatchPendingMessages();
+        const auto revision = edit->getTimeOfLastChange();
+        if (!force && revision == projectTitleRevision)
+            return;
+        const auto dirty = hasProjectChanges();
+        projectTitleRevision = edit->getTimeOfLastChange();
+        const auto title = ju::String(applicationTitle) + " - " + projectFile.getFileName() + (dirty ? "*" : "");
+        if (window->getName() != title)
+            window->setName(title);
     }
 
     bool confirmProjectChanges()
@@ -449,7 +601,7 @@ private:
 
         const int choice = ju::AlertWindow::showYesNoCancelBox(ju::MessageBoxIconType::QuestionIcon,
             "Unsaved changes", "Save changes to " + projectFile.getFileName() + "?",
-            "Save", "Don't Save", "Cancel", this);
+            "Save", "Discard", "Cancel", this);
         return choice == 2 || (choice == 1 && save());
     }
 
@@ -475,7 +627,7 @@ private:
     }
 
     static constexpr auto noPlaybackOutputMessage =
-        "No active audio output. Select one in Options > Audio and MIDI Devices.";
+        "No active audio output. Select one in Settings > Audio and MIDI Devices.";
 
     void reportNoPlaybackOutput()
     {
@@ -504,7 +656,7 @@ private:
         const bool playing = edit->getTransport().isPlaying();
         if (midi && playing)
             return;
-        auto* track = trackAt(selection);
+        auto* track = actionTrack();
         if (!track || drumMaster::isDrum(*track))
             return;
 
@@ -537,7 +689,7 @@ private:
             {
                 choices.add(device.getDeviceID());
                 const bool armed = isArmed(*instance, trackID);
-                menu.addItem(choices.size(), device.getName(), !playing || armed, armed);
+                menu.addItem(choices.size(), inputRouteLabel(device), !playing || armed, armed);
             }
         }
 
@@ -628,7 +780,7 @@ private:
         ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon, "Audio Monitoring Report", detail);
     }
 
-    void record()
+    void record(bool afterCountIn = false)
     {
         if (!ready())
             return;
@@ -656,9 +808,17 @@ private:
                 }
         if (armed)
         {
+            if (managedProject())
+                if (const auto result = prepareProjectDirectories(projectFile.getParentDirectory()); result.failed())
+                    return report(result.getErrorMessage());
             pianoRoll.stopAudition();
             pianoRoll.cancelGesture();
-            edit->getTransport().record(false);
+            auto& transport = edit->getTransport();
+            const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : transport.getPosition();
+            if (!afterCountIn && beginCountIn(PendingTransport::recording, target))
+                return;
+            edit->setCountInMode(te::Edit::CountIn::none);
+            transport.record(false);
             updateControls();
             report(edit->getTransport().isRecording() ? "Recording" : "Could not start recording");
             return;
@@ -672,6 +832,8 @@ private:
         if (!edit)
             return;
 
+        const bool cancelled = countInPending();
+        cancelCountIn();
         if (auto* master = drumMaster::find(*edit); master && master->isProcessing(false))
             for (auto* lane : drumMaster::lanes(*master))
                 if (auto* sampler = drumMaster::sampler(*lane))
@@ -680,6 +842,8 @@ private:
         edit->getTransport().stop(false, false);
         edit->getTransport().setPosition(editCursor);
         paused = false;
+        if (cancelled)
+            report("Count-in cancelled");
         if (recording)
         {
             edit->markAsChanged();
@@ -692,7 +856,32 @@ private:
         if (!ready())
             return false;
 
+        if (managedProject())
+        {
+            const auto directory = projectFile.getParentDirectory();
+            const auto result = prepareProjectDirectories(directory);
+            if (result.failed())
+            {
+                report(result.getErrorMessage());
+                return false;
+            }
+            if (projectFile.existsAsFile())
+            {
+                const auto backup = directory.getChildFile("Backups").getNonexistentChildFile(
+                    projectFile.getFileNameWithoutExtension(), projectFile.getFileExtension());
+                if (!copyWithoutReplacing(projectFile, backup))
+                {
+                    report("Could not back up the current project file");
+                    return false;
+                }
+            }
+        }
         const bool saved = te::EditFileOperations(*edit).save(false, true, false);
+        if (saved)
+        {
+            setSavedProjectCheckpoint();
+            rememberProject(projectFile);
+        }
         report(saved ? "Project saved" : "Could not save project");
         return saved;
     }
@@ -716,10 +905,13 @@ private:
                     {
                         if (const auto error = placementError(TrackType::audio, *track); error.isNotEmpty())
                             return warnPlacement(error);
+                        const auto adopted = adoptProjectMedia(file, "Audio");
+                        if (adopted == ju::File{})
+                            return;
                         edit->getUndoManager().beginNewTransaction("Import audio");
-                        report(insertAudio(*track, file, start) ? "WAV imported" : "Could not import WAV");
+                        report(insertAudio(*track, adopted, start) ? "WAV imported" : "Could not import WAV");
                     }
-            });
+            }, DefaultFolder::audio);
     }
 
     ju::Result importMidi(te::AudioTrack& track, const ju::File& file, te::TimePosition start)
@@ -783,7 +975,7 @@ private:
             clip->getSequence().addNote(note.getNoteNumber(), te::BeatPosition::fromBeats(tick / ticksPerBeat),
                 te::BeatDuration::fromBeats(duration / ticksPerBeat), note.getVelocity(), 0, &undo);
         }
-        actionSelection.clips = { clip->itemID };
+        actionSelection.setClips({ clip->itemID });
         actionSelection.requestedArea = EditingArea::timeline;
         edit->markAsChanged();
         updateControls();
@@ -794,7 +986,7 @@ private:
     {
         if (!ready())
             return;
-        auto* track = actionTrack();
+        auto* track = selectedTrack();
         if (!track)
             return report("Select a MIDI track first");
         if (const auto error = placementError(TrackType::midi, *track); error.isNotEmpty())
@@ -812,20 +1004,23 @@ private:
                     const auto result = importMidi(*destination, file, start);
                     report(result.wasOk() ? ju::String("MIDI imported") : result.getErrorMessage());
                 }
-            });
+            }, DefaultFolder::midi);
     }
 
     void loadVst3()
     {
-        if (!selectedTrack())
+        if (!editingStopped() || !actionTrack())
             return;
+        auto* project = edit.get();
+        const auto target = actionSelection.singleTrack();
 
         chooseFile("Select an installed VST3", "*.vst3",
             ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles
                 | ju::FileBrowserComponent::canSelectDirectories,
-            [this](const ju::File& file) {
-                auto* track = selectedTrack();
-                if (!track || !file.hasFileExtension("vst3"))
+            [this, project, target](const ju::File& file) {
+                auto* track = actionTrack();
+                if (edit.get() != project || !editingStopped() || !track || track->itemID != target
+                    || !file.hasFileExtension("vst3"))
                     return;
 
                 auto& manager = engine.getPluginManager();
@@ -843,8 +1038,11 @@ private:
 
                 if (const int choice = menu.show(); choice > 0)
                 {
-                    if (drumMaster::isDrum(*track) && descriptions[choice - 1]->isInstrument)
-                        return report("Drum Master accepts audio effects only");
+                    if (edit.get() != project || !editingStopped() || actionTrack() != track
+                        || actionSelection.singleTrack() != target)
+                        return;
+                    if (descriptions[choice - 1]->isInstrument && !canInsertInstrument(*track))
+                        return report("An instrument needs an ordinary MIDI track without a synth");
                     if (!descriptions[choice - 1]->isInstrument && audioInserts(track).size() >= 8)
                         return report("The track has eight or more audio inserts");
                     auto plugin = edit->getPluginCache().createNewPlugin(
@@ -856,8 +1054,9 @@ private:
                     track->pluginList.insertPlugin(plugin,
                         descriptions[choice - 1]->isInstrument ? 0 : audioInsertIndex(*track), nullptr);
                     report("Inserted " + descriptions[choice - 1]->name);
+                    updateControls();
                 }
-            });
+            }, DefaultFolder::vst3);
     }
 
     void exportProject()
@@ -872,7 +1071,7 @@ private:
                     return report("Choose a new WAV filename");
                 if (ready())
                     report(exportWave(*edit, file.withFileExtension("wav")) ? "WAV exported" : "WAV export failed");
-            });
+            }, DefaultFolder::exports);
     }
 
     std::unique_ptr<ju::FileChooser> chooser;
@@ -892,15 +1091,36 @@ public:
         if (te::PluginManager::startChildProcessPluginScan(command))
             return;
 
+#if JUCE_LINUX
+        if (command == "--linux-alsa-output-test" || command == "--linux-alsa-duplex-test")
+        {
+            setApplicationReturnValue(testLinuxAlsa(command == "--linux-alsa-duplex-test") ? 0 : 1);
+            quit();
+            return;
+        }
+#endif
         const bool testing = command == "--smoke-test" || command == "--gui-test"
-            || command == "--correction-test" || command == "--uat-test"
+            || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
-        engine = std::make_unique<te::Engine>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW",
-            std::make_unique<SimpleDawUIBehaviour>(), std::make_unique<SimpleDawEngineBehaviour>(testing));
+        auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
+        auto behaviour = std::make_unique<SimpleDawEngineBehaviour>(testing);
+#if JUCE_LINUX
+        if (!testing)
+        {
+            audioStartup = std::make_unique<LinuxAudioStartup>(storage->getAppPrefsFolder(), command);
+            behaviour->startup = audioStartup.get();
+        }
+#endif
+        engine = std::make_unique<te::Engine>(std::move(storage),
+            std::make_unique<SimpleDawUIBehaviour>(), std::move(behaviour));
+#if JUCE_LINUX
+        if (audioStartup)
+            audioStartup->watch();
+#endif
         engine->getPluginManager().createBuiltInType<drumMaster::Sampler>();
         if (testing)
         {
@@ -910,7 +1130,10 @@ public:
             else if (command == "--correction-test")
                 passed = MainGui::testCorrections(*engine);
             else if (command == "--uat-test")
-                passed = MainGui::testUniversalActions(*engine);
+                passed = MainGui::testUniversalActions(*engine) && MainGui::testWf2(*engine)
+                    && MainGui::testProjectPreferences(*engine) && MainGui::testWf2Corrective(*engine);
+            else if (command == "--direct-editing-test")
+                passed = MainGui::testDirectEditing(*engine);
             else if (command == "--drum-grid-test")
                 passed = MainGui::testDrumGrid(*engine);
             else if (command == "--drum-master-test")
@@ -955,6 +1178,10 @@ public:
                                      ju::jmax(580, ju::jmin(bounds.getHeight(), display->userArea.getHeight() - 32)));
         window->centreWithSize(bounds.getWidth(), bounds.getHeight());
         window->setVisible(true);
+#if JUCE_LINUX
+        if (audioStartup && audioStartup->status().isNotEmpty())
+            gui->showAudioStartupStatus(audioStartup->status());
+#endif
     }
 
     void systemRequestedQuit() override
@@ -968,6 +1195,9 @@ public:
     void shutdown() override
     {
         window.reset();
+#if JUCE_LINUX
+        audioStartup.reset();
+#endif
         engine.reset();
     }
 
@@ -976,9 +1206,20 @@ private:
     {
         Window() : DocumentWindow(applicationTitle, ju::Colours::black, allButtons) {}
         void closeButtonPressed() override { ju::JUCEApplication::getInstance()->systemRequestedQuit(); }
+        void activeWindowStatusChanged() override
+        {
+            ju::DocumentWindow::activeWindowStatusChanged();
+            if (!isActiveWindow())
+                if (auto* gui = dynamic_cast<MainGui*>(getContentComponent()))
+                    gui->cancelRulerInteraction();
+        }
+
     };
 
     std::unique_ptr<te::Engine> engine;
+#if JUCE_LINUX
+    std::unique_ptr<LinuxAudioStartup> audioStartup;
+#endif
     std::unique_ptr<Window> window;
 };
 }

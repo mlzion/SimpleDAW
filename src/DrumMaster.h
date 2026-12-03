@@ -25,20 +25,26 @@ ju::File libraryDirectory()
 
 ju::String sampleCategory(const ju::String& name)
 {
-    for (const auto* prefix : { "Kick", "Snare", "HH", "LTom", "MTom", "HTom", "Crash", "Ride", "Clap", "Perc" })
-        if (name.startsWithIgnoreCase(ju::String(prefix) + "_"))
-            return prefix;
-    return "Other";
+    const auto prefix = name.upToFirstOccurrenceOf("_", false, false).trim();
+    return name.containsChar('_') && prefix.isNotEmpty() ? prefix : ju::String("Other");
 }
 
-ju::Array<ju::File> scanLibrary()
+ju::Array<ju::File> scanLibrary(const ju::File& userDirectory = {})
 {
-    auto files = libraryDirectory().findChildFiles(ju::File::findFiles, false);
-    for (int i = files.size(); --i >= 0;)
-        if (!files[i].hasFileExtension("wav"))
-            files.remove(i);
+    ju::Array<ju::File> files;
+    for (const auto& directory : { libraryDirectory(), userDirectory })
+        if (directory.isDirectory())
+            for (const auto& file : directory.findChildFiles(ju::File::findFiles, false))
+                if (file.hasFileExtension("wav"))
+                    files.addIfNotAlreadyThere(file);
     files.sort();
     return files;
+}
+
+ju::String sampleLibraryReference(const ju::File& sample)
+{
+    return sample.getParentDirectory() == libraryDirectory()
+        ? "library:" + sample.getFileName() : sample.getFullPathName();
 }
 
 bool isMaster(const te::Track& track)
@@ -127,6 +133,8 @@ public:
         }
         return te::SourceFileReference::findFileFromString(edit, reference);
     }
+
+    void reloadSample() { triggerAsyncUpdate(); }
 
     void audition()
     {

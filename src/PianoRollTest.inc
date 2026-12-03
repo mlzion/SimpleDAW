@@ -100,7 +100,6 @@
         const auto timelineRow = gui.firstRow;
         for (const auto slot : { 5, 3, 7 })
             static_cast<ju::Button*>(gui.navigation[slot])->onClick();
-        static_cast<ju::Button*>(gui.pitchNavigation.back())->onClick();
         if (!check(roll.grid.scale > originalGrid.scale && roll.grid.left > originalGrid.left
                 && roll.grid.top != originalGrid.top && roll.grid.row > originalGrid.row
                 && gui.pixelsPerSecond == timelineScale && gui.viewStart == timelineStart && gui.firstRow == timelineRow,
@@ -113,7 +112,6 @@
         gui.updateControls();
         static_cast<ju::Button*>(gui.navigation[5])->onClick();
         if (!check(gui.pixelsPerSecond > timelineScale && roll.grid.scale > originalGrid.scale
-                && !gui.pitchNavigation.front()->isVisible()
                 && gui.inspectorPulse(clipID, 500.0) == 1.0f && gui.clipPulse(clipID, 1000.0) == 0.0f,
                 "Inspector focus targets Timeline navigation and keeps the original pulse"))
             return false;
@@ -161,8 +159,8 @@
             gui.setViewStart(timelineStart);
             gui.arrangement.mouseDoubleClick(mouse(gui.arrangement, clipPoint, clipPoint, left, 2));
             if (!check(roll.isVisible() && !gui.effectsEditor.isVisible() && gui.effectsEditor.isOpen()
-                    && gui.actionSelection.track == track.itemID && gui.actionSelection.clips.contains(clipID),
-                    "Piano Roll suspends E1 and leaves independent selections in place"))
+                    && gui.actionSelection.tracks.empty() && gui.actionSelection.clips.contains(clipID),
+                    "Piano Roll suspends E1 and retains only the associated clip selection"))
                 return false;
             gesture(key, key);
             gui.play();
@@ -184,10 +182,86 @@
                 "snapped drawing and remembered length"))
             return false;
 
+        const auto originalNotes = notes();
+        const auto notePoint = at(0.13, 60);
+        const auto doublePress = mouse(surface, notePoint, notePoint, left, 2);
+        gesture(notePoint, notePoint);
+        if (!check(notes().size() == 1 && notes().front().id == originalNotes[1].id,
+                   "Draw click deletes only the directly hit note"))
+            return false;
+        gui.useHistory(false);
+        if (!check(notes() == originalNotes, "one Undo restores the deleted note"))
+            return false;
+        gui.useHistory(true);
+        if (!check(notes().size() == 1, "one Redo reapplies deletion"))
+            return false;
+        gui.useHistory(false);
+        roll.mode.setToggleState(true, ju::dontSendNotification);
+        gesture(notePoint, notePoint);
+        surface.mouseDown(doublePress);
+        surface.mouseUp(doublePress);
+        if (!check(notes() == originalNotes, "Select double-click leaves notes intact"))
+            return false;
+        roll.mode.setToggleState(false, ju::dontSendNotification);
+        gui.edit->getUndoManager().beginNewTransaction("Overlapping note fixture");
+        clip->getSequence().addNote(60, te::BeatPosition::fromBeats(0.125),
+                                    te::BeatDuration::fromBeats(0.25), 71, 0, &gui.edit->getUndoManager());
+        const auto overlap = at(0.2, 60);
+        gesture(overlap, overlap);
+        if (!check(notes() == originalNotes, "Draw click deletes only the top overlapping note"))
+            return false;
+        gui.useHistory(false);
+        gui.useHistory(false);
+        roll.mode.setToggleState(false, ju::dontSendNotification);
+        const auto empty = at(1.67, 62);
+        gesture(empty, empty);
+        const auto oneInsertion = notes();
+        surface.mouseDown(mouse(surface, empty, empty, left, 2));
+        surface.mouseUp(mouse(surface, empty, empty, left, 2));
+        if (!check(oneInsertion.size() == 3 && notes() == oneInsertion,
+                   "empty double-click draws only the ordinary first note"))
+            return false;
+        gui.useHistory(false);
+        roll.mode.setToggleState(true, ju::dontSendNotification);
+        const auto lane = roll.canvas().getY() + roll.laneY();
+        gesture({at(0.0, 60).x + 12, lane + 3}, {at(1.1, 64).x, lane + 48});
+        if (!check(roll.selectedNotes().size() == 1 && roll.selectedNotes().front().pitch == 64
+                && gui.trackHasClipContext(*gui.trackAt(midiRow)) && gui.pianoRollHasFocus(),
+                "velocity marquee selects the bar and keeps the parent highlighted under editor focus"))
+            return false;
+
+        const auto isolatedBar = roll.velocityHandle(notes()[0]).getCentre().roundToInt()
+            + roll.canvas().getPosition();
+        for (const auto button : { left, right })
+        {
+            const auto end = isolatedBar.translated(0, 8);
+            surface.mouseDown(mouse(surface, isolatedBar, isolatedBar, button, 2));
+            surface.mouseDrag(mouse(surface, end, isolatedBar, button, 2));
+            surface.mouseUp(mouse(surface, end, isolatedBar, button, 2));
+            if (!check(notes()[0].velocity < originalNotes[0].velocity
+                    && notes()[1].velocity == originalNotes[1].velocity
+                    && roll.selectedNotes().size() == 1 && roll.selectedNotes().front().pitch == 64,
+                       "rapid second press still adjusts an unselected bar with either button"))
+                return false;
+            gui.useHistory(false);
+        }
         gesture(at(0.1, 60), at(0.1, 60), right);
         if (!check(roll.selectedNotes().size() == 2 && gui.canDispatch(Action::copy) && gui.canDispatch(Action::right) && !gui.canDispatch(Action::endPlus),
                    "right click adds a note to selection, with MOVE and single-note SIZE rules"))
             return false;
+        const auto beforeGroupResize = notes();
+        gesture(at(0.49, 60), at(0.74, 60));
+        if (!check(near(notes()[0].length, 0.75) && near(notes()[1].length, 0.75)
+            && near(notes()[1].start, 1.0), "trailing edge resizes both selected notes"))
+            return false;
+        gui.useHistory(false);
+        if (!check(notes() == beforeGroupResize, "one Undo restores both note lengths"))
+            return false;
+        gesture(at(0.1, 60), at(0.1, 60).translated(0, -100), right);
+        if (!check(notes()[0].velocity == 127 && notes()[1].velocity == 127 && roll.selected.size() == 2,
+                   "selected note right-drag adjusts the full group and stops at the velocity ceiling"))
+            return false;
+        gui.useHistory(false);
         const auto original = notes();
         auto* midiTrack = gui.trackAt(midiRow);
         const auto effectID = audioInserts(midiTrack).front()->itemID;
@@ -200,7 +274,7 @@
             return false;
         if (!check(!gui.canDispatch(Action::left), "an out-of-range move is rejected for the whole group"))
             return false;
-        gui.actionSelection.clips = { clipID };
+        gui.actionSelection.setClips({ clipID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.updateControls();
         if (!check(gui.canDispatch(Action::endPlus) && roll.selectedNotes().size() == 2,
@@ -277,6 +351,7 @@
         gui.useHistory(false);
 
         const auto editedPoint = at(1.35, 64);
+        gesture(editedPoint, editedPoint);
         const auto beforeVelocityDrag = roll.selected;
         const auto priorVelocity = notes()[0].velocity;
         const auto rightEnd = editedPoint.translated(0, 16);
@@ -353,8 +428,10 @@
         auto& parentSequence = parent.getSequence();
         constexpr int controller = 11, value = 7500;
         parentSequence.addControllerEvent(beat(2.5), controller, value, nullptr);
+        gui.actionSelection.setClips({ parent.itemID });
+        gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.addTrack(true);
-        gui.actionSelection.clips = { parent.itemID };
+        gui.actionSelection.setClips({ parent.itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.editCursor = parent.getPosition().getEnd() + te::TimeDuration::fromSeconds(1);
         gui.updateControls();
@@ -380,6 +457,26 @@
         };
 
         const auto initial = MidiNoteEditor(*clone).notes();
+        const auto notePoint = roll.grid.bounds(initial.front()).getCentre().roundToInt()
+            + roll.canvas().getPosition();
+        const auto click = [&](int count) {
+            const auto now = ju::Time::getCurrentTime();
+            const auto position = notePoint.toFloat();
+            const ju::MouseEvent event(ju::Desktop::getInstance().getMainMouseSource(), position,
+                ju::ModifierKeys::leftButtonModifier, 0, 0, 0, 0, 0, &roll, &roll,
+                now, position, now, count, false);
+            roll.mouseDown(event);
+            roll.mouseUp(event);
+        };
+        roll.mode.setToggleState(false, ju::dontSendNotification);
+        click(1);
+        if (!check(parentSequence.getNotes().size() == 1 && clonedSequence.getNotes().size() == 1
+                && nonNotesIntact(parent) && nonNotesIntact(*clone), "Draw click deletion follows linked clips"))
+            return false;
+        gui.useHistory(false);
+        if (!check(parentSequence.getNotes().size() == 2 && clonedSequence.getNotes().size() == 2,
+                "one Undo restores the linked deletion"))
+            return false;
         roll.selected = { initial.front().id };
         gui.dispatchAction(UniversalAction::up);
         if (!check(MidiNoteEditor(parent).notes().front().pitch == initial.front().pitch + 1

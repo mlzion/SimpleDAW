@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.25.1 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.26.4 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -16,6 +16,10 @@ include(cmake/JuceDeviceSelector.cmake)
 include(cmake/RestoreTracktionOverlap.cmake)
 include(cmake/TracktionLiveMidi.cmake)
 include(cmake/TracktionDrumMaster.cmake)
+include(cmake/TracktionLinuxAudio.cmake)
+include(cmake/TracktionLoopStart.cmake)
+include(cmake/TracktionProjectMedia.cmake)
+include(cmake/TracktionMetronome.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
 
@@ -64,6 +68,12 @@ if(MSVC)
 endif()
 target_link_libraries(SimpleDAW PRIVATE tracktion::tracktion_engine juce::juce_audio_utils)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    option(SIMPLEDAW_LINUX_JACK "Enable the host JACK provider on Linux" ON)
+    if(SIMPLEDAW_LINUX_JACK)
+        find_path(SIMPLEDAW_JACK_INCLUDE_DIR jack/jack.h REQUIRED)
+        target_include_directories(SimpleDAW PRIVATE "${SIMPLEDAW_JACK_INCLUDE_DIR}")
+        target_compile_definitions(SimpleDAW PRIVATE JUCE_JACK=1)
+    endif()
     target_link_libraries(SimpleDAW PRIVATE atomic)
 endif()
 if(SIMPLEDAW_ASIO_SDK)
@@ -90,6 +100,7 @@ if(BUILD_TESTING)
     add_test(NAME main_gui COMMAND SimpleDAW --gui-test)
     add_test(NAME gui_corrections COMMAND SimpleDAW --correction-test)
     add_test(NAME universal_actions COMMAND SimpleDAW --uat-test)
+    add_test(NAME direct_editing COMMAND SimpleDAW --direct-editing-test)
     add_test(NAME effects_foundation COMMAND SimpleDAW --effects-foundation-test)
     add_test(NAME midi_import COMMAND SimpleDAW --midi-import-test)
     add_test(NAME midi_inspector COMMAND SimpleDAW --midi-inspector-test)
@@ -102,7 +113,7 @@ if(BUILD_TESTING)
     add_test(NAME drum_master COMMAND SimpleDAW --drum-master-test)
     add_test(NAME device_setup COMMAND SimpleDAW --device-setup-test)
     add_test(NAME piano_roll COMMAND SimpleDAW --piano-roll-test)
-    set_tests_properties(project_round_trip main_gui gui_corrections universal_actions
+    set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
         effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
         inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll
         PROPERTIES TIMEOUT 60)
