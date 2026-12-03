@@ -7,7 +7,7 @@ Owner acceptance is pending. Synthetic audio and MIDI fixtures exercise repeatab
 - Build revision `e7ec4ca4cdaf4e8c20c8bd899a1307736a17bf7a`, including application commit `210fdcf`. The AppImage embeds the build revision, and the archive includes the same SimpleDAW revision and the pinned JUCE and Tracktion sources.
 - The Ubuntu 22.04 GCC 12 Linux build passed all 18 CTests. Hosted audio tests passed all eight playback and recording transport combinations. The same suite exercised the new loop boundaries, timeline follow, group track and lane reorder, Inspector layout, and project/resource fixtures.
 - The packaged X11 fixture passed New and Open cancellation stress, managed New and Save As, existing project Open, audio and MIDI import, export to Exports, custom drum sample assignment and missing sample relinking. Packaged ALSA fixtures passed output and duplex with a software PCM. The combined Metronome & Count-in window opened in a native X11 smoke check.
-- Download the owner package from the task's Cloud workspace. There is no separate published retention deadline. Download availability depends on workspace retention.
+- The owner package is hosted on GitHub with no scheduled expiration. [WF4 Linux ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/51d6e2fee5d5714fe5c3cd1d7b265e8bf710488a/SimpleDAW-v0.26.4-Linux-x86_64-WF4.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/51d6e2fee5d5714fe5c3cd1d7b265e8bf710488a/SimpleDAW-v0.26.4-Linux-x86_64-WF4.zip.sha256)
 - Windows CI was not dispatched. The draft PR is still open and owner acceptance is pending. WF4A through WF4D were developed in the integration checkout and consolidated into one application commit.
 
 ## Requirement checks
