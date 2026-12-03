@@ -2,7 +2,7 @@
 
 ## v0.26.4 — WF2 awaits owner acceptance
 
-WF2 W08–W16 is implemented on draft PR #33 from closeout `932e200` and accepted WF1B application baseline `63e0d7e`. Candidate `2d6eec8` passed all 18 Linux CTests plus packaged native, audio, recovery and chooser regression checks. The approved musical editor gestures and W03 conventions carry forward. The accepted baseline has no native SoundFont chooser. [Compliance matrix, download and owner checklist](docs/testing/wf2.md)
+WF2 W08–W16 and the two owner-approved amendments are implemented on draft PR #33 from closeout `932e200` and accepted WF1B application baseline `63e0d7e`. Updated Linux candidate `f2cd4da` passed all 18 CTests and packaged interaction, audio, startup recovery and file chooser checks. Recent Projects and configurable default folders are included. The accepted baseline has no native SoundFont chooser. [Compliance matrix, GitHub download and owner checklist](docs/testing/wf2.md)
 
 ## v0.26.4 — WF1B accepted
 
