@@ -25,6 +25,7 @@ Branch: `design-sandbox`
 | IDEA-003 | Shapeable Automation Clips for Tremolo / Vibrato | Automation Editor / audio and MIDI modulation; after core DAW operational | PROPOSED | Place movable, resizable modulation clips on automation lane; shape rate and depth over time; design details pending. |
 | IDEA-004 | MIDI Step Sequencer / Arpeggiator | MIDI editing / post-core DAW | PROPOSED | Reuse Drum Pattern Editor concepts; manual and automatic sequencing; capture to MIDI clip. |
 | IDEA-005 | Recent Projects | File menu / pre-release application polish | APPROVED | Six recent projects directly in File; promoted as WF2-RP01. |
+| IDEA-006 | Drum Pattern Library | Master Drum Track / workflow enhancement | APPROVED | Independent reusable pattern files; default-kit audition; GM-based mapping. |
 
 ## Implementation phase index
 
@@ -60,6 +61,12 @@ This index groups sandbox ideas by **recommended** phase for future planning. A 
 | --- | --- | --- | --- |
 | [IDEA-005 — Recent Projects](#idea-005--recent-projects-2026-11-26) | APPROVED | [WF2-RP01](https://github.com/mlzion/SimpleDAW/blob/integration/v0.26.4-wf1a/docs/specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects) | Authorized on PR #33 |
 
+### Workflow Enhancements — Drum Pattern Library
+
+| Idea | Sandbox status | Canonical spec | Implementation |
+| --- | --- | --- | --- |
+| [IDEA-006 — Drum Pattern Library](#idea-006--drum-pattern-library-2026-12-02) | APPROVED | Not promoted | Not authorized; exact phase pending |
+
 ### Unscheduled / awaiting phase assignment
 
 No ideas currently assigned.
@@ -75,6 +82,7 @@ Use the same idea ID throughout discussion, specification promotion, implementat
 | IDEA-003 | Not promoted | Not authorized | — | — | Proposed; revisit after core DAW completion |
 | IDEA-004 | Not promoted | Not authorized | — | — | Proposed; post-core design and reuse review pending |
 | IDEA-005 | [WF2-RP01](https://github.com/mlzion/SimpleDAW/blob/integration/v0.26.4-wf1a/docs/specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects) | Owner-authorized in WF2 | PR #33 | Owner acceptance pending | Promoted and implemented |
+| IDEA-006 | Not promoted | Not authorized | — | — | Sandbox approved; mapping and preview feasibility pending |
 
 When an idea progresses, record the canonical spec document and section, promotion PR/commit, explicit implementation authorization, implementation PR/commit, release version, and acceptance result. Never label an idea implemented solely because its sandbox status is APPROVED. Preserve history after delivery rather than removing completed ideas.
 
@@ -195,6 +203,28 @@ Add an entry for each idea with its ID, date, status, scope, behavior, tradeoffs
 **Open item:** WF2 owner live acceptance.
 
 **Authority:** The owner authorized immediate implementation in WF2 on draft PR #33.
+
+### IDEA-006 — Drum Pattern Library (2026-12-02)
+
+**Status:** APPROVED (sandbox only)  
+**Subsystem:** Master Drum Track / Drum Pattern Editor / application folder preferences  
+**Recommended phase:** General workflow enhancement, ahead of advanced post-core ideas; exact phase and release remain unassigned.
+
+**Intent:** Save individual Master Drum clips as independent pattern files for reuse in later projects, building a personal library of grooves, fills, intros and endings.
+
+**Approved high-level behavior:**
+- Save Pattern and Load/Insert Pattern workflow with a dedicated, configurable Default Drum Pattern Folder in Settings. Support user-organized subfolders and portable files independent of project storage.
+- Preserve musical pattern length, hits, velocities, subdivisions and GM drum note assignments. Save rhythm data, not samples or complete kit configuration. Inserted patterns follow the destination project's tempo.
+- Provide Preview/Audition and Stop controls before insertion. Audition always uses the bundled default drum sample set, not the current project's kit, and must work without an existing Master Drum Track. Preview must not modify the project or its kit.
+- Proposed audition behavior: loop at the current project tempo, independently of the main transport. Confirm implementation details during design.
+- Match instruments by GM note assignment rather than lane position or sample filename. Identify missing instruments before insertion. Manual substitution or adding missing lanes are candidate resolutions; exact policy remains open.
+- Preserve distinct source lanes where multiple lanes share a GM note; resolve ambiguous mappings explicitly during detailed design rather than silently losing or duplicating hits.
+
+**Technical prerequisites and open decisions:** Define versioned pattern file format, insertion position and undo behavior, mapping for missing/duplicate GM assignments, audition transport isolation, and default audition sample coverage. The current bundled sample set must be reviewed; full supported GM coverage is a desired future capability, not an existing verified asset. Define behavior for unsupported notes without silently omitting hits. Exact browser UI and file extension remain open.
+
+**Out of scope:** Saving/loading complete drum kit configurations may be considered separately later; not part of this initial library.
+
+**Authority:** Sandbox approval only. No canonical specification changes, active branch changes, or Codex implementation authorization.
 
 ## Promotion log
 
