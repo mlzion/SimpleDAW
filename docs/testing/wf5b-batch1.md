@@ -1,0 +1,20 @@
+# WF5B Batch 1 Linux acceptance
+
+Baseline `e7ec4ca`. This candidate covers the standardized Compressor/Reverb editor, shared presets and meters, and Inspector/track meter refinements. Native insert routing and processing remain the baseline. W21 playback start, W24 engine-timed handoff, WF3 instruments and all existing deferred requirements carry forward.
+
+## Owner live checklist
+
+| ID | Check | Expected |
+| --- | --- | --- |
+| B1-01 | Open two instances via the Inspector, switch tracks and switch editors. Resize the window and change display scaling. | The existing slide-up workflow and target identity are retained. Titles, vertical 28 px bars, hollow rectangular handles and numeric fields remain legible at normal and minimum size. Report geometry, spacing and color preferences. |
+| B1-02 | Drag each effect's parameters and type values with units. Try Enter, click away, Escape, invalid text, an out-of-range value, and double-click reset. | Matching DSP effect and readout. Enter and valid focus loss commit once. Escape cancels. Invalid input restores the prior value and out-of-range values clamp. Reset returns to the native default. |
+| B1-03 | Bypass while playing and edit parameters while bypassed. Re-enable, Stop, Undo and Redo. | BYPASSED is explicit and controls remain editable. Native values and per-effect identity persist. A drag, entry or reset is one history step. |
+| B1-04 | Apply Factory settings for Compressor and Reverb, edit one control, then Undo and Redo. | Recall changes the relevant parameters together. A star marks changes from the selected settings. One Undo reverses one recall. Listen to the differences at matched output level. |
+| B1-05 | Save a custom preset and try saving again under its name or a factory name. Create/open another project and recall the user preset. Reopen a saved project under a different application settings profile. | User preset is available across projects. Duplicate/factory name is protected. Saved project retains actual parameter values and shows the saved preset name and modified state from its own snapshot. |
+| B1-06 | Drive Compressor above threshold, change makeup gain and bypass. Test mono and stereo sources. | Input and output respond at the selected insert and dry bypass matches. Gain reduction reacts to compression independent of makeup and reads zero in bypass. Native graph channel count governs mono/stereo display. |
+| B1-07 | Change Reverb output using Wet and Dry. Bypass while signal is present and reopen the editor. | Input shows incoming audio, output reflects the mix or dry passthrough. Editor meters resume when opened. |
+| B1-08 | Drive a loud signal, lower the level, and click the clip indicators in the Effects Editor, Inspector and track row. | Green/amber/red and 0 dBFS marker are clear. Red stays latched until reset and re-latches when overloaded again. Inspector remains horizontal; track layout is retained. |
+| B1-09 | Save, reopen, play and export a project containing Compressor and Reverb. | Values, order, bypass and separation between instances persist. Check for discontinuities or performance issues while editing, metering and monitoring. |
+| B1-10 | Verify checksums, launch the AppImage using the installed desktop environment, and check playback and audio setup. | Package opens and behaves consistently with the accepted baseline. Record Linux distribution, backend, rate, buffer and display setup. Use extract-and-run when FUSE is unavailable. |
+
+Current factory snapshots use Gentle, Vocal and Firm for Compressor, and Small Room, Large Room and Hall for Reverb. The Reverb snapshots share the native algorithm. A distinct Plate requires a separate qualified backend. The new horizontal Inspector meter aggregates the existing track meter's channels. Track rows retain their compact size, so numerical readouts and scale labels are available in the Inspector rather than each track row. Meter retrofits for the deferred Mixer and instruments follow their respective scopes.

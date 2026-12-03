@@ -306,7 +306,7 @@
         ~Meter() { if (source != nullptr) source->removeClient(client); }
         ju::WeakReference<te::LevelMeasurer> source;
         te::LevelMeasurer::Client client;
-        float level = 0.0f;
+        MeterReading reading;
     };
 
 public:
@@ -481,6 +481,11 @@ public:
         inspectorViewport.setScrollBarThickness(22);
         inspectorControls.addMouseListener(this, true);
         inspectorControls.addAndMakeVisible(inspectorMeter);
+        inspectorMeter.onReset = [this] {
+            if (auto found = meters.find(inspectorMeterTrack); found != meters.end())
+                found->second->reading.resetPeak();
+            arrangement.repaint();
+        };
         for (auto* control : inspectorButtons)
             inspectorControls.addAndMakeVisible(control);
         inspectorControls.addChildComponent(inspectorName);
@@ -886,7 +891,7 @@ public:
             layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1], trackInputButtons[1] },
                       trackControls.removeFromTop(38));
             auto fader = trackControls.removeFromTop(120);
-            inspectorMeter.setBounds(fader.removeFromLeft(14).reduced(2));
+            inspectorMeter.setBounds(fader.removeFromBottom(40).reduced(2));
             inspectorVolume.setBounds(fader);
             inspectorPan.setBounds(trackControls.removeFromTop(36));
             for (auto& eq : inspectorEQ)
@@ -5972,7 +5977,7 @@ private:
                 auto db = -100.0f;
                 for (int ch = 0; ch < meter->client.getNumChannelsUsed(); ++ch)
                     db = ju::jmax(db, meter->client.getAndClearAudioLevel(ch).dB);
-                meter->level = ju::jmax(meter->level - 0.035f, ju::jlimit(0.0f, 1.0f, (db + 60.0f) / 60.0f));
+                meter->reading.update(db, 1.0f / 30.0f);
             }
     }
 
@@ -6133,10 +6138,7 @@ private:
         g.setColour(ju::Colours::black);
         g.fillRect(meter);
         if (auto found = meters.find(track.itemID); found != meters.end())
-        {
-            g.setColour(ju::Colours::limegreen);
-            g.fillRect(meter.withWidth(ju::roundToInt(meter.getWidth() * found->second->level)));
-        }
+            found->second->reading.paint(g, meter, false);
         g.setColour(colour.withMultipliedBrightness(selected ? 0.95f : 0.45f));
         g.fillRect(body.removeFromLeft(7));
         if (drumMaster::isLane(track) && missingDrumSample(track))
@@ -6989,6 +6991,17 @@ private:
         const auto y = rowTop(row);
         auto* track = event.y >= rulerHeight ? trackAt(row) : nullptr;
         const auto hitTrack = track && trackBounds(y, rowHeight(row)).contains(event.getPosition());
+        if (!toggle && hitTrack)
+        {
+            auto meterBounds = trackPaintBounds(*track, y, rowHeight(row)).withTrimmedRight(24).reduced(5, 3);
+            if (meterBounds.removeFromBottom(8).contains(event.getPosition()))
+                if (auto found = meters.find(track->itemID); found != meters.end() && found->second->reading.overload)
+                {
+                    found->second->reading.resetPeak();
+                    updateControls();
+                    return;
+                }
+        }
         if (toggle)
         {
             arrangementRightPress = true;
@@ -7575,11 +7588,16 @@ private:
         for (auto* control : trackInspectorToggles)
             control->setVisible(inspectorTrack != nullptr);
         inspectorMeter.setVisible(inspectorTrack != nullptr);
+        inspectorMeterTrack = inspectorTrack ? inspectorTrack->itemID : te::EditItemID{};
         if (inspectorTrack)
         {
             const auto found = meters.find(inspectorTrack->itemID);
-            inspectorMeter.level = found != meters.end() ? found->second->level : 0.0f;
-            inspectorMeter.repaint();
+            const auto reading = found != meters.end() ? found->second->reading : MeterReading{};
+            if (reading != inspectorMeter.reading.front())
+            {
+                inspectorMeter.reading.front() = reading;
+                inspectorMeter.repaint();
+            }
         }
         auto* volume = inspectorTrack ? inspectorTrack->getVolumePlugin() : nullptr;
         for (auto* control : { &inspectorVolume, &inspectorPan })
@@ -7874,19 +7892,10 @@ private:
     InspectorEffectsModel inspectorEffectsModel { *this };
     ju::ListBox inspectorEffects;
     std::vector<ju::Component*> effectButtons;
-    struct InspectorMeter final : ju::Component
-    {
-        float level = 0;
-        void paint(ju::Graphics& g) override
-        {
-            g.fillAll(ju::Colour(0xff171717));
-            g.setColour(ju::Colours::limegreen);
-            g.fillRect(getLocalBounds().withTrimmedTop(ju::roundToInt(getHeight() * (1.0f - level))));
-        }
-    };
     ju::Component inspectorControls;
     ju::Viewport inspectorViewport;
-    InspectorMeter inspectorMeter;
+    LevelMeter inspectorMeter { "Track peak", false };
+    te::EditItemID inspectorMeterTrack;
     ju::Label inspectorName, inspectorLoopCount;
     std::unique_ptr<ju::TextButton> drumKitButton;
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
@@ -7900,7 +7909,7 @@ private:
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
     ju::ImageComponent outgoingEditor;
-    EffectsEditor effectsEditor { [this] { return edit.get(); }, [this] { closeEffectsEditor(); } };
+    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); } };
     PianoRoll pianoRoll;
     DrumEditorSurface drumEditor { *this };
     te::EditItemID drumPatternID;
