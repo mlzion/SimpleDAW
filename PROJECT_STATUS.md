@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF4 implementation
+
+WF4 is authorized on the existing draft integration branch. W21–W32 implementation and Linux verification are tracked in the WF4 records. The owner hardware and visual acceptance pass remains pending. [Scope and implementation](docs/specifications/wf4-transport-project-gui.md) · [Verification and owner checklist](docs/testing/wf4.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+
 ## v0.26.4 — WF2 accepted
 
 The owner accepted WF2 CB1 build `55e2c9d`, including W11 MIDI Synth discovery and W15 track heights. The original `f2cd4da` live run recorded 33/35 PASS. The corrective retest closed both failures, with no outstanding owner-reported failures. W08–W16, Recent Projects, default folders and the user drum library are accepted. The Four Oscillator and SoundFonts folder preference remain in the baseline. The SoundFont renderer, chooser and instrument interface move to WF3. The WF4 handoff is ready for authorization. [Acceptance records and checksums](docs/testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF4 handoff](docs/specifications/README.md#wf4-handoff)

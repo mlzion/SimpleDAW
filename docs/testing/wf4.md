@@ -1,0 +1,27 @@
+# WF4 Linux verification and owner checklist
+
+Owner acceptance is pending. Synthetic audio and MIDI fixtures exercise repeatable transport and persistence behavior. Audio interface and MIDI device checks require owner hardware.
+
+| Item | Automated coverage | Owner acceptance |
+| --- | --- | --- |
+| W21 | Hosted Linux playback starts around both loop boundaries, including the final 100 ms, with loop both enabled and disabled. | **Audio hardware, visual.** Start inside and outside the loop, hear the wrap, Stop and verify the edit cursor stays put. Repeat loop recording. |
+| W22 | Project preferences test covers dirty state, Undo to the saved checkpoint, Redo, and Cancel. | **Visual.** Check title asterisk, Save/Discard/Cancel on New, Open and Exit, and failed save. Select, scroll, zoom and operate transport with a clean project. |
+| W23 | Hosted transport exercises metronome toggle states. | **Audio hardware.** Hear regular and accented clicks, change volume, toggle while rolling, try 4/4 and 6/8, and verify recorded/exported material contains only project or input audio. |
+| W24 | Hosted start matrix covers four toggle combinations for each transport action, plus Stop cancelling recording preroll at project start. | **Audio and MIDI hardware.** Verify all eight combinations, 1–4 bars, click and monitoring levels, audible project start, clean MIDI and audio starts, Stop, and only the first loop pass. **Visual.** Verify the count takes over the time display and the timeline remains stationary. |
+| W25 | Managed creation and Save As exercise spaced paths, reused references, relative WAV paths, backups and a naming conflict. Baseline project, clone, drum and MIDI tests continue to exercise serialization. | **Audio hardware and filesystem.** Record into Audio, relink WAVs safely, Save As a legacy project with custom samples, open an independently copied project, and inspect the directories and export default. |
+| W26 | Preference persistence, reserved directories, duplicates in Recent Projects, naming conflict, offline root and retry. | **Visual and removable drive.** Choose a root with spaces under a mounted drive, open its choosers, restart, unplug, retry after remount, and verify files stay in place when changing roots. |
+| W27 | Arrangement transport tests exercise playback and loop starts. | **Visual, audio hardware.** Watch the cursor during playback, recording and loop wrap. Verify the view scrolls while zoom and selections stay fixed. |
+| W28 | Direct-editing test verifies width, alignment and visibility when closed. | **Visual.** Resize the Inspector, then close and reopen it from its bottom-toolbar switch. |
+| W29 | Direct-editing test verifies transaction description and Undo. JUCE owns redo storage and truncation. | **Visual.** Expand history, inspect ordering and dimmed redo commands, verify outside click dismisses, and execute a new edit after Undo. |
+| W30 | GUI, Piano Roll and Drum Pattern Editor regression checks exercise zoom/navigation and edit data retention. | **Visual.** Zoom the three workspaces with and without selections, then during playback. Verify selected tracks or lanes are centered, height settings survive and playback follow takes precedence. |
+| W31 | Existing pulse phase assertions cover the shared modulation. | **Visual.** Compare Record, Play, Pause, Loop, Metronome and Count-in in inactive, active and disabled states. Compare active pulse phase with the track and clip highlights. |
+| W32 | Direct-editing test exercises grouped sibling movement and one-step Undo. | **Visual.** Reorder ordinary tracks, a multi-selection, the Drum Master group, and drum lanes. Try invalid cross-parent destinations and cancel. Inspect routing, numbering, selection, and the retained UAT Move controls. |
+
+## Known qualification limits
+
+- Count-in clicks are sample-clocked. The message thread observes completion on the existing 30 Hz GUI update and invokes the Tracktion transport from the stored target. The handoff can add up to one GUI update interval under normal scheduling, with additional delay under load. Sample-accurate handoff across the countdown boundary is unqualified.
+- Save As starts a new project session. A failed destination stays inactive and can remain on disk with the copied files. Existing project files and referenced media remain available.
+- The UAT Move controls are retained for fixed fine-positioning and until the direct-manipulation gate is complete.
+- Linux/Windows project portability uses relative paths with portable separators. Windows execution, physical audio and MIDI, Plasma Wayland and third-party Linux VST3 qualification remain open.
+
+[Approved scope and Move inventory](../specifications/wf4-transport-project-gui.md)

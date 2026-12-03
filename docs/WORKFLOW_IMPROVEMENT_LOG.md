@@ -43,3 +43,7 @@ The owner recorded 33/35 PASS on `f2cd4da` and accepted both W11 and W15 on CB1 
 [WF2 specification](specifications/wf2-interface-cleanup.md) · [Per-item verification and owner checklist](testing/wf2.md)
 
 WF2-RP01 adds the owner-approved six-entry Recent Projects menu. Default folder preferences and the user drum library move into WF2 from WF4. SoundFont rendering, chooser integration and the instrument interface are deferred to WF3. Automatic project folder creation and media management await WF4 authorization. The W01–W29 numbering is unchanged. [Scope amendments](specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects)
+
+## WF4 workflow register
+
+The authorized W21–W32 register assigns work to WF4A through WF4D. It records implementation, the retained Move controls, and owner acceptance coverage. The historical WF0 register recovery remains outstanding. [WF4 requirements](specifications/wf4-transport-project-gui.md#approved-requirements-and-implementation) · [Verification](testing/wf4.md)

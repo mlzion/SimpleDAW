@@ -70,7 +70,7 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF2 W08–W16 | Accepted by the owner on Linux CB1 build `55e2c9d`. The original `f2cd4da` run recorded 33/35 PASS; CB1 closed W11 and W15. [Verification and owner acceptance](../testing/wf2.md). |
 | WF2 scope amendments | WF2-RP01 and configurable default folders, including a user drum library, passed owner acceptance on `f2cd4da` and passed packaged regression in CB1. Automatic project folder creation and media management remain in WF4. [Specification](wf2-interface-cleanup.md#wf2-rp01-recent-projects) |
 | WF3 | SoundFont rendering, application-owned chooser integration and the instrument interface are deferred here. The accepted Four Oscillator and folder preference carry forward. |
-| WF4 | Handoff prepared. Automatic project folder creation and media management await authorization. [WF4 handoff](#wf4-handoff) |
+| WF4 | W21–W32 authorized. The integration branch tracks transport, managed projects, GUI and direct manipulation. [WF4 scope and implementation](wf4-transport-project-gui.md) |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
 - **Baseline:** Accepted WF2 source `55e2c9d` and its Linux artifact carry forward. The WF1B baseline remains recorded. [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
@@ -79,6 +79,8 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 - **Historical records:** Recover the original WF0 audit and authoritative W01–W29 workflow register when available. Preserve the partial register and existing acceptance history. [Workflow register](../WORKFLOW_IMPROVEMENT_LOG.md)
 
 ## WF4 handoff
+
+The owner authorized W21–W32 after the WF2 closeout. The WF4 specification supersedes the historical handoff requirements below. [WF4 scope and implementation](wf4-transport-project-gui.md)
 
 Start from the accepted WF2 application baseline `55e2c9d` and the documentation closeout on the integration branch. The remaining WF4 scope carried forward from WF2 is automatic project folder creation and project media management. Confirm the authoritative WF4 requirements before implementation.
 
