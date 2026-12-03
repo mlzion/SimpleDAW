@@ -75,3 +75,13 @@ Develop E1 in an isolated branch and PR while Windows UAT proceeds separately. D
 ## 10. Open questions / deferred reviews
 PENDING: actual Tracktion effect API inventory; reverb parameter mapping and Plate viability; exact preset parameter values; GUI layout details; LFO+automation arithmetic and bounds; amp and instrument exact DSP/assets/licenses; how user presets are stored; full effect-chain multi-instance behavior.
 DEFERRED: Review 6 EQ and detailed controls for compressor, limiter, and other effects until E1 foundation is tested.
+
+## WF5B and WF5C Master Design amendment
+
+The owner accepts the WF5A research and approves the revised development roadmap. WF5B prioritizes Tracktion native DSP, pinned JUCE and existing bundled dependencies. Clean Boost, Soft Overdrive, Mid-Boost Overdrive, Hard Distortion and Fuzz are part of the effects development inventory. ySFX research is retained for future reference. Production ySFX integration, a custom DSP architecture and independent plugin development are deferred. [WF5A research](../research/wf5a-runtime-qualification.md)
+
+The accepted Effects Editor refinement uses reusable JUCE controls in the existing slide-up workspace and Inspector flow. Use wide bars approximately 24–32 logical pixels tall, outlined hollow rectangular handles initially, colored value fill, centered titles above, direct numerical entry and centered unit-bearing readouts below, double-click reset, consistent typography and spacing, state styling, and common preset and bypass controls. Support logarithmic and bipolar scaling. Apply the design to the existing Compressor and Reverb first and obtain live owner acceptance before expanding the library. Design for reuse by future amp, instrument and mixer surfaces. Use efficient event-driven rendering. Final dimensions, spacing and colors remain subject to live acceptance. [WF5B implementation plan for review](../tasks/wf5b-native-effects-plan.md)
+
+WF5C planning limits the curated amplifier library to four to six models. The five approved sound targets for planning are **American Clean**, **British Plexi**, **British Class A**, **Modern High Gain**, and **Vintage Bass**. Plan one common cabinet IR system independently selectable from the amp model, with cabinet bypass. Model implementation, licensing, IR assets and performance qualification remain WF5C decisions. External VST3 support is the next major priority after amplifier development. This sequence preserves existing VST3 behavior.
+
+Linux leads development and acceptance, with Windows compatibility retained. W21, W24, deferred WF3 and existing carry-forward requirements remain in scope for their assigned work. WF5B production coding starts after review and approval of its implementation plan.
