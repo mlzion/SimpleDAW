@@ -7,6 +7,7 @@
 #include <memory>
 #include <array>
 #include <cstdio>
+#include <filesystem>
 #include <numeric>
 #include <set>
 #include <thread>
@@ -36,6 +37,7 @@ public:
     }
 };
 
+const ju::Identifier managedProjectProperty("simpleDawManagedProject");
 const ju::Identifier midiVelocityProperty("simpleDawMidiVelocity");
 const ju::Identifier midiTransposeProperty("simpleDawMidiTranspose");
 
@@ -444,6 +446,8 @@ private:
     {
         if (!edit)
             report("Create or open a project first");
+        else if (countInPending())
+            report("Stop the count-in first");
         else if (edit->getTransport().isRecording())
             report("Stop recording first");
         else if (edit->getTransport().isPlaying())
@@ -455,6 +459,9 @@ private:
 
     void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action, DefaultFolder folder)
     {
+        const auto directory = chooserFolder(folder);
+        if (directory == ju::File{})
+            return;
 #if JUCE_LINUX
         jassert(ju::MessageManager::getInstance()->isThisTheMessageThread());
         if (chooser)
@@ -463,7 +470,7 @@ private:
         // The internal chooser stays in this component's peer on Linux, so
         // opening it does not map another compositor-managed X11 window.
         chooser = std::make_unique<ju::FileChooser>(title,
-            chooserFolder(folder), filter, false, false, this);
+            directory, filter, false, false, this);
         const ju::Component::SafePointer<MainGui> owner(this);
         chooser->launchAsync(flags, [owner, action = std::move(action)](const ju::FileChooser& dialog) {
             // The pinned JUCE implementation still holds its modal component
@@ -479,7 +486,7 @@ private:
         });
 #else
         chooser = std::make_unique<ju::FileChooser>(title,
-            chooserFolder(folder), filter);
+            directory, filter);
         chooser->launchAsync(flags, [action = std::move(action)](const ju::FileChooser& dialog) {
             if (auto file = dialog.getResult(); file != ju::File{})
                 action(file);
@@ -499,7 +506,7 @@ private:
             }, DefaultFolder::projects);
     }
 
-    bool openProjectFile(const ju::File& file, bool create)
+    bool openProjectFile(const ju::File& choice, bool create)
     {
         if (edit && !ready())
             return false;
@@ -507,8 +514,9 @@ private:
             report(message);
             return false;
         };
-        if (create && file.exists())
-            return fail("Choose a new project filename");
+        const auto file = create ? managedProjectFile(choice) : choice;
+        if (create && file.getParentDirectory().exists())
+            return fail("Choose a new project folder name");
         if (!create)
         {
             if (!file.existsAsFile())
@@ -520,11 +528,16 @@ private:
         if (!confirmProjectChanges())
             return false;
 
+        if (create && !reserveProjectFolder(file.getParentDirectory()))
+            return false;
         auto next = create ? te::createEmptyEdit(engine, file) : te::loadEditFromFile(engine, file);
         if (!next)
             return fail("Could not open project");
         if (create)
+        {
+            next->state.setProperty(managedProjectProperty, true, nullptr);
             next->ensureNumberOfAudioTracks(1);
+        }
         if (!drumMaster::provision(*next, create))
             return fail("Could not prepare the Master Drum Track");
         if (create && !te::EditFileOperations(*next).save(false, true, false))
@@ -536,10 +549,44 @@ private:
         return true;
     }
 
+    ju::ValueTree comparableProjectState() const
+    {
+        auto state = edit->state.createCopy();
+        const auto transport = state.getChildWithName(te::IDs::TRANSPORT);
+        if (transport.isValid())
+            state.removeChild(transport, nullptr);
+        for (const auto& property : { te::IDs::lastSignificantChange, te::IDs::modifiedBy, te::IDs::appVersion })
+            state.removeProperty(property, nullptr);
+        return state;
+    }
+
     bool hasProjectChanges()
     {
         edit->getUndoManager().dispatchPendingMessages();
-        return edit->hasChangedSinceSaved();
+        return !comparableProjectState().isEquivalentTo(savedProjectState);
+    }
+
+    void setSavedProjectCheckpoint()
+    {
+        savedProjectState = comparableProjectState();
+        projectTitleRevision = {};
+        updateProjectTitle(true);
+    }
+
+    void updateProjectTitle(bool force = false)
+    {
+        auto* window = findParentComponentOfClass<ju::DocumentWindow>();
+        if (!edit || !window)
+            return;
+        edit->getUndoManager().dispatchPendingMessages();
+        const auto revision = edit->getTimeOfLastChange();
+        if (!force && revision == projectTitleRevision)
+            return;
+        const auto dirty = hasProjectChanges();
+        projectTitleRevision = edit->getTimeOfLastChange();
+        const auto title = ju::String(applicationTitle) + " - " + projectFile.getFileName() + (dirty ? "*" : "");
+        if (window->getName() != title)
+            window->setName(title);
     }
 
     bool confirmProjectChanges()
@@ -554,7 +601,7 @@ private:
 
         const int choice = ju::AlertWindow::showYesNoCancelBox(ju::MessageBoxIconType::QuestionIcon,
             "Unsaved changes", "Save changes to " + projectFile.getFileName() + "?",
-            "Save", "Don't Save", "Cancel", this);
+            "Save", "Discard", "Cancel", this);
         return choice == 2 || (choice == 1 && save());
     }
 
@@ -733,7 +780,7 @@ private:
         ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon, "Audio Monitoring Report", detail);
     }
 
-    void record()
+    void record(bool afterCountIn = false)
     {
         if (!ready())
             return;
@@ -761,9 +808,17 @@ private:
                 }
         if (armed)
         {
+            if (managedProject())
+                if (const auto result = prepareProjectDirectories(projectFile.getParentDirectory()); result.failed())
+                    return report(result.getErrorMessage());
             pianoRoll.stopAudition();
             pianoRoll.cancelGesture();
-            edit->getTransport().record(false);
+            auto& transport = edit->getTransport();
+            const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : transport.getPosition();
+            if (!afterCountIn && beginCountIn(PendingTransport::recording, target))
+                return;
+            edit->setCountInMode(te::Edit::CountIn::none);
+            transport.record(false);
             updateControls();
             report(edit->getTransport().isRecording() ? "Recording" : "Could not start recording");
             return;
@@ -777,6 +832,8 @@ private:
         if (!edit)
             return;
 
+        const bool cancelled = countInPending();
+        cancelCountIn();
         if (auto* master = drumMaster::find(*edit); master && master->isProcessing(false))
             for (auto* lane : drumMaster::lanes(*master))
                 if (auto* sampler = drumMaster::sampler(*lane))
@@ -785,6 +842,8 @@ private:
         edit->getTransport().stop(false, false);
         edit->getTransport().setPosition(editCursor);
         paused = false;
+        if (cancelled)
+            report("Count-in cancelled");
         if (recording)
         {
             edit->markAsChanged();
@@ -797,9 +856,32 @@ private:
         if (!ready())
             return false;
 
+        if (managedProject())
+        {
+            const auto directory = projectFile.getParentDirectory();
+            const auto result = prepareProjectDirectories(directory);
+            if (result.failed())
+            {
+                report(result.getErrorMessage());
+                return false;
+            }
+            if (projectFile.existsAsFile())
+            {
+                const auto backup = directory.getChildFile("Backups").getNonexistentChildFile(
+                    projectFile.getFileNameWithoutExtension(), projectFile.getFileExtension());
+                if (!copyWithoutReplacing(projectFile, backup))
+                {
+                    report("Could not back up the current project file");
+                    return false;
+                }
+            }
+        }
         const bool saved = te::EditFileOperations(*edit).save(false, true, false);
         if (saved)
+        {
+            setSavedProjectCheckpoint();
             rememberProject(projectFile);
+        }
         report(saved ? "Project saved" : "Could not save project");
         return saved;
     }
@@ -823,8 +905,11 @@ private:
                     {
                         if (const auto error = placementError(TrackType::audio, *track); error.isNotEmpty())
                             return warnPlacement(error);
+                        const auto adopted = adoptProjectMedia(file, "Audio");
+                        if (adopted == ju::File{})
+                            return;
                         edit->getUndoManager().beginNewTransaction("Import audio");
-                        report(insertAudio(*track, file, start) ? "WAV imported" : "Could not import WAV");
+                        report(insertAudio(*track, adopted, start) ? "WAV imported" : "Could not import WAV");
                     }
             }, DefaultFolder::audio);
     }

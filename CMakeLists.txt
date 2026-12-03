@@ -17,6 +17,9 @@ include(cmake/RestoreTracktionOverlap.cmake)
 include(cmake/TracktionLiveMidi.cmake)
 include(cmake/TracktionDrumMaster.cmake)
 include(cmake/TracktionLinuxAudio.cmake)
+include(cmake/TracktionLoopStart.cmake)
+include(cmake/TracktionProjectMedia.cmake)
+include(cmake/TracktionMetronome.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
 

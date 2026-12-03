@@ -207,10 +207,15 @@
                 auto* instrument = current ? drumMaster::sampler(*current) : nullptr;
                 if (editingStopped() && instrument && lane.getParent() == instrument->state)
                 {
+                    if (!te::AudioFile(engine, selected).isValid())
+                        return report("Choose a readable drum sample");
+                    const auto adopted = adoptProjectMedia(selected, "Samples");
+                    if (adopted == ju::File{})
+                        return;
                     auto& undo = edit->getUndoManager();
                     undo.beginNewTransaction("Locate drum sample");
                     lane.setProperty(drumMaster::sampleProperty,
-                        te::SourceFileReference::findPathFromFile(*edit, selected, true), &undo);
+                        te::SourceFileReference::findPathFromFile(*edit, adopted, true), &undo);
                 }
             }, DefaultFolder::drums);
         }
@@ -218,8 +223,17 @@
             refreshDrumLibrary();
         else if (ju::isPositiveAndBelow(choice - 100, files.size()))
         {
+            const auto selected = files[choice - 100];
+            ju::String reference = sampleLibraryReference(selected);
+            if (managedProject() && selected.getParentDirectory() != libraryDirectory())
+            {
+                const auto adopted = adoptProjectMedia(selected, "Samples");
+                if (adopted == ju::File{})
+                    return;
+                reference = te::SourceFileReference::findPathFromFile(*edit, adopted, true);
+            }
             history.beginNewTransaction("Select drum sample");
-            lane.setProperty(sampleProperty, sampleLibraryReference(files[choice - 100]), &history);
+            lane.setProperty(sampleProperty, reference, &history);
         }
         updateControls();
     }

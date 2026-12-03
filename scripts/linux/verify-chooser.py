@@ -9,6 +9,10 @@ import time
 from pathlib import Path
 
 window = int(sys.argv[1])
+projects = Path.home() / "Documents" / "SimpleDAW" / "Projects"
+project_folder = projects / "chooser"
+project_file = project_folder / "chooser.tracktionedit"
+copy_file = projects / "chooser-copy" / "chooser-copy.tracktionedit"
 
 
 def xd(*args):
@@ -115,30 +119,30 @@ for row, title in ((1, "New Project"), (2, "Open Project")):
     print(f"PASS {title}: 100 consecutive open/cancel cycles (50 Cancel, 50 Esc)", flush=True)
 
 accept_chooser(1, "New Project", "chooser.tracktionedit")
-until("Missing newly created project", lambda: Path("chooser.tracktionedit").is_file())
+until("Missing newly created project", project_file.is_file)
 chooser(4, "Save As", cancel="Cancel")
 chooser(4, "Save As")
 accept_chooser(4, "Save As", "chooser-copy.tracktionedit")
-until("Missing saved copy", lambda: Path("chooser-copy.tracktionedit").is_file())
-accept_chooser(2, "Open Project", "chooser.tracktionedit")
+until("Missing saved copy", copy_file.is_file)
+accept_chooser(2, "Open Project", str(project_file))
 until("Main window did not show the reopened project",
       lambda: xd("getwindowname", window).endswith(" - chooser.tracktionedit"))
 menu_row(177, 1)
 chooser(5, "Import Audio", cancel="Cancel")
 chooser(5, "Import Audio")
-accept_chooser(5, "Import Audio", "chooser.wav")
+accept_chooser(5, "Import Audio", str(Path("chooser.wav").resolve()))
 menu_row(177, 2)
 chooser(6, "Import MIDI", cancel="Cancel")
 chooser(6, "Import MIDI")
-accept_chooser(6, "Import MIDI", "chooser.mid")
+accept_chooser(6, "Import MIDI", str(Path("chooser.mid").resolve()))
 xd("key", "ctrl+s")
 until("Imported audio and MIDI were not both saved",
-      lambda: all(tag in Path("chooser.tracktionedit").read_text() for tag in ("<AUDIOCLIP", "<MIDICLIP")))
+      lambda: all(tag in project_file.read_text() for tag in ("<AUDIOCLIP", "<MIDICLIP")))
 chooser(7, "Export Audio", cancel="Cancel")
 chooser(7, "Export Audio")
 accept_chooser(7, "Export Audio", "chooser-render.wav")
-until("Missing rendered WAV", lambda: Path("chooser-render.wav").is_file()
-      and Path("chooser-render.wav").stat().st_size > 44)
+exported = project_folder / "Exports" / "chooser-render.wav"
+until("Missing rendered WAV", lambda: exported.is_file() and exported.stat().st_size > 44)
 # Kick is the first drum lane in a newly created project.
 xd("mousemove", "--window", window, 85, 400, "click", 1)
 
@@ -156,15 +160,14 @@ chooser(None, "Locate drum sample", cancel="Cancel", open_dialog=locate_drum_sam
 chooser(None, "Locate drum sample", open_dialog=locate_drum_sample)
 for name in ("drum-first.wav", "drum-relinked.wav"):
     shutil.copyfile("chooser.wav", name)
-accept_chooser(None, "Locate drum sample", "drum-first.wav", open_dialog=locate_drum_sample)
+accept_chooser(None, "Locate drum sample", str(Path("drum-first.wav").resolve()), open_dialog=locate_drum_sample)
 xd("key", "ctrl+s")
-project = Path("chooser.tracktionedit")
-until("Selected drum sample was not saved", lambda: 'sample="drum-first.wav"' in project.read_text())
-Path("drum-first.wav").unlink()
-accept_chooser(None, "Relink missing drum sample", "drum-relinked.wav",
+until("Selected drum sample was not saved", lambda: 'sample="Samples/drum-first.wav"' in project_file.read_text())
+(project_folder / "Samples" / "drum-first.wav").unlink()
+accept_chooser(None, "Relink missing drum sample", str(Path("drum-relinked.wav").resolve()),
                open_dialog=lambda: locate_drum_sample(missing=True))
 xd("key", "ctrl+s")
-until("Relinked drum sample was not saved", lambda: 'sample="drum-relinked.wav"' in project.read_text())
+until("Relinked drum sample was not saved", lambda: 'sample="Samples/drum-relinked.wav"' in project_file.read_text())
 print("PASS actual File menus, project round-trip, media import/export, drum selection and relinking", flush=True)
 
 menu_row(273, 1)

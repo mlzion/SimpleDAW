@@ -49,9 +49,20 @@
         if (!check(gui.snap.getSelectedId() == snapBar, "startup defaults to bar snap"))
             return false;
         const auto original = clip->getPosition();
+        if (!check(gui.inspectorButton->isVisible()
+                && gui.inspectorButton->getWidth() == gui.inspector.getWidth()
+                && gui.inspectorButton->getX() == gui.inspector.getX(),
+                "Inspector toggle aligns with the open Inspector"))
+            return false;
+        gui.inspectorButton->onClick();
+        if (!check(gui.inspectorButton->isVisible() && !gui.inspector.isVisible(),
+                   "Inspector toggle stays visible with the Inspector closed"))
+            return false;
+        gui.inspectorButton->onClick();
         static_cast<ju::Button*>(gui.actionGroups[1].buttons[3])->triggerClick();
         ju::MessageManager::getInstance()->runDispatchLoopUntil(150);
-        if (!check(clip->getPosition().getStart() == gui.barTime(2), "permanent UAT Right moves by one bar"))
+        if (!check(clip->getPosition().getStart() == gui.barTime(2)
+                && gui.historySummary.getButtonText() == "Move clip", "UAT Right moves by one bar and labels history"))
             return false;
         gui.useHistory(false);
         if (!check(clip->getPosition() == original, "one Undo reverses permanent UAT Move"))
@@ -60,6 +71,25 @@
         gui.dispatchAction(Action::up);
         if (!check(gui.trackAt(0) == next && gui.trackListTitle(*next) == "1M Keyboard",
             "Track List Up reorders and updates compact numbering"))
+            return false;
+        const auto thirdID = gui.trackAt(2)->itemID;
+        const auto fourthID = gui.trackAt(3)->itemID;
+        gui.actionSelection.selectTrack(next->itemID);
+        gui.actionSelection.selectTrack(thirdID, true);
+        gui.trackDragAnchor = next->itemID;
+        const auto insertion = gui.trackReorderAt({ 40, gui.rowTop(3) + gui.rowHeight(3) - 3 });
+        if (!check(insertion.has_value(), "selected tracks have a group drop target"))
+            return false;
+        gui.applyTrackReorder(*insertion);
+        gui.trackDragAnchor = {};
+        if (!check(gui.trackAt(0) == track && gui.trackAt(1)->itemID == fourthID
+                && gui.trackAt(2) == next && gui.trackAt(3)->itemID == thirdID
+                && gui.actionSelection.tracks.size() == 2,
+                "group reordering preserves relative order and selection"))
+            return false;
+        gui.useHistory(false);
+        if (!check(gui.trackAt(0) == next && gui.trackAt(2)->itemID == thirdID,
+                "one Undo restores the group order"))
             return false;
         gui.actionSelection.setClips({ clip->itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;

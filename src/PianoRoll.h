@@ -550,23 +550,33 @@ private:
         }
     }
 
-    void zoomTime(double factor)
+    void zoomSelection(double factor)
     {
         if (!clip)
             return;
-        suspendFollow();
-        const auto middle = grid.left + visibleBeats() / 2;
-        grid.scale = ju::jlimit(18.0, 640.0, grid.scale * factor);
-        grid.left = middle - visibleBeats() / 2;
-        updateScrollbars();
-        repaint();
-    }
+        const auto notes = selectedNotes();
+        auto beatCenter = editCursor;
+        auto pitchCenter = grid.top + pitchRows() / 2;
+        if (!notes.empty())
+        {
+            auto left = notes.front().start, right = left;
+            auto lowest = notes.front().pitch, highest = lowest;
+            for (const auto& note : notes)
+            {
+                left = std::min(left, note.start);
+                right = std::max(right, note.start + note.length);
+                lowest = std::min(lowest, note.pitch);
+                highest = std::max(highest, note.pitch);
+            }
+            beatCenter = (left + right) / 2.0;
+            pitchCenter = (lowest + highest) / 2;
+        }
 
-    void zoomPitch(int delta)
-    {
-        const auto center = grid.top + pitchRows() / 2;
-        grid.row = ju::jlimit(9, 30, grid.row + delta);
-        grid.top = center - pitchRows() / 2;
+        grid.scale = ju::jlimit(18.0, 640.0, grid.scale * factor);
+        grid.row = ju::jlimit(9, 30, grid.row + (factor > 1.0 ? 2 : -2));
+        grid.left = playbackCursor.value_or(beatCenter) - visibleBeats() / 2.0;
+        grid.top = pitchCenter - pitchRows() / 2;
+        followResumeTime = 0.0;
         updateScrollbars();
         repaint();
     }

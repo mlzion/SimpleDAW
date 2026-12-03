@@ -1,17 +1,10 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    enum class DefaultFolder { projects, audio, midi, drums, soundFonts, vst3, exports };
-    struct FolderSetting { DefaultFolder kind; const char* key; const char* label; };
-
-    static constexpr std::array folderSettings {
-        FolderSetting { DefaultFolder::projects, "folderProjects", "Projects" },
-        FolderSetting { DefaultFolder::audio, "folderAudioImports", "Audio imports" },
-        FolderSetting { DefaultFolder::midi, "folderMidiImports", "MIDI imports" },
-        FolderSetting { DefaultFolder::drums, "folderDrumSamples", "Drum Samples" },
-        FolderSetting { DefaultFolder::soundFonts, "folderSoundFonts", "SoundFonts" },
-        FolderSetting { DefaultFolder::vst3, "folderVst3", "VST3 additional search location" },
-        FolderSetting { DefaultFolder::exports, "folderExports", "Exports" }
+    enum class DefaultFolder { projects, audio, midi, drums, soundFonts, vst3, exports, resourceRoot };
+    static constexpr const char* resourceRootKey = "resourceRoot";
+    static constexpr std::array resourceSubdirectories {
+        "Projects", "Drum Samples", "Drum Patterns", "SoundFonts", "Impulse Responses", "Presets"
     };
     static constexpr const char* recentProjectsKey = "recentProjects";
     static constexpr int recentProjectsLimit = 6;
@@ -73,45 +66,130 @@
         });
     }
 
-    ju::File configuredFolder(DefaultFolder folder) const
+    ju::File resourceRoot() const
     {
-        const auto path = settings.getValue(folderSettings[static_cast<size_t>(folder)].key);
+        const auto path = settings.getValue(resourceRootKey);
         if (ju::File::isAbsolutePath(path))
             return ju::File(path);
-        const auto documents = ju::File::getSpecialLocation(ju::File::userDocumentsDirectory);
-        return folder == DefaultFolder::drums ? documents.getChildFile("SimpleDAW").getChildFile("Drum Samples") : documents;
+        return ju::File::getSpecialLocation(ju::File::userDocumentsDirectory).getChildFile("SimpleDAW");
     }
 
-    ju::File chooserFolder(DefaultFolder folder) const
+    static ju::Result prepareResourceDirectories(const ju::File& root)
     {
-        auto current = configuredFolder(folder);
-        if (current.isDirectory())
-            return current;
-        return ju::File::getSpecialLocation(ju::File::userDocumentsDirectory);
+        if (!root.isDirectory())
+            return ju::Result::fail("SimpleDAW resource root is unavailable: " + root.getFullPathName());
+        for (auto name : resourceSubdirectories)
+        {
+            const auto directory = root.getChildFile(name);
+            if (const auto result = directory.createDirectory(); result.failed())
+                return ju::Result::fail("Could not prepare " + directory.getFullPathName() + " (" + result.getErrorMessage() + ")");
+        }
+        return ju::Result::ok();
     }
 
-    ju::PopupMenu defaultFoldersMenu()
+    bool ensureResourceDirectories()
     {
-        ju::PopupMenu menu;
-        for (const auto setting : folderSettings)
-            menu.addItem(setting.label, [this, setting] {
-                chooseFile(ju::String("Choose folder for ") + setting.label, "*",
-                    ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectDirectories,
-                    [this, setting](const ju::File& folder) {
-                        if (!folder.isDirectory())
-                            return report("Folder is unavailable; previous setting retained");
-                        settings.setValue(setting.key, folder.getFullPathName());
-                        settings.saveIfNeeded();
-                        report(ju::String(setting.label) + ": " + folder.getFullPathName());
-                    }, setting.kind);
-            });
-        menu.addSeparator();
-        menu.addItem("Refresh Library", [this] { refreshDrumLibrary(); });
-        menu.addItem("Restore Defaults", [this] {
-            for (const auto setting : folderSettings)
-                settings.removeValue(setting.key);
-            settings.saveIfNeeded();
-            report("Default folders restored");
-        });
-        return menu;
+        const auto root = resourceRoot();
+        if (!settings.containsKey(resourceRootKey) && !root.isDirectory())
+        {
+            if (const auto result = root.createDirectory(); result.failed())
+            {
+                report(result.getErrorMessage());
+                return false;
+            }
+        }
+        const auto result = prepareResourceDirectories(root);
+        if (result.failed())
+            report(result.getErrorMessage() + " — retry or choose another root in Settings.");
+        return result.wasOk();
+    }
+
+    bool setResourceRoot(const ju::File& root)
+    {
+        if (const auto result = prepareResourceDirectories(root); result.failed())
+        {
+            report(result.getErrorMessage());
+            return false;
+        }
+        const auto previous = settings.getValue(resourceRootKey);
+        settings.setValue(resourceRootKey, root.getFullPathName());
+        if (!settings.saveIfNeeded())
+        {
+            if (previous.isEmpty())
+                settings.removeValue(resourceRootKey);
+            else
+                settings.setValue(resourceRootKey, previous);
+            report("Could not save the resource root preference");
+            return false;
+        }
+        refreshDrumLibrary();
+        return true;
+    }
+
+    ju::File configuredFolder(DefaultFolder folder) const
+    {
+        switch (folder)
+        {
+            case DefaultFolder::resourceRoot: return resourceRoot();
+            case DefaultFolder::drums: return resourceRoot().getChildFile("Drum Samples");
+            case DefaultFolder::soundFonts: return resourceRoot().getChildFile("SoundFonts");
+            case DefaultFolder::exports:
+                if (projectFile != ju::File{})
+                    return managedProject() ? projectFile.getParentDirectory().getChildFile("Exports")
+                                            : projectFile.getParentDirectory();
+                break;
+            case DefaultFolder::vst3:
+            {
+                for (const auto& path : engine.getPluginManager().pluginFormatManager.getFormats())
+                    if (path->getName() == "VST3")
+                    {
+                        const auto directories = path->getDefaultLocationsToSearch();
+                        for (int i = 0; i < directories.getNumPaths(); ++i)
+                            if (auto directory = directories[i]; directory.isDirectory())
+                                return directory;
+                    }
+                return ju::File::getSpecialLocation(ju::File::userDocumentsDirectory);
+            }
+            case DefaultFolder::projects:
+            case DefaultFolder::audio:
+            case DefaultFolder::midi:
+                break;
+        }
+        return resourceRoot().getChildFile("Projects");
+    }
+
+    ju::File chooserFolder(DefaultFolder folder)
+    {
+        if (folder == DefaultFolder::resourceRoot)
+        {
+            auto start = resourceRoot();
+            while (!start.isDirectory() && !start.isRoot())
+                start = start.getParentDirectory();
+            return start;
+        }
+        if (folder != DefaultFolder::vst3 && folder != DefaultFolder::exports && !ensureResourceDirectories())
+            return {};
+        if (folder == DefaultFolder::exports && managedProject())
+        {
+            const auto result = prepareProjectDirectories(projectFile.getParentDirectory());
+            if (result.failed())
+            {
+                report(result.getErrorMessage());
+                return {};
+            }
+        }
+        const auto directory = configuredFolder(folder);
+        if (!directory.isDirectory())
+        {
+            report("Folder is unavailable: " + directory.getFullPathName());
+            return {};
+        }
+        return directory;
+    }
+
+    void chooseResourceRoot()
+    {
+        chooseFile("Choose the SimpleDAW resource root", "*",
+            ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectDirectories,
+            [this](const ju::File& folder) { setResourceRoot(folder); }, DefaultFolder::resourceRoot);
     }

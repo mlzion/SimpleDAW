@@ -18,10 +18,16 @@
         auto second = root.getChildFile("Second");
         if (first.createDirectory().failed() || second.createDirectory().failed())
             return false;
-        const auto project = first.getChildFile("Demo.tracktionedit");
-        const auto sameName = second.getChildFile("Demo.tracktionedit");
-        const auto copy = second.getChildFile("Copy.tracktionedit");
-        const auto sample = first.getChildFile("Shaker_Tight.wav");
+        const auto projectChoice = first.getChildFile("Demo.tracktionedit");
+        const auto secondChoice = second.getChildFile("Demo.tracktionedit");
+        const auto copyChoice = root.getChildFile("Copy With Spaces.tracktionedit");
+        const auto project = managedProjectFile(projectChoice);
+        const auto sameName = managedProjectFile(secondChoice);
+        const auto copy = managedProjectFile(copyChoice);
+        const auto resourceRoot = root.getChildFile("Resources with spaces");
+        if (resourceRoot.createDirectory().failed())
+            return false;
+        const auto sample = resourceRoot.getChildFile("Drum Samples/Shaker_Tight.wav");
         {
             MainGui gui(engine, preferences);
             for (int i = 0; i < 7; ++i)
@@ -32,13 +38,13 @@
                     && gui.recentProjects().getLast().getFileName() == "Project 1.tracktionedit",
                        "six-item limit and access order"))
                 return false;
-            if (!gui.openProjectFile(project, true) || !gui.openProjectFile(sameName, true))
+            if (!gui.openProjectFile(projectChoice, true) || !gui.openProjectFile(secondChoice, true))
                 return false;
             ju::PopupMenu file;
             gui.addRecentProjects(file);
             bool distinguished = false;
             for (ju::PopupMenu::MenuItemIterator item(file, false); item.next();)
-                if (item.getItem().text == "Demo - First")
+                if (item.getItem().text.startsWith("Demo - ") && item.getItem().text.endsWith(project.getParentDirectory().getFullPathName()))
                 {
                     item.getItem().action();
                     distinguished = gui.projectFile == project;
@@ -47,7 +53,27 @@
             if (!check(distinguished && gui.recentProjects().getFirst() == project && gui.recentProjects().size() == 6,
                        "direct menu open disambiguates names and promotes paths without duplicates"))
                 return false;
-            if (!gui.openProjectFile(sameName, false) || !gui.saveProjectAsFile(copy) || !gui.save())
+            if (!gui.openProjectFile(sameName, false))
+                return false;
+            const auto media = root.getChildFile("Piano Take.wav");
+            if (!writeTestWave(media))
+                return false;
+            const auto adopted = gui.adoptProjectMedia(media, "Audio");
+            if (adopted == ju::File{} || adopted == media || adopted != gui.adoptProjectMedia(media, "Audio"))
+                return false;
+            auto* ordinary = te::getAudioTracks(*gui.edit).getFirst();
+            if (!ordinary || drumMaster::isDrum(*ordinary) || !insertAudio(*ordinary, adopted)
+                || !insertAudio(*ordinary, adopted, te::TimePosition::fromSeconds(1.0)))
+                return false;
+            if (!gui.save() || !gui.saveProjectAsFile(copyChoice) || !gui.save())
+                return false;
+            if (!check(gui.projectFile == copy && sameName.existsAsFile() && adopted.existsAsFile()
+                    && copy.getParentDirectory().getChildFile("Audio").getNumberOfChildFiles(ju::File::findFiles) == 1
+                    && copy.getParentDirectory().getChildFile("Backups").getNumberOfChildFiles(ju::File::findFiles) == 1
+                    && copy.getParentDirectory().getChildFile("Exports").isDirectory()
+                    && copy.loadFileAsString().contains("Audio/Piano Take.wav")
+                    && !gui.saveProjectAsFile(copyChoice) && gui.projectFile == copy,
+                    "Save As copies shared references once and preserves both projects when a destination conflicts"))
                 return false;
             const auto last = gui.recentProjects();
             const auto missing = first.getChildFile("disconnected");
@@ -60,7 +86,15 @@
             if (!missing.moveFileTo(project))
                 return false;
 
-            gui.edit->markAsChanged();
+            auto* track = gui.trackAt(gui.selection);
+            if (!track)
+                return false;
+            auto& undo = gui.edit->getUndoManager();
+            undo.beginNewTransaction("Rename track");
+            track->setName("Unsaved test");
+            if (!check(gui.hasProjectChanges() && undo.undo() && !gui.hasProjectChanges()
+                    && undo.redo() && gui.hasProjectChanges(), "Undo restores the saved checkpoint and Redo marks it dirty"))
+                return false;
             const auto cancelled = std::make_shared<bool>(false);
             ju::Timer::callAfterDelay(100, [cancelled] {
                 if (auto* modal = ju::Component::getCurrentlyModalComponent())
@@ -72,17 +106,18 @@
             if (!check(!gui.openProjectFile(project, false) && *cancelled && gui.projectFile == copy
                     && gui.recentProjects() == last, "cancelling unsaved-project confirmation preserves history"))
                 return false;
-            gui.settings.setValue(folderSettings[0].key, first.getFullPathName());
-            gui.settings.setValue(folderSettings[1].key, second.getFullPathName());
-            gui.settings.setValue(folderSettings[3].key, first.getFullPathName());
-            gui.settings.saveIfNeeded();
+            if (!gui.setResourceRoot(resourceRoot))
+                return false;
         }
         {
             MainGui restarted(engine, preferences);
             if (!check(restarted.recentProjects().getFirst() == copy
-                    && restarted.chooserFolder(DefaultFolder::projects) == first
-                    && restarted.chooserFolder(DefaultFolder::audio) == second,
-                       "history and independent folders persist"))
+                    && restarted.chooserFolder(DefaultFolder::projects) == resourceRoot.getChildFile("Projects")
+                    && restarted.chooserFolder(DefaultFolder::audio) == resourceRoot.getChildFile("Projects")
+                    && resourceRoot.getChildFile("Drum Patterns").isDirectory()
+                    && resourceRoot.getChildFile("Impulse Responses").isDirectory()
+                    && resourceRoot.getChildFile("Presets").isDirectory(),
+                       "history and the resource root persist"))
                 return false;
 
             if (!writeTestWave(sample))
@@ -104,9 +139,21 @@
                     }
                 return false;
             };
-            if (!check(selectMenuItem(restarted.defaultFoldersMenu(), "Restore Defaults")
-                    && restarted.chooserFolder(DefaultFolder::projects) != first
-                    && sample.existsAsFile(), "restoring defaults keeps user files"))
+            const auto otherRoot = root.getChildFile("Other Resources");
+            if (!otherRoot.createDirectory().wasOk()
+                || !otherRoot.getChildFile("Projects").replaceWithText("occupied"))
+                return false;
+            if (!check(!restarted.setResourceRoot(otherRoot) && restarted.resourceRoot() == resourceRoot,
+                       "a conflicting child directory leaves the configured root in place"))
+                return false;
+            const auto offline = root.getChildFile("Offline");
+            if (!resourceRoot.moveFileTo(offline)
+                || !check(restarted.chooserFolder(DefaultFolder::projects) == ju::File{}
+                    && restarted.resourceRoot() == resourceRoot && !resourceRoot.exists(),
+                    "an unavailable resource root does not fall back or recreate the location")
+                || !offline.moveFileTo(resourceRoot)
+                || !check(restarted.chooserFolder(DefaultFolder::drums) == sample.getParentDirectory()
+                    && sample.existsAsFile(), "retry finds restored resource storage"))
                 return false;
             ju::PopupMenu file;
             restarted.addRecentProjects(file);

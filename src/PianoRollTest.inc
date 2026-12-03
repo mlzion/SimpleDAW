@@ -100,7 +100,6 @@
         const auto timelineRow = gui.firstRow;
         for (const auto slot : { 5, 3, 7 })
             static_cast<ju::Button*>(gui.navigation[slot])->onClick();
-        static_cast<ju::Button*>(gui.pitchNavigation.back())->onClick();
         if (!check(roll.grid.scale > originalGrid.scale && roll.grid.left > originalGrid.left
                 && roll.grid.top != originalGrid.top && roll.grid.row > originalGrid.row
                 && gui.pixelsPerSecond == timelineScale && gui.viewStart == timelineStart && gui.firstRow == timelineRow,
@@ -113,7 +112,6 @@
         gui.updateControls();
         static_cast<ju::Button*>(gui.navigation[5])->onClick();
         if (!check(gui.pixelsPerSecond > timelineScale && roll.grid.scale > originalGrid.scale
-                && !gui.pitchNavigation.front()->isVisible()
                 && gui.inspectorPulse(clipID, 500.0) == 1.0f && gui.clipPulse(clipID, 1000.0) == 0.0f,
                 "Inspector focus targets Timeline navigation and keeps the original pulse"))
             return false;

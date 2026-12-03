@@ -188,6 +188,7 @@
         actionSelection.setClips({ clip.itemID });
         inspectorContext = EditingArea::timeline;
         drumFirstLane = 0;
+        drumZoom = 1.0;
         const auto lanes = drumEditorLanes();
         drumLaneID = lanes.isEmpty() ? te::EditItemID{} : lanes.getFirst()->itemID;
         drumEditor.setVisible(true);
@@ -303,7 +304,7 @@
         drumViewportClipRange = clip->getPosition().time;
         const auto start = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getStart());
         const auto end = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getEnd());
-        drumVisibleQuarters = std::min(end - start, DrumPattern::step * DrumPattern::maxVisibleSteps);
+        drumVisibleQuarters = std::min(end - start, DrumPattern::step * ju::roundToInt(DrumPattern::maxVisibleSteps / drumZoom));
         if (drumVisibleQuarters <= 0.0)
             return;
         const auto requested = DrumPattern::quarterAtTime(tempo, te::TimePosition::fromSeconds(seconds));
@@ -316,6 +317,43 @@
         closeDrumPopup();
         syncDrumScrollbars();
         drumEditor.repaint();
+    }
+
+    void zoomDrumPattern(double factor)
+    {
+        if (!selectedDrumPattern())
+            return;
+        const auto& tempo = edit->tempoSequence;
+        double center = DrumPattern::quarterAtTime(tempo, editCursor);
+        auto lanes = drumEditorLanes();
+        int firstLane = lanes.size(), lastLane = -1;
+        if (!drumSteps.empty())
+        {
+            auto firstStep = drumSteps.begin()->index, lastStep = firstStep;
+            for (const auto& step : drumSteps)
+            {
+                firstStep = std::min(firstStep, step.index);
+                lastStep = std::max(lastStep, step.index);
+                for (int row = 0; row < lanes.size(); ++row)
+                    if (auto* sampler = drumMaster::sampler(*lanes[row]); sampler
+                        && int(sampler->state.getChildWithName(drumMaster::laneType)
+                            .getProperty(drumMaster::noteProperty, -1)) == step.pitch)
+                    {
+                        firstLane = std::min(firstLane, row);
+                        lastLane = std::max(lastLane, row);
+                    }
+            }
+            const auto origin = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getStart());
+            center = origin + (firstStep + lastStep + 1) * DrumPattern::step / 2.0;
+        }
+        drumZoom = ju::jlimit(1.0, 8.0, drumZoom * factor);
+        const auto clipEnd = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getEnd());
+        const auto clipStart = DrumPattern::quarterAtTime(tempo, drumViewportClipRange.getStart());
+        const auto width = std::min(clipEnd - clipStart,
+                                    DrumPattern::step * ju::roundToInt(DrumPattern::maxVisibleSteps / drumZoom));
+        fitDrumViewport(DrumPattern::timeAtQuarter(tempo, std::max(0.0, center - width / 2.0)).inSeconds());
+        if (lastLane >= firstLane)
+            scrollDrumRows((firstLane + lastLane - drumEditor.visibleRows() + 1) / 2 - drumFirstLane);
     }
 
     void scrollDrumTime(double pages)
