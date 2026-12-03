@@ -695,7 +695,9 @@ public:
                 return;
             auto& undo = edit->getUndoManager();
             undo.beginNewTransaction("Track height");
-            track->state.setProperty(trackHeightProperty, heightForTrack(track) == 44, &undo);
+            const bool tall = heightForTrack(track) == 44;
+            trackHeightOverrides.erase(track->itemID);
+            track->state.setProperty(trackHeightProperty, tall, &undo);
             edit->markAsChanged();
             scrollRows(0);
             revealTrack(visibleTracks().indexOf(track));
@@ -718,26 +720,15 @@ public:
                 return;
             const auto id = track->itemID;
             auto* project = edit.get();
-            const auto hasRoom = audioInserts(track).size() < 8;
-            ju::PopupMenu menu;
-            menu.addItem(1, "Reverb", hasRoom);
-            menu.addItem(2, "Compressor", hasRoom);
-            if (trackType(*track) == TrackType::midi && !drumMaster::isDrum(*track))
-                menu.addItem(3, "Add MIDI Synth", canInsertInstrument(*track));
-            menu.addItem(4, "Load VST3", hasRoom || canInsertInstrument(*track));
-            const auto choice = menu.show();
+            const auto choice = trackInsertMenu(*track).show();
             if (!choice || edit.get() != project || !editingStopped()
                 || inspectorContext != EditingArea::tracks || actionTrack() != track
                 || actionSelection.singleTrack() != id)
                 return;
             if (choice == 4)
                 loadVst3();
-            else if (choice == 3 && canInsertInstrument(*track))
-            {
-                edit->getUndoManager().beginNewTransaction("Add MIDI Synth");
-                report(insertBuiltIn<te::FourOscPlugin>(*track, true) ? "Synth inserted" : "Could not insert synth");
-                updateControls();
-            }
+            else if (choice == 3)
+                insertMidiSynth(*track);
             else if (choice == 1 || choice == 2)
                 editInspectorEffect(0, choice == 2);
         });
@@ -766,10 +757,9 @@ public:
         button(trackCreationButtons, "+ MIDI", [this] { addTrack(true); });
         for (auto* control : trackCreationButtons)
             arrangement.addAndMakeVisible(control);
-        heightButton = &button(workspaceHeightButtons, "MIN", [this] {
-            panels.tallTracks = !panels.tallTracks;
-            saveLayout();
-        });
+        heightButton = &button(workspaceHeightButtons, "MIN", [this] { toggleTrackHeights(); });
+        heightButton->setWantsKeyboardFocus(false);
+        heightButton->setTooltip("Toggle highlighted track heights, or all tracks when nothing is selected");
         followButton = &button(navigation, "FOLLOW", [this] {
             follow = !follow;
             pianoRoll.followResumeTime = 0.0;
@@ -4872,6 +4862,31 @@ private:
         return true;
     }
 
+    static ju::PopupMenu trackInsertMenu(te::AudioTrack& track)
+    {
+        const auto hasRoom = audioInserts(&track).size() < 8;
+        const auto canAddInstrument = canInsertInstrument(track);
+        ju::PopupMenu menu;
+        ju::String synthLabel = "Add MIDI Synth";
+        if (!canAddInstrument)
+            synthLabel += !drumMaster::isDrum(track) && trackType(track) == TrackType::midi
+                ? " (instrument already on track)" : " (ordinary MIDI tracks only)";
+        menu.addItem(3, synthLabel, canAddInstrument);
+        menu.addItem(1, "Reverb", hasRoom);
+        menu.addItem(2, "Compressor", hasRoom);
+        menu.addItem(4, "Load VST3", hasRoom || canAddInstrument);
+        return menu;
+    }
+
+    void insertMidiSynth(te::AudioTrack& track)
+    {
+        if (!editingStopped() || !canInsertInstrument(track))
+            return;
+        edit->getUndoManager().beginNewTransaction("Add MIDI Synth");
+        report(insertBuiltIn<te::FourOscPlugin>(track, true) ? "Synth inserted" : "Could not insert synth");
+        updateControls();
+    }
+
     static int audioInsertIndex(te::AudioTrack& track)
     {
         auto* eq = trackEQ(&track);
@@ -5057,6 +5072,7 @@ private:
             hideEffectsEditor();
         slideEditorOut({});
         meters.clear();
+        trackHeightOverrides.clear();
         arrangement.waves.clear();
         parameterGesture = nullptr;
         edit = std::move(next);
@@ -5422,13 +5438,45 @@ private:
 
     inline static const ju::Identifier trackHeightProperty { "simpleDawTallTrack" };
 
+    std::vector<te::AudioTrack*> trackHeightTargets() const
+    {
+        std::vector<te::AudioTrack*> targets;
+        if (!edit)
+            return targets;
+        const bool noSelection = actionSelection.tracks.empty() && actionSelection.clips.empty();
+        for (auto* track : visibleTracks())
+            if (!drumMaster::isLane(*track)
+                && (noSelection || trackIsHighlighted(*track) || trackHasClipContext(*track)))
+                targets.push_back(track);
+        return targets;
+    }
+
+    bool tracksAreMaximized(const std::vector<te::AudioTrack*>& tracks) const
+    {
+        return !tracks.empty() && std::all_of(tracks.begin(), tracks.end(), [this](auto* track) {
+            return heightForTrack(track) == 76;
+        });
+    }
+
+    void toggleTrackHeights()
+    {
+        const auto targets = trackHeightTargets();
+        const bool maximize = !tracksAreMaximized(targets);
+        for (auto* track : targets)
+            trackHeightOverrides[track->itemID] = maximize;
+        scrollRows(0);
+        updateControls();
+    }
+
     int heightForTrack(const te::AudioTrack* track) const
     {
-        if (track && drumMaster::isLane(*track))
+        if (!track)
+            return panels.tallTracks ? 76 : 44;
+        if (drumMaster::isLane(*track))
             return 44;
-        const auto tall = track ? static_cast<bool>(track->state.getProperty(trackHeightProperty, panels.tallTracks))
-                                : panels.tallTracks;
-        return tall ? 76 : 44;
+        if (const auto found = trackHeightOverrides.find(track->itemID); found != trackHeightOverrides.end())
+            return found->second ? 76 : 44;
+        return static_cast<bool>(track->state.getProperty(trackHeightProperty, panels.tallTracks)) ? 76 : 44;
     }
 
     int rowHeight(int row = -1) const { return heightForTrack(row >= 0 ? trackAt(row) : nullptr); }
@@ -7068,7 +7116,6 @@ private:
         countButton->setToggleState(edit && edit->getCountInMode() != te::Edit::CountIn::none, ju::dontSendNotification);
         for (auto* control : trackCreationButtons)
             control->setEnabled(editingStopped() && canAddTrack());
-        heightButton->setButtonText(panels.tallTracks ? "MAX" : "MIN");
         followButton->setToggleState(follow, ju::dontSendNotification);
         if (edit)
         {
@@ -7078,6 +7125,9 @@ private:
                 return !visible.contains(trackForID(id));
             });
         }
+        const auto heightTargets = trackHeightTargets();
+        heightButton->setEnabled(!heightTargets.empty());
+        heightButton->setButtonText(tracksAreMaximized(heightTargets) ? "MAX" : "MIN");
         refreshDrumGrid();
         auto* editedMidiClip = edit && pianoRollClip.isValid()
             ? dynamic_cast<te::MidiClip*>(te::findClipForID(*edit, pianoRollClip)) : nullptr;
@@ -7541,6 +7591,7 @@ private:
     double dragAnchor = 0.0;
     int dragRowDelta = 0;
     ju::String dragError;
+    std::map<te::EditItemID, bool> trackHeightOverrides;
     int selection = -1, firstRow = 0;
     double viewStart = 0.0, pixelsPerSecond = 100.0;
     bool follow = true, paused = false, draggingRange = false;

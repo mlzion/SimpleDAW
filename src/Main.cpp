@@ -580,7 +580,7 @@ private:
     }
 
     static constexpr auto noPlaybackOutputMessage =
-        "No active audio output. Select one in Options > Audio and MIDI Devices.";
+        "No active audio output. Select one in Settings > Audio and MIDI Devices.";
 
     void reportNoPlaybackOutput()
     {
@@ -942,7 +942,6 @@ private:
                 ju::OwnedArray<ju::PluginDescription> descriptions;
                 for (auto* format : manager.pluginFormatManager.getFormats())
                     if (format->getName() == "VST3")
-                        if (format->getName() == "VST3")
                         manager.knownPluginList.scanAndAddFile(file.getFullPathName(), false, descriptions, *format);
 
                 if (descriptions.isEmpty())
@@ -1047,7 +1046,7 @@ public:
                 passed = MainGui::testCorrections(*engine);
             else if (command == "--uat-test")
                 passed = MainGui::testUniversalActions(*engine) && MainGui::testWf2(*engine)
-                    && MainGui::testProjectPreferences(*engine);
+                    && MainGui::testProjectPreferences(*engine) && MainGui::testWf2Corrective(*engine);
             else if (command == "--direct-editing-test")
                 passed = MainGui::testDirectEditing(*engine);
             else if (command == "--drum-grid-test")

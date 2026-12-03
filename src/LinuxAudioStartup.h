@@ -111,7 +111,7 @@ private:
     bool audioDisabled(const juce::String& reason)
     {
         log(reason + "; leaving audio disabled");
-        startupStatus = "Audio disabled. Choose a device in Options > Audio and MIDI Devices.";
+        startupStatus = "Audio disabled. Choose a device in Settings > Audio and MIDI Devices.";
         return true;
     }
 

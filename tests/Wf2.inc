@@ -1,6 +1,119 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+    static bool testWf2Corrective(te::Engine& engine)
+    {
+        const auto check = [](bool result, const char* label) {
+            if (!result)
+                std::fprintf(stderr, "WF2 CB1: %s\n", label);
+            return result;
+        };
+        const ju::TemporaryFile project(".tracktionedit"), settings(".settings"), output(".wav");
+        MainGui gui(engine, settings.getFile());
+        auto model = te::createEmptyEdit(engine, project.getFile());
+        auto* master = drumMaster::provision(*model, true);
+        gui.setProject(std::move(model), project.getFile());
+        if (!check(master != nullptr, "Drum Master fixture"))
+            return false;
+        auto* lane = drumMaster::lanes(*master).getFirst();
+        gui.addTrack(false);
+        auto* audio = gui.actionTrack();
+        gui.addTrack(true);
+        auto* midi = gui.actionTrack();
+        gui.addTrack(true);
+        auto* second = gui.actionTrack();
+        if (!check(lane && audio && midi && second, "ordinary and drum arrangement rows"))
+            return false;
+
+        auto clip = te::insertMIDIClip(*midi, "Synth note", { {}, te::TimePosition::fromSeconds(1) });
+        auto secondClip = te::insertMIDIClip(*second, "Second parent", {
+            te::TimePosition::fromSeconds(1), te::TimePosition::fromSeconds(2) });
+        if (!check(clip && secondClip, "MIDI clip fixtures"))
+            return false;
+        clip->getSequence().addNote(60, te::BeatPosition::fromBeats(0.25),
+            te::BeatDuration::fromBeats(1), 100, 0, nullptr);
+        const auto clickHeight = [&] {
+            gui.updateControls();
+            gui.heightButton->onClick();
+        };
+        gui.selectTrack(gui.visibleTracks().indexOf(midi));
+        const auto snapshot = gui.edit->state.createCopy();
+        const auto historyBefore = gui.edit->getUndoManager().getNumActionsInCurrentTransaction();
+        const auto position = gui.edit->getTransport().getPosition();
+        clickHeight();
+        if (!check(gui.heightForTrack(midi) == 76 && gui.heightForTrack(audio) == 44
+                && gui.actionTrack() == midi && gui.heightButton->getButtonText() == "MAX"
+                && gui.heightButton->getWidth() == headerWidth - 4
+                && gui.rowTop(gui.visibleTracks().indexOf(second) + 1)
+                    - gui.rowTop(gui.visibleTracks().indexOf(second)) == gui.heightForTrack(second),
+                   "single-track MAX, bottom width and row geometry"))
+            return false;
+        gui.actionSelection.selectTrack(audio->itemID, true);
+        clickHeight();
+        if (!check(gui.heightForTrack(midi) == 76 && gui.heightForTrack(audio) == 76
+                && gui.heightForTrack(second) == 44 && gui.actionSelection.tracks.size() == 2,
+                   "mixed-height track selection normalizes to MAX"))
+            return false;
+        clickHeight();
+        if (!check(gui.heightForTrack(midi) == 44 && gui.heightForTrack(audio) == 44,
+                   "all-MAX track selection toggles to MIN"))
+            return false;
+        gui.actionSelection.setClips({ clip->itemID, secondClip->itemID });
+        clickHeight();
+        if (!check(gui.heightForTrack(midi) == 76 && gui.heightForTrack(second) == 76
+                && gui.heightForTrack(audio) == 44 && gui.actionSelection.clips.size() == 2
+                && gui.actionSelection.tracks.empty(), "clip focus resizes all and only parent rows"))
+            return false;
+        gui.selectTrack(gui.visibleTracks().indexOf(lane));
+        if (!check(!gui.heightButton->isEnabled() && gui.heightForTrack(lane) == 44,
+                   "drum lane retains fixed MIN and lane-only group disables control"))
+            return false;
+        gui.actionSelection.setClips({});
+        clickHeight();
+        if (!check(gui.heightForTrack(audio) == 76 && gui.heightForTrack(master) == 76
+                && gui.heightForTrack(lane) == 44, "global MAX includes the Master, keeps lanes at MIN"))
+            return false;
+        clickHeight();
+        if (!check(gui.heightForTrack(master) == 44 && gui.heightForTrack(midi) == 44
+                && gui.visibleTracks().contains(lane) && gui.edit->state.isEquivalentTo(snapshot)
+                && gui.edit->getUndoManager().getNumActionsInCurrentTransaction() == historyBefore
+                && gui.edit->getTransport().getPosition() == position,
+                   "global MIN preserves drum visibility, project content, history and transport position"))
+            return false;
+
+        const auto choiceEnabled = [](te::AudioTrack& target, int id) {
+            const auto menu = trackInsertMenu(target);
+            for (ju::PopupMenu::MenuItemIterator it(menu); it.next();)
+                if (it.getItem().itemID == id)
+                    return it.getItem().isEnabled;
+            return false;
+        };
+        gui.selectTrack(gui.visibleTracks().indexOf(midi));
+        gui.editInspectorEffect(0);
+        if (!check(choiceEnabled(*midi, 3) && !choiceEnabled(*audio, 3)
+                && !choiceEnabled(*master, 3) && choiceEnabled(*audio, 4),
+                   "instrument eligibility and retained VST3 access"))
+            return false;
+        gui.insertMidiSynth(*midi);
+        auto* instrument = dynamic_cast<te::FourOscPlugin*>(midi->pluginList[0]);
+        const auto pluginCount = midi->pluginList.size();
+        gui.insertMidiSynth(*midi);
+        if (!check(instrument && pluginCount == midi->pluginList.size()
+                && !choiceEnabled(*midi, 3) && choiceEnabled(*midi, 4)
+                && midi->pluginList.indexOf(audioInserts(midi).front()) > 0,
+                   "synth precedes the effect, duplicate is disabled"))
+            return false;
+        if (!check(exportWave(*gui.edit, output.getFile()), "render built-in MIDI Synth"))
+            return false;
+        ju::WavAudioFormat format;
+        std::unique_ptr<ju::AudioFormatReader> reader(format.createReaderFor(output.getFile().createInputStream().release(), true));
+        if (!check(reader && reader->lengthInSamples >= 22050, "read synth render"))
+            return false;
+        ju::AudioBuffer<float> rendered(2, 22050);
+        return check(reader->read(&rendered, 0, 22050, 0, true, true)
+            && rendered.getMagnitude(0, 0, 22050) > 0.01f, "MIDI Synth note produces audible output");
+    }
+
     static bool testWf2(te::Engine& engine)
     {
         const ju::TemporaryFile project(".tracktionedit"), settings(".settings");
