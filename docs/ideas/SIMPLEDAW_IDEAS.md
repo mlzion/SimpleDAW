@@ -57,3 +57,7 @@ Add spontaneous ideas here before discussion, then move them into subsystem sect
 ## Promotion history
 
 No sandbox entries have yet been promoted into canonical specifications.
+
+### IDEA-005 — Recent Projects (2026-11-26)
+
+Promoted to WF2-RP01 on draft PR #33. See the [current Ideas Sandbox](../../SIMPLEDAW_IDEAS.md#idea-005--recent-projects-2026-11-26) for the six-entry File menu and promotion record.

@@ -24,7 +24,7 @@ Branch: `design-sandbox`
 | IDEA-002 | Audio Quantization Editor | Advanced Audio Editing; late-stage, post core-feature completion | APPROVED | Guitar, piano, vocals; automatic/manual timing correction, pitch preservation, non-destructive; technical feasibility investigation required. |
 | IDEA-003 | Shapeable Automation Clips for Tremolo / Vibrato | Automation Editor / audio and MIDI modulation; after core DAW operational | PROPOSED | Place movable, resizable modulation clips on automation lane; shape rate and depth over time; design details pending. |
 | IDEA-004 | MIDI Step Sequencer / Arpeggiator | MIDI editing / post-core DAW | PROPOSED | Reuse Drum Pattern Editor concepts; manual and automatic sequencing; capture to MIDI clip. |
-| IDEA-005 | Recent Projects | File menu / pre-release application polish | APPROVED | Persistent Open Recent submenu; last 10 projects. |
+| IDEA-005 | Recent Projects | File menu / pre-release application polish | APPROVED | Six recent projects directly in File; promoted as WF2-RP01. |
 
 ## Implementation phase index
 
@@ -58,7 +58,7 @@ This index groups sandbox ideas by **recommended** phase for future planning. A 
 
 | Idea | Sandbox status | Canonical spec | Implementation |
 | --- | --- | --- | --- |
-| [IDEA-005 — Recent Projects](#idea-005--recent-projects-2026-11-26) | APPROVED | Not promoted | Not authorized |
+| [IDEA-005 — Recent Projects](#idea-005--recent-projects-2026-11-26) | APPROVED | [WF2-RP01](https://github.com/mlzion/SimpleDAW/blob/integration/v0.26.4-wf1a/docs/specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects) | Authorized on PR #33 |
 
 ### Unscheduled / awaiting phase assignment
 
@@ -74,7 +74,7 @@ Use the same idea ID throughout discussion, specification promotion, implementat
 | IDEA-002 | Not promoted | Not authorized | — | — | Sandbox approved; late-stage feasibility review pending |
 | IDEA-003 | Not promoted | Not authorized | — | — | Proposed; revisit after core DAW completion |
 | IDEA-004 | Not promoted | Not authorized | — | — | Proposed; post-core design and reuse review pending |
-| IDEA-005 | Not promoted | Not authorized | — | — | Sandbox approved; pre-release polish |
+| IDEA-005 | [WF2-RP01](https://github.com/mlzion/SimpleDAW/blob/integration/v0.26.4-wf1a/docs/specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects) | Owner-authorized in WF2 | PR #33 | Owner acceptance pending | Promoted and implemented |
 
 When an idea progresses, record the canonical spec document and section, promotion PR/commit, explicit implementation authorization, implementation PR/commit, release version, and acceptance result. Never label an idea implemented solely because its sandbox status is APPROVED. Preserve history after delivery rather than removing completed ideas.
 
@@ -179,22 +179,25 @@ Add an entry for each idea with its ID, date, status, scope, behavior, tradeoffs
 
 ### IDEA-005 — Recent Projects (2026-11-26)
 
-**Status:** APPROVED (sandbox only)  
+**Status:** PROMOTED as WF2-RP01. Implementation authorized in WF2.
+
 **Subsystem:** File menu / application preferences / project lifecycle  
-**Recommended phase:** General application polish before first full release.
+**Promoted phase:** WF2. The owner’s six-entry direct menu supersedes the original ten-entry submenu proposal.
 
 **Approved behavior:**
-- Add an Open Recent submenu to the File menu.
-- Remember the last 10 successfully opened or saved projects, most recent first.
+- Show six successfully opened or saved projects directly in File, most recent first.
+- Use project names, adding a parent folder or path when names collide.
 - Persist the list across application sessions; avoid duplicate entries.
 - Provide Clear Recent Projects.
-- Warn if a selected project has moved or been deleted.
+- Report unavailable files and keep the entries for temporary disconnections.
 - Use the existing unsaved-changes prompt before switching projects.
 
-**Open implementation details:** Path normalization, missing-entry cleanup, and exact menu labels can be resolved during specification promotion.
+**Open item:** WF2 owner live acceptance.
 
-**Authority:** Sandbox approval only; no canonical changes or implementation authorization.
+**Authority:** The owner authorized immediate implementation in WF2 on draft PR #33.
 
 ## Promotion log
 
-Append a dated entry when an approved idea is transferred into canonical specifications, with the idea ID, target spec and section, PR/commit, and any outstanding implementation authorization. Then update the phase index and lifecycle table above. No promotions recorded yet.
+Append a dated entry when an approved idea is transferred into canonical specifications, with the idea ID, target spec and section, PR/commit, and any outstanding implementation authorization. Then update the phase index and lifecycle table above.
+
+- **IDEA-005:** Promoted to WF2-RP01 on draft PR #33. Configurable default folders also move into WF2. Automatic project folder creation and media management stay in WF4.
