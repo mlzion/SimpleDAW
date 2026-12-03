@@ -1,18 +1,26 @@
-# WF4 Linux verification and owner checklist
+# WF4 Linux verification and owner acceptance
 
-Owner acceptance is pending. Synthetic audio and MIDI fixtures exercise repeatable transport and persistence behavior. Audio interface and MIDI device checks require owner hardware.
+## Owner acceptance closeout
 
-## Integrated Linux x86-64 candidate
+The owner closed WF4 on accepted application build `e7ec4ca`. W22–W32 passed. The owner approved deferring the W21 correction to the next WF phase.
+
+- W21 revised requirement. All new playback begins at the edit cursor, regardless of Loop status or cursor position.
+- W24 passed functional owner acceptance. The engine-timed count-in handoff improvement carries forward.
+- W26 passed. The secondary SSD mounting issue is external to SimpleDAW.
+
+Synthetic audio and MIDI fixtures exercise repeatable transport and persistence behavior. The owner results above are separate from the Linux test record below. The closeout changes documentation only and preserves the original package, source archive, checksums and test records.
+
+## Accepted Linux x86-64 build
 
 - Build revision `e7ec4ca4cdaf4e8c20c8bd899a1307736a17bf7a`, including application commit `210fdcf`. The AppImage embeds the build revision, and the archive includes the same SimpleDAW revision and the pinned JUCE and Tracktion sources.
 - The Ubuntu 22.04 GCC 12 Linux build passed all 18 CTests. Hosted audio tests passed all eight playback and recording transport combinations. The same suite exercised the new loop boundaries, timeline follow, group track and lane reorder, Inspector layout, and project/resource fixtures.
 - The packaged X11 fixture passed New and Open cancellation stress, managed New and Save As, existing project Open, audio and MIDI import, export to Exports, custom drum sample assignment and missing sample relinking. Packaged ALSA fixtures passed output and duplex with a software PCM. The combined Metronome & Count-in window opened in a native X11 smoke check.
 - The owner package is hosted on GitHub with no scheduled expiration. [WF4 Linux ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/51d6e2fee5d5714fe5c3cd1d7b265e8bf710488a/SimpleDAW-v0.26.4-Linux-x86_64-WF4.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/51d6e2fee5d5714fe5c3cd1d7b265e8bf710488a/SimpleDAW-v0.26.4-Linux-x86_64-WF4.zip.sha256)
-- Windows CI was not dispatched. The draft PR is still open and owner acceptance is pending. WF4A through WF4D were developed in the integration checkout and consolidated into one application commit.
+- Windows CI was not dispatched. PR #33 remains open, draft and unmerged. WF4A through WF4D were developed in the integration checkout and consolidated into one application commit.
 
-## Requirement checks
+## Build verification and original owner checklist
 
-| Item | Automated coverage | Owner acceptance |
+| Item | Automated coverage | Original owner checklist |
 | --- | --- | --- |
 | W21 | Hosted Linux playback starts around both loop boundaries, including the final 100 ms, with loop both enabled and disabled. | **Audio hardware, visual.** Start inside and outside the loop, hear the wrap, Stop and verify the edit cursor stays put. Repeat loop recording. |
 | W22 | Project preferences test covers dirty state, Undo to the saved checkpoint, Redo, and Cancel. | **Visual.** Check title asterisk, Save/Discard/Cancel on New, Open and Exit, and failed save. Select, scroll, zoom and operate transport with a clean project. |
@@ -29,9 +37,9 @@ Owner acceptance is pending. Synthetic audio and MIDI fixtures exercise repeatab
 
 ## Known qualification limits
 
-- Count-in clicks are sample-clocked. The message thread observes completion on the existing 30 Hz GUI update and invokes the Tracktion transport from the stored target. The handoff can add up to one GUI update interval under normal scheduling, with additional delay under load. Sample-accurate handoff across the countdown boundary is unqualified.
+- Count-in clicks are sample-clocked. The message thread observes completion on the existing 30 Hz GUI update and invokes the Tracktion transport from the stored target. The handoff can add up to one GUI update interval under normal scheduling, with additional delay under load. Functional acceptance passed. The engine-timed handoff improvement remains open for the next WF phase.
 - Save As starts a new project session. A failed destination stays inactive and can remain on disk with the copied files. Existing project files and referenced media remain available.
 - The UAT Move controls are retained for fixed fine-positioning and until the direct-manipulation gate is complete.
-- Linux/Windows project portability uses relative paths with portable separators. Windows execution, physical audio and MIDI, Plasma Wayland and third-party Linux VST3 qualification remain open.
+- Linux/Windows project portability uses relative paths with portable separators. Outstanding Windows integration and platform qualification remain open. This includes direct ALSA hardware, Plasma Wayland and third-party Linux VST3.
 
 [Approved scope and Move inventory](../specifications/wf4-transport-project-gui.md)

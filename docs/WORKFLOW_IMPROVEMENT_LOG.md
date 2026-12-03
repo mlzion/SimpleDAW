@@ -47,3 +47,7 @@ WF2-RP01 adds the owner-approved six-entry Recent Projects menu. Default folder 
 ## WF4 workflow register
 
 The authorized W21–W32 register assigns work to WF4A through WF4D. It records implementation, the retained Move controls, and owner acceptance coverage. The historical WF0 register recovery remains outstanding. [WF4 requirements](specifications/wf4-transport-project-gui.md#approved-requirements-and-implementation) · [Verification](testing/wf4.md)
+
+### WF4 owner acceptance closeout
+
+The owner accepted `e7ec4ca` with W22–W32 passing. W26 passed and the secondary SSD mounting issue is external to SimpleDAW. W21 correction is deferred with owner approval. All new playback begins at the edit cursor, regardless of Loop status or cursor position. W24 passed functionally and its engine-timed count-in handoff improvement carries forward. Windows integration, platform qualification, WF3 scope and the existing deferred features remain open. [Acceptance record](testing/wf4.md) · [Next WF phase](specifications/README.md#next-wf-phase)

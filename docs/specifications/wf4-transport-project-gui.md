@@ -2,14 +2,20 @@
 
 The owner authorized WF4 on the v0.26.4 integration branch for Linux development and qualification. The branch started at documentation closeout `cff74fd`. The source tree matches the accepted WF2 CB1 application at `55e2c9d`. PR #33 stays draft and unmerged. The WF4 request supersedes the older Master Spec where it specifies edit-cursor independence, a single resource root, the managed folder layout, and explicit Drum Master movement. [WF2 acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
 
+## Master Design amendment W21
+
+**All new playback begins at the edit cursor, regardless of Loop status or cursor position.**
+
+The owner approved this revision at WF4 acceptance and deferred the correction to the next WF phase. Build `e7ec4ca` retains its existing behavior of starting at the loop start when Loop is enabled and the edit cursor is outside the half-open loop range. [WF4 acceptance record](../testing/wf4.md)
+
 ## Approved requirements and implementation
 
 | Checkpoint | Requirement | Implementation |
 | --- | --- | --- |
-| WF4A | W21 Loop start | Fresh playback uses the edit cursor with a half-open loop range. The loop end belongs to the next pass. Pause resumes the paused playback position. Stop restores the stopped transport display to the unchanged edit cursor. Recording retains its Tracktion start and loop rules. |
+| WF4A | W21 Loop start | In `e7ec4ca`, new playback uses the edit cursor when Loop is off or the cursor is inside the half-open loop range. With Loop on and the cursor outside the range, playback starts at the loop start. The [revised W21 requirement](#master-design-amendment-w21) is deferred to the next WF phase. Pause resumes the paused playback position. Stop restores the stopped transport display to the unchanged edit cursor. Recording retains its Tracktion start and loop rules. |
 | WF4B | W22 Saved-state indicator | A project-state checkpoint backs the title asterisk and Save, Discard, Cancel prompt. It excludes Tracktion's transport state and save metadata. A successful save updates the checkpoint. Undo can restore it and Redo can leave it. |
 | WF4A | W23 Metronome | The output graph uses Tracktion's built-in clicks and tempo map. Click enable, playback and recording filters, accent, and volume are application preferences. The live output graph adds clicks downstream of project processing. |
-| WF4A | W24 Count-in | A separate preference and transport toggle control one to four bars. The audio graph counts samples and clicks at the target position's meter and tempo while the project transport remains stopped. The GUI displays remaining beats and starts transport from the stored target after completion. See the handoff timing limitation in the verification record. |
+| WF4A | W24 Count-in | A separate preference and transport toggle control one to four bars. The audio graph counts samples and clicks at the target position's meter and tempo while the project transport remains stopped. The GUI displays remaining beats and starts transport from the stored target after completion. Owner functional acceptance passed. The engine-timed handoff improvement carries forward to the next WF phase. |
 | WF4B | W25 Managed projects | New and Save As reserve a named folder with Audio, Samples, Backups and Exports. Imported and recorded audio and custom samples use relative references. Save As stages referenced files, keeps bundled samples shared, and opens the independent destination after success. Failed copies can leave a reported incomplete destination folder. Legacy projects retain their locations and layout until Save As. |
 | WF4B | W26 Resource root | Settings controls one root. The six fixed directories are created on use. Existing data stays in place and unavailable configured drives are reported. Projects, audio and MIDI import start in Projects. Drum samples start in Drum Samples. Exports start in a managed project's Exports. VST3 uses the system search locations. |
 | WF4A | W27 Timeline follow | The timeline automatically reveals the moving transport cursor. The Follow button is removed. |

@@ -1,12 +1,12 @@
 # SimpleDAW project status
 
-## v0.26.4 — WF4 implementation
+## v0.26.4 — WF4 owner acceptance closed
 
-WF4 candidate `e7ec4ca` passed all 18 Linux CTests and packaged native X11 verification. The candidate covers W21–W32, retains UAT Move for fixed increments, and records the count-in handoff timing limitation. The owner hardware and visual acceptance pass remains pending. [Scope and implementation](docs/specifications/wf4-transport-project-gui.md) · [Verification and owner checklist](docs/testing/wf4.md) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+Build `e7ec4ca` is the accepted application baseline. The owner passed W22–W32 and approved deferring W21 to the next WF phase. W26 passed. The secondary SSD mounting issue is external to SimpleDAW. W24 passed functional acceptance and carries forward an engine-timed handoff improvement. The accepted build passed 18 Linux CTests and packaged native X11 verification. PR #33 remains open, draft and unmerged. [Acceptance record](docs/testing/wf4.md) · [Next WF phase](docs/specifications/README.md#next-wf-phase) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
 
 ## v0.26.4 — WF2 accepted
 
-The owner accepted WF2 CB1 build `55e2c9d`, including W11 MIDI Synth discovery and W15 track heights. The original `f2cd4da` live run recorded 33/35 PASS. The corrective retest closed both failures, with no outstanding owner-reported failures. W08–W16, Recent Projects, default folders and the user drum library are accepted. The Four Oscillator and SoundFonts folder preference remain in the baseline. The SoundFont renderer, chooser and instrument interface move to WF3. The WF4 handoff is ready for authorization. [Acceptance records and checksums](docs/testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF4 handoff](docs/specifications/README.md#wf4-handoff)
+The owner accepted WF2 CB1 build `55e2c9d`, including W11 MIDI Synth discovery and W15 track heights. The original `f2cd4da` live run recorded 33/35 PASS. The corrective retest closed both failures, with no outstanding owner-reported failures. W08–W16, Recent Projects, default folders and the user drum library are accepted. The Four Oscillator and SoundFonts folder preference remain in the baseline. The SoundFont renderer, chooser and instrument interface move to WF3. The WF2 closeout prepared the WF4 handoff. [Acceptance records and checksums](docs/testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF4 handoff](docs/specifications/README.md#wf4-handoff)
 
 ## v0.26.4 — WF1B accepted
 
