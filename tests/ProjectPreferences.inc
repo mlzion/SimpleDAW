@@ -38,7 +38,7 @@
             gui.addRecentProjects(file);
             bool distinguished = false;
             for (ju::PopupMenu::MenuItemIterator item(file, false); item.next();)
-                if (item.getItem().text == "Demo — First")
+                if (item.getItem().text == "Demo - First")
                 {
                     item.getItem().action();
                     distinguished = gui.projectFile == project;

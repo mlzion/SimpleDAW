@@ -63,7 +63,7 @@
                 };
                 if (folder.isEmpty() || std::count_if(files.begin(), files.end(), sameFolderName) > 1)
                     folder = file.getParentDirectory().getFullPathName();
-                label += " — " + folder;
+                label += " - " + folder;
             }
             menu.addItem(label, !edit || editingStopped(), false, [this, file] { openProjectFile(file, false); });
         }
