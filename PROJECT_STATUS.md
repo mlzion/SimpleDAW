@@ -1,7 +1,11 @@
 # SimpleDAW project status
 
 
-## v0.26.4 — WF5A research for owner review
+## v0.26.4 — WF5B Native Effects Library plan for approval
+
+The owner accepted WF5A and approved the native-first roadmap and standardized Effects Editor design. Compressor and Reverb are the first live acceptance batch. Five gain and drive effects are in the WF5B inventory. WF5C plans five amplifier sound targets and a common independently selectable cabinet IR system, with external VST3 support next. The WF5B plan is pending coding approval. This update changed documentation only, with no app build or Windows CI. W21, W24, WF3 and existing deferred items carry forward. PRs #33 and #34 remain open and unmerged. [Master Design](docs/specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment) · [WF5B plan](docs/tasks/wf5b-native-effects-plan.md)
+
+## v0.26.4 — WF5A research accepted
 
 WF5A recommends retaining native DSP as the default and qualifying one private, headless ySFX pilot after owner authorization. The isolated Linux harness built the pinned runtime, measured 1,440 gain configurations, and exercised mixed effects, Bostone and Tale MIDI. Plexi's cross-rate IR path and real-time file loading require adaptation. Four Oscillator and the deferred WF3 SoundFont path remain the instrument baseline. Hardware callback qualification, Windows x64 verification, library promotion and production integration remain open. [WF5A report](docs/research/wf5a-runtime-qualification.md) · [Harness and results](research/wf5a/README.md)
 

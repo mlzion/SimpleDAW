@@ -10,6 +10,8 @@ The dated PDFs are historical reference documents. The index records subsequent 
 
 ## Current Master Specification amendments
 
+- [WF5B and WF5C Effects and Instruments amendment](effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment) records the approved native effects roadmap, editor standard and five amplifier targets.
+
 - [WF4 transport and project design](wf4-transport-project-gui.md#master-design-amendment-w21) — owner-approved W21 playback-start revision and WF4 closeout.
 
 - [WF2 interface cleanup](wf2-interface-cleanup.md) — W08–W16 and parameter reset inventory.
@@ -73,6 +75,9 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF2 scope amendments | WF2-RP01 and configurable default folders, including a user drum library, passed owner acceptance on `f2cd4da` and passed packaged regression in CB1. Automatic project folder creation and media management remain in WF4. [Specification](wf2-interface-cleanup.md#wf2-rp01-recent-projects) |
 | WF3 | SoundFont rendering, application-owned chooser integration and the instrument interface are deferred here. The accepted Four Oscillator and folder preference carry forward. |
 | WF4 | Owner acceptance closed on `e7ec4ca`. W22–W32 passed. W21 correction deferred with owner approval. [Acceptance record](../testing/wf4.md) |
+| WF5A | Owner accepted the research. Preserve the report, harness and measurements. Draft PR #34 remains unmerged. |
+| WF5B | Native Effects Library. First batch is the standardized Compressor and Reverb editor, followed by core native effects and the five gain/drive effects. [Plan awaiting coding approval](../tasks/wf5b-native-effects-plan.md). |
+| WF5C | Plan five amplifier sound targets and a shared independently selectable cabinet IR system. External VST3 support follows as the next major priority. |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
 - **Baseline:** The next WF phase starts from the accepted WF4 application build `e7ec4ca`. Historical WF2 and WF1B baselines and artifacts remain recorded. [WF4 accepted build](../testing/wf4.md#accepted-linux-x86-64-build) · [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
