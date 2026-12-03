@@ -785,16 +785,16 @@ private:
         ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon, "Audio Monitoring Report", detail);
     }
 
-    void record(bool afterCountIn = false)
+    void record()
     {
-        if (!ready())
+        if (!ready() || countInPending() || edit->getTransport().isRecording())
             return;
 
         if (edit->recordingPunchInOut && !timeSelection)
             return report("Drag across the ruler to select the punch range");
         if (edit->recordingPunchInOut)
             edit->getTransport().setLoopRange(*timeSelection);
-        if (paused)
+        if (paused && !edit->recordingPunchInOut)
             editCursor = edit->getTransport().getPosition();
 
         // Reopening an edit can restore arming before the first playback context exists.
@@ -819,13 +819,20 @@ private:
             pianoRoll.stopAudition();
             pianoRoll.cancelGesture();
             auto& transport = edit->getTransport();
-            const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : transport.getPosition();
-            if (!afterCountIn && beginCountIn(PendingTransport::recording, target))
-                return;
+            const bool newStart = !transport.isPlaying();
+            if (newStart && !hasPlaybackOutput())
+                return reportNoPlaybackOutput();
+            const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : editCursor;
+            if (newStart)
+                transport.setPosition(target);
+            const bool countIn = newStart && beginCountIn(PendingTransport::recording, target);
             edit->setCountInMode(te::Edit::CountIn::none);
             transport.record(false);
+            if (countIn)
+                finishCountInPreparation();
             updateControls();
-            report(edit->getTransport().isRecording() ? "Recording" : "Could not start recording");
+            if (!countInPending())
+                report(transport.isRecording() ? "Recording" : "Could not start recording");
             return;
         }
 
@@ -837,19 +844,20 @@ private:
         if (!edit)
             return;
 
-        const bool cancelled = countInPending();
-        cancelCountIn();
+        const bool cancelled = countInPending() && pendingCountGeneration
+            != edit->simpleDawTransportStart.started.load(std::memory_order_acquire);
         if (auto* master = drumMaster::find(*edit); master && master->isProcessing(false))
             for (auto* lane : drumMaster::lanes(*master))
                 if (auto* sampler = drumMaster::sampler(*lane))
                     sampler->midiPanic();
         const bool recording = edit->getTransport().isRecording();
-        edit->getTransport().stop(false, false);
+        edit->getTransport().stop(cancelled && recording, false);
+        cancelCountIn();
         edit->getTransport().setPosition(editCursor);
         paused = false;
         if (cancelled)
             report("Count-in cancelled");
-        if (recording)
+        if (recording && !cancelled)
         {
             edit->markAsChanged();
             report("Recording stopped. Save the project to keep the new items.");

@@ -51,3 +51,7 @@ The authorized W21–W32 register assigns work to WF4A through WF4D. It records 
 ### WF4 owner acceptance closeout
 
 The owner accepted `e7ec4ca` with W22–W32 passing. W26 passed and the secondary SSD mounting issue is external to SimpleDAW. W21 correction is deferred with owner approval. All new playback begins at the edit cursor, regardless of Loop status or cursor position. W24 passed functionally and its engine-timed count-in handoff improvement carries forward. Windows integration, platform qualification, WF3 scope and the existing deferred features remain open. [Acceptance record](testing/wf4.md) · [Next WF phase](specifications/README.md#next-wf-phase)
+
+## WF5B TC1 transport correction
+
+CB1 passed 10/11 live checks on `ec7a0e5`. REG03 is the punch start exception. W21, W24 and REG03 are tracked together for verification with the approved loop and punch semantics. WF3 and other outstanding work carry forward. [CB1 acceptance](testing/wf5b-batch1-cb1.md) · [TC1](testing/wf5b-tc1.md)

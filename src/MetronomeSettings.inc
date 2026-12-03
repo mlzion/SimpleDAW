@@ -23,11 +23,6 @@
         const auto key = action == PendingTransport::recording ? "countInRecording" : "countInPlayback";
         if (!settings.getBoolValue("countInEnabled") || !settings.getBoolValue(key, true))
             return false;
-        if (!hasPlaybackOutput())
-        {
-            reportNoPlaybackOutput();
-            return true;
-        }
         auto& transport = edit->getTransport();
         transport.ensureContextAllocated();
         transport.setPosition(target);
@@ -40,18 +35,35 @@
         count.beatsInBar.store(meter, std::memory_order_relaxed);
         count.secondsPerBeat.store(1.0 / std::max(0.1, tempo), std::memory_order_relaxed);
         pendingTransport = action;
-        pendingTransportStart = target;
-        count.generation.fetch_add(1, std::memory_order_release);
-        updateControls();
+        edit->simpleDawTransportStart.waitingForStart.store(true, std::memory_order_release);
+        edit->simpleDawTransportStart.preparing.store(true, std::memory_order_release);
         return true;
+    }
+
+    void finishCountInPreparation()
+    {
+        auto& start = edit->simpleDawTransportStart;
+        if (edit->getTransport().isPlaying())
+            pendingCountGeneration = edit->simpleDawCountIn.generation.fetch_add(1, std::memory_order_release) + 1;
+        else
+        {
+            pendingTransport = PendingTransport::none;
+            start.waitingForStart.store(false, std::memory_order_release);
+        }
+        start.preparing.store(false, std::memory_order_release);
     }
 
     void cancelCountIn()
     {
         if (!countInPending())
             return;
+        auto& generation = edit->simpleDawCountIn.generation;
+        auto expected = pendingCountGeneration;
+        if ((expected & 1) != 0)
+            generation.compare_exchange_strong(expected, expected + 1, std::memory_order_acq_rel);
         pendingTransport = PendingTransport::none;
-        edit->simpleDawCountIn.generation.fetch_add(1, std::memory_order_release);
+        edit->simpleDawTransportStart.waitingForStart.store(false, std::memory_order_release);
+        edit->simpleDawTransportStart.preparing.store(false, std::memory_order_release);
     }
 
     void serviceCountIn()
@@ -64,17 +76,13 @@
             reportNoPlaybackOutput();
             return;
         }
-        const auto& count = edit->simpleDawCountIn;
-        if (count.completed.load(std::memory_order_acquire) != count.generation.load(std::memory_order_relaxed))
-            return;
-
-        const auto action = pendingTransport;
-        cancelCountIn();
-        edit->getTransport().setPosition(pendingTransportStart);
-        if (action == PendingTransport::recording)
-            record(true);
-        else
-            play(true);
+        if (edit->simpleDawTransportStart.started.load(std::memory_order_acquire) == pendingCountGeneration)
+        {
+            const auto action = pendingTransport;
+            pendingTransport = PendingTransport::none;
+            if (action == PendingTransport::recording)
+                report("Recording");
+        }
     }
 
     void showMetronomeSettings()
