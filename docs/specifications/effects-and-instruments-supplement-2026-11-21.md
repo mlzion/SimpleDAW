@@ -104,3 +104,8 @@ The original Batch 1 application passed 16/16 live owner checks on `002f3db`. CB
 The 11/11 Linux TC1 owner result makes application commit `8acd05e68b3c368893f90d63fecba94d6305ed9d` the accepted baseline. Batch 2 expands the insert menu with Tracktion Parametric EQ and JUCE Limiter and Noise Gate. All three share the accepted editor, app-wide presets and insert metering. The independent Inspector track EQ retains its existing layout and DSP path. Effects copy and paste use separate insert identities and the eight-insert limit.
 
 Parametric EQ exposes two shelves and two bells with logarithmic frequency, bipolar gain and Q. The Limiter is sample-domain with automatic makeup and actual compression-stage reduction. Noise Gate exposes attenuation feedback. The initial Gate has threshold, ratio, attack and release. [Batch 2 parameter and acceptance plan](../tasks/wf5b-native-effects-plan.md#batch-2-implementation)
+
+
+### WF5B Combined Batch 3/4
+
+Batch 2 passed 14/14 owner checks on Linux. The owner approved one combined Batch 3/4 production and acceptance cycle for native Delay, Chorus, Clean Boost, three named overdrive/distortion modes and Fuzz. The seven inserts use the established shared control, preset, metering and project state paths. Individual effect copy and paste remain available. The free-time Delay ships first. The owner will review the combined Linux package before further library work. [Scope and implementation](../tasks/wf5b-native-effects-plan.md#combined-batch-34) · [Combined checks](../testing/wf5b-combined-3-4.md)

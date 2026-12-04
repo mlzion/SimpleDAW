@@ -1,6 +1,6 @@
 # WF5B Native Effects Library implementation plan
 
-**Batch 2 production authorized.** The approved visual direction and revised roadmap are recorded in the [Master Design amendment](../specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment). This task sheet records approved Batch 1 behavior and the later implementation batches, controls and acceptance criteria. The application baseline is `e7ec4ca`, with WF4 documentation at `e956f4c`. The review branch descends from WF5A solely to retain its documentation and evidence.
+**Combined Batch 3/4 production authorized.** The approved visual direction and revised roadmap are recorded in the [Master Design amendment](../specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment). This task sheet records approved Batch 1 behavior and the later implementation batches, controls and acceptance criteria. The application baseline is `e7ec4ca`, with WF4 documentation at `e956f4c`. The review branch descends from WF5A solely to retain its documentation and evidence.
 
 ## Batch 1 · Standardized Compressor and Reverb editor
 
@@ -78,3 +78,14 @@ The Limiter uses JUCE's sample-domain processor. Threshold sets the second compr
 The Noise Gate uses JUCE's RMS detector, envelope and expander. The meter reports applied attenuation. Native NoiseGate has no Hold stage or detector-state callback. Adding Hold at the detector threshold calls for extending its state machine and qualifying transitions, so this batch ships the approved four controls. Presets are Gentle Cleanup, Tight Drums and Guitar Pauses.
 
 Use the existing Effects Editor, per-type user presets and insert metering for all three. Copy Effect and Paste Effect appear in the Inspector list context menu, with Paste Effect also available from Add Effect. Pasting creates a new ID in the current track and uses the existing track-settings snapshot behavior for automation and modifier links. [Batch 2 verification and checklist](../testing/wf5b-batch2.md)
+
+
+## Combined Batch 3/4
+
+The owner accepted Batch 2 at 14/14 on `cf1933aefd0775cabdb643c21767d4240890e85b` and consolidated the remaining seven native library effects into one production and acceptance cycle. The approved ranges and defaults above carry forward. Each new insert uses the same registered Tracktion plug-in state, shared editor, app-wide settings, copy/paste, meters and eight-slot limit.
+
+Delay uses JUCE DelayLine with preallocated stereo storage, a 20 ms crossfade between old and new taps, smoothed mix and feedback and a 95% maximum feedback gain. Tempo sync is deferred. For an Nth note at quarter-note tempo BPM, a straight subdivision takes `240000 / (N * BPM)` ms. Dotted and triplet values multiply by 3/2 and 2/3 respectively. Tempo-map and ramp reads, sample-safe updates during transport and subdivisions exceeding the current 2-second buffer require separate design and qualification. Free time is the supported mode.
+
+Chorus uses JUCE Chorus with separate preallocated mono and stereo processing states. JUCE applies its built-in rate, depth, feedback and mix smoothing. Centre-delay edits slew over 100 ms using short slices. Clean Boost uses an unclipped, smoothed gain.
+
+The drive effects share gain staging and tone filtering. Soft Overdrive uses smooth symmetrical saturation. Mid-Boost Overdrive uses a fixed-Q 0.8 pre-emphasis bell and asymmetric saturation. Hard Distortion clips symmetrically at a harder knee. Fuzz uses asymmetrical exponential saturation with bias and DC rejection. Hard and Fuzz use 2x JUCE oversampling and report integer sample latency through the Tracktion graph. Their dry mix paths are delayed by the same reported amount. [Combined verification](../testing/wf5b-combined-3-4.md)

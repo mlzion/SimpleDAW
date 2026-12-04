@@ -44,3 +44,7 @@ Intel Xeon Platinum 8573C virtual CPU, Ubuntu 22.04 Release build, GCC 12.3, gen
 | B210 | Repeat TC1 loop starts, punch recording and record with count-in. Check the edit-cursor start, actual captured boundaries and recording alignment. |
 
 Batch 3 awaits live owner acceptance and separate authorization.
+
+## Batch 2 owner result — 14/14 PASS
+
+The owner passed 14/14 live acceptance checks on Linux application commit `cf1933aefd0775cabdb643c21767d4240890e85b`, now the accepted application baseline. The owner authorized one combined Batch 3/4 production and acceptance cycle. Individual effect copy and paste remain available pending a future owner decision.

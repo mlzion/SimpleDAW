@@ -2260,6 +2260,103 @@ public:
         return true;
     }
 
+    static bool testCombinedEffects(te::Engine& engine)
+    {
+        const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-combined-editor", {});
+        if (dir.createDirectory().failed())
+            return false;
+        const ju::ScopeGuard cleanup { [&] { dir.deleteRecursively(); } };
+        const auto fail = [](const char* text) {
+            std::fprintf(stderr, "Combined editor: %s\n", text);
+            return false;
+        };
+#if JUCE_LINUX
+        const auto expectedSettingsFile = ju::File::getSpecialLocation(ju::File::userHomeDirectory)
+            .getChildFile(".SimpleDAW/SimpleDAW.settings");
+        if (settingsOptions().getDefaultFile() != expectedSettingsFile)
+            return fail("resolve Linux user preset settings path");
+#endif
+        const auto preferences = dir.getChildFile("interface.settings");
+        const auto project = dir.getChildFile("effects.tracktionedit");
+        MainGui gui(engine, preferences);
+        gui.setProject(te::createEmptyEdit(engine, project), project);
+        gui.addTrack(true);
+        auto* track = gui.actionTrack();
+        if (!track || !insertBuiltIn<te::FourOscPlugin>(*track, true))
+            return fail("create instrument track");
+        for (int i = 0; i < libraryFx::count; ++i)
+            gui.editInspectorEffect(0, firstLibraryEffectChoice + i);
+        const auto trackID = track->itemID;
+        const auto effects = audioInserts(track);
+        if (effects.size() != libraryFx::count)
+            return fail("insert all seven library effects");
+        for (size_t i = 0; i < effects.size(); ++i)
+        {
+            auto& editor = gui.effectsEditor;
+            const auto& definition = libraryFx::definitions[i];
+            auto* effect = effects[i];
+            if (effect->getPluginType() != definition.id || !editor.open(trackID, effect->itemID)
+                || editor.controls.size() != definition.parameters.size() || editor.presets.size() != 2)
+                return fail("resolve matching slider and presets for each library type");
+            for (size_t parameterIndex = 0; parameterIndex < definition.parameters.size(); ++parameterIndex)
+            {
+                const auto& spec = definition.parameters[parameterIndex];
+                auto& control = *editor.controls[parameterIndex];
+                auto parameter = effect->getAutomatableParameterByID(spec.id);
+                const auto formatted = control.format(*parameter, spec.initial);
+                const auto parsed = control.parse(formatted);
+                if (!parsed || std::abs(*parsed - spec.initial) > 0.0001f
+                    || control.slider.getDoubleClickReturnValue() != spec.initial
+                    || parameter->getCurrentExplicitValue() != spec.initial
+                    || parameter->getValueRange().getStart() != spec.low
+                    || parameter->getValueRange().getEnd() != spec.high)
+                    return fail("round-trip actual units, approved ranges and double-click defaults");
+            }
+            if (!editor.applyPreset(editor.presets[0]) || !editor.saveCurrentPreset("Portable test")
+                || editor.saveCurrentPreset(definition.presets[0].name))
+                return fail("save user preset and protect factory name");
+            editor.close();
+        }
+
+        gui.inspectorEffectID = effects.front()->itemID;
+        gui.editInspectorEffect(5);
+        gui.editInspectorEffect(0, 8);
+        gui.editInspectorEffect(0, firstLibraryEffectChoice);
+        const auto copied = audioInserts(track);
+        if (copied.size() != 8 || copied.back()->itemID == effects.front()->itemID
+            || copied.back()->getPluginType() != effects.front()->getPluginType() || !gui.save())
+            return fail("copy shared preset parameters with a fresh ID and enforce eight inserts");
+        const auto backup = dir.getChildFile("backup.settings");
+        if (!preferences.copyFileTo(backup))
+            return fail("back up preferences with presets");
+        MainGui portable(engine, backup);
+        const auto second = dir.getChildFile("second.tracktionedit");
+        portable.setProject(te::createEmptyEdit(engine, second), second);
+        portable.addTrack(false);
+        auto* secondTrack = portable.actionTrack();
+        portable.editInspectorEffect(0, firstLibraryEffectChoice);
+        const auto secondEffects = audioInserts(secondTrack);
+        if (secondEffects.size() != 1 || !portable.effectsEditor.open(secondTrack->itemID, secondEffects.front()->itemID)
+            || portable.effectsEditor.presets.size() != 3
+            || !portable.effectsEditor.applyPreset(portable.effectsEditor.presets[2])
+            || secondEffects.front()->getAutomatableParameterByID("time")->getCurrentExplicitValue() != 95)
+            return fail("restore backed-up app-wide preset in another project and settings instance");
+
+        MainGui withoutPresets(engine, dir.getChildFile("empty.settings"));
+        auto reopened = te::loadEditFromFile(engine, project);
+        if (!reopened)
+            return fail("reopen saved project");
+        withoutPresets.setProject(std::move(reopened), project);
+        const auto restored = audioInserts(te::findAudioTrackForID(*withoutPresets.edit, trackID));
+        if (restored.size() != 8 || restored[0]->itemID != effects[0]->itemID
+            || !withoutPresets.effectsEditor.open(trackID, restored[0]->itemID)
+            || withoutPresets.effectsEditor.presets.size() != 2
+            || restored[0]->getAutomatableParameterByID("time")->getCurrentExplicitValue() != 95)
+            return fail("project keeps actual values with no preset library");
+        return true;
+    }
+
     static bool testBatch2Effects(te::Engine& engine)
     {
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -5288,6 +5385,8 @@ private:
         return true;
     }
 
+    static constexpr int firstLibraryEffectChoice = 9;
+
     static ju::PopupMenu trackInsertMenu(te::AudioTrack& track, bool hasCopiedEffect = false)
     {
         const auto hasRoom = audioInserts(&track).size() < 8;
@@ -5303,6 +5402,8 @@ private:
         menu.addItem(5, batch2::Equaliser::getPluginName(), hasRoom);
         menu.addItem(6, batch2::Limiter::getPluginName(), hasRoom);
         menu.addItem(7, batch2::NoiseGate::getPluginName(), hasRoom);
+        for (size_t i = 0; i < libraryFx::definitions.size(); ++i)
+            menu.addItem(firstLibraryEffectChoice + static_cast<int>(i), libraryFx::definitions[i].name, hasRoom);
         menu.addItem(8, "Paste Effect", hasRoom && hasCopiedEffect);
         menu.addItem(4, "Load VST3", hasRoom || canAddInstrument);
         return menu;
@@ -5382,7 +5483,15 @@ private:
                     case 5: return insert.template operator()<batch2::Equaliser>(batch2::Equaliser::getPluginName());
                     case 6: return insert.template operator()<batch2::Limiter>(batch2::Limiter::getPluginName());
                     case 7: return insert.template operator()<batch2::NoiseGate>(batch2::NoiseGate::getPluginName());
-                    default: return false;
+                    default:
+                    {
+                        bool inserted = false;
+                        libraryFx::forEachType([&]<typename Effect> {
+                            if (insertChoice == firstLibraryEffectChoice + Effect::effectKind)
+                                inserted = insert.template operator()<Effect>(Effect::getPluginName());
+                        });
+                        return inserted;
+                    }
                 }
             }();
             if (!added)

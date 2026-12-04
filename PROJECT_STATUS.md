@@ -1,9 +1,13 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5B Combined Batch 3/4
+
+The owner authorized one development and live acceptance cycle for Delay, Chorus, Clean Boost, Soft Overdrive, Mid-Boost Overdrive, Hard Distortion and Fuzz. Batch 2 commit `cf1933aefd0775cabdb643c21767d4240890e85b` is the accepted baseline. Individual effect copy and paste carry forward. Gate Hold, WF3, optional effects, amplifiers and external VST3 work remain deferred. [Implementation plan](docs/tasks/wf5b-native-effects-plan.md#combined-batch-34) · [Combined acceptance](docs/testing/wf5b-combined-3-4.md)
+
 ## v0.26.4 — WF5B Batch 2
 
-Native Parametric EQ, Limiter and Noise Gate use the existing shared insert editor. Linux acceptance candidate `cf1933a` passed all 19 CTests, packaged X11 verification and separate ALSA output and duplex checks. WF3 and the other deferred requirements carry forward. [Plan](docs/tasks/wf5b-native-effects-plan.md#batch-2-implementation) · [Verification and owner checklist](docs/testing/wf5b-batch2.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/d6cb29d92f53a420c1ec5f079b5a47a4cd950c22/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch2.zip)
+Native Parametric EQ, Limiter and Noise Gate use the existing shared insert editor. Linux baseline `cf1933a` passed 14/14 live owner checks. It also passed all 19 CTests, packaged X11 verification and separate ALSA output and duplex checks. WF3 and the other deferred requirements carry forward. [Plan](docs/tasks/wf5b-native-effects-plan.md#batch-2-implementation) · [Verification and owner checklist](docs/testing/wf5b-batch2.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/d6cb29d92f53a420c1ec5f079b5a47a4cd950c22/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch2.zip)
 
 ## v0.26.4 — WF5B TC1
 
