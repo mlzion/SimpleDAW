@@ -118,7 +118,8 @@ public:
         meterTarget = plugin;
         if (isVisible())
             beginMetering(*plugin);
-        gainReduction.setVisible(dynamic_cast<te::CompressorPlugin*>(plugin) != nullptr);
+        gainReduction.setVisible(dynamic_cast<te::CompressorPlugin*>(plugin)
+            || dynamic_cast<batch2::Limiter*>(plugin) || dynamic_cast<batch2::NoiseGate*>(plugin));
         loadPresets(*plugin);
         mixGuide.setVisible(dynamic_cast<te::ReverbPlugin*>(plugin) != nullptr);
         refresh();
@@ -324,13 +325,14 @@ private:
 
     struct Target { te::EditItemID track, plugin; };
 
-    enum class Display { native, percent, ratio, toggle };
+    enum class Display { native, percent, ratio, toggle, frequency, decibels, milliseconds, directRatio, q };
 
     struct Definition
     {
         const char* id;
         const ju::Identifier& property;
         Display display = Display::native;
+        const char* title = nullptr;
     };
 
     static const std::vector<Definition>* parameterDefinitions(te::Plugin& plugin)
@@ -344,6 +346,36 @@ private:
             { "threshold", te::IDs::threshold }, { "ratio", te::IDs::ratio, Display::ratio },
             { "attack", te::IDs::attack }, { "release", te::IDs::release }, { "output gain", te::IDs::outputDb }
         };
+        static const std::vector<Definition> equaliser {
+            { "Low-pass freq", te::IDs::loFreq, Display::frequency, "Low Hz" },
+            { "Low-pass gain", te::IDs::loGain, Display::decibels, "Low Gain" },
+            { "Low-pass Q", te::IDs::loQ, Display::q, "Low Q" },
+            { "Mid freq 1", te::IDs::midFreq1, Display::frequency, "Low Mid Hz" },
+            { "Mid gain 1", te::IDs::midGain1, Display::decibels, "Low Mid Gain" },
+            { "Mid Q 1", te::IDs::midQ1, Display::q, "Low Mid Q" },
+            { "Mid freq 2", te::IDs::midFreq2, Display::frequency, "High Mid Hz" },
+            { "Mid gain 2", te::IDs::midGain2, Display::decibels, "High Mid Gain" },
+            { "Mid Q 2", te::IDs::midQ2, Display::q, "High Mid Q" },
+            { "High-pass freq", te::IDs::hiFreq, Display::frequency, "High Hz" },
+            { "High-pass gain", te::IDs::hiGain, Display::decibels, "High Gain" },
+            { "High-pass Q", te::IDs::hiQ, Display::q, "High Q" }
+        };
+        static const std::vector<Definition> limiter {
+            { "threshold", batch2::threshold, Display::decibels, "Threshold" },
+            { "release", batch2::release, Display::milliseconds }
+        };
+        static const std::vector<Definition> gate {
+            { "threshold", batch2::threshold, Display::decibels },
+            { "ratio", batch2::ratio, Display::directRatio },
+            { "attack", batch2::attack, Display::milliseconds },
+            { "release", batch2::release, Display::milliseconds }
+        };
+        if (dynamic_cast<batch2::Equaliser*>(&plugin))
+            return &equaliser;
+        if (dynamic_cast<batch2::Limiter*>(&plugin))
+            return &limiter;
+        if (dynamic_cast<batch2::NoiseGate*>(&plugin))
+            return &gate;
         if (dynamic_cast<te::ReverbPlugin*>(&plugin))
             return &reverb;
         if (dynamic_cast<te::CompressorPlugin*>(&plugin))
@@ -356,7 +388,7 @@ private:
         Control(Definition descriptor, te::AutomatableParameter& parameter, EffectParameterStyle& style)
             : definition(descriptor), range(parameter.getValueRange())
         {
-            name.setText(parameter.getParameterName(), ju::dontSendNotification);
+            name.setText(definition.title ? ju::String(definition.title) : parameter.getParameterName(), ju::dontSendNotification);
             name.setFont(ju::FontOptions(14.0f, ju::Font::bold));
             name.setJustificationType(ju::Justification::centred);
             name.setMinimumHorizontalScale(0.6f);
@@ -380,9 +412,10 @@ private:
             if (definition.display == Display::toggle)
                 slider.setRange(range.getStart(), range.getEnd(), 1.0);
             else
-                slider.setParameterScale(range.getStart(), range.getEnd(), range.getStart() < 0 && range.getEnd() > 0
+                slider.setParameterScale(range.getStart(), range.getEnd(), definition.display == Display::frequency
+                    ? ParameterSlider::Scale::logarithmic : range.getStart() < 0 && range.getEnd() > 0
                     ? ParameterSlider::Scale::bipolar : ParameterSlider::Scale::linear);
-            if (ju::String(definition.id) == "threshold")
+            if (definition.display == Display::native && ju::String(definition.id) == "threshold")
                 slider.setSkewFactorFromMidPoint(0.1);
             if (const auto defaultValue = parameter.getDefaultValue())
                 slider.setDoubleClickReturnValue(true, mapRatio(*defaultValue));
@@ -420,10 +453,11 @@ private:
             if ((wet || dry) && (text == "mute" || text == "-inf" || text == "-inf db"
                 || text == ju::String(ju::CharPointer_UTF8("−∞"))))
                 return 0.0f;
-            const auto* unit = definition.display == Display::ratio ? ":1"
+            const auto* unit = definition.display == Display::ratio || definition.display == Display::directRatio ? ":1"
                 : definition.display == Display::percent ? "%"
+                : definition.display == Display::frequency ? "hz"
                 : id == "attack" || id == "release" ? "ms"
-                : id == "threshold" || wet || dry || id == "output gain" ? "db" : "";
+                : definition.display == Display::decibels || id == "threshold" || wet || dry || id == "output gain" ? "db" : "";
             if (*unit && text.endsWith(unit))
                 text = text.dropLastCharacters(ju::String(unit).length()).trimEnd();
             if (text.startsWithChar('+'))
@@ -442,7 +476,7 @@ private:
                 return number / 100.0f;
             if (definition.display == Display::ratio)
                 return 1.0f / std::max(1.0f, number);
-            if (id == "threshold" || wet || dry)
+            if ((id == "threshold" && definition.display == Display::native) || wet || dry)
             {
                 const auto scale = wet ? 3.0f : dry ? 2.0f : 1.0f;
                 return ju::Decibels::decibelsToGain(ju::jlimit(-120.0f, 30.0f, number), -120.0f) / scale;
@@ -464,7 +498,15 @@ private:
             if (id == "wet level" || id == "dry level")
                 return native <= 0.0f ? ju::String("Mute")
                     : ju::String(ju::Decibels::gainToDecibels(native * (id == "wet level" ? 3.0f : 2.0f)), 1) + " dB";
-            return parameter.valueToString(native);
+            switch (definition.display)
+            {
+                case Display::frequency: return ju::String(native, 0) + " Hz";
+                case Display::decibels: return ju::String(native, 1) + " dB";
+                case Display::milliseconds: return ju::String(native, 1) + " ms";
+                case Display::directRatio: return ju::String(native, 1) + ":1";
+                case Display::q: return ju::String(native, 2);
+                default: return parameter.valueToString(native);
+            }
         }
 
         void update(te::AutomatableParameter& parameter)
@@ -519,6 +561,24 @@ private:
             factory("factory.gentle.v1", "Gentle", { 0.2511886f, 0.667f, 35, 160, 0 });
             factory("factory.vocal.v1", "Vocal", { 0.12589254f, 0.3333333f, 12, 110, 2 });
             factory("factory.firm.v1", "Firm", { 0.1f, 0.167f, 5, 70, 3 });
+        }
+        else if (dynamic_cast<batch2::Equaliser*>(&plugin))
+        {
+            factory("factory.flat.v1", "Flat", { 100, 0, .7f, 400, 0, .7f, 2500, 0, .7f, 8000, 0, .7f });
+            factory("factory.clear.v1", "Clear", { 100, -2, .7f, 350, -3, 1, 2600, 1.5f, .7f, 8000, 2, .7f });
+            factory("factory.warm.v1", "Warm", { 120, 2.5f, .7f, 430, 0, .7f, 3200, -1, .9f, 8500, -2, .7f });
+        }
+        else if (dynamic_cast<batch2::Limiter*>(&plugin))
+        {
+            factory("factory.peak-control.v1", "Peak Control", { -1, 100 });
+            factory("factory.fast-peaks.v1", "Fast Peaks", { -3, 45 });
+            factory("factory.sustained.v1", "Sustained", { -5, 220 });
+        }
+        else if (dynamic_cast<batch2::NoiseGate*>(&plugin))
+        {
+            factory("factory.gentle-cleanup.v1", "Gentle Cleanup", { -55, 3, 4, 200 });
+            factory("factory.tight-drums.v1", "Tight Drums", { -35, 12, 1, 85 });
+            factory("factory.guitar-pauses.v1", "Guitar Pauses", { -46, 10, 2, 175 });
         }
         else
         {
@@ -695,7 +755,8 @@ private:
         reductionDisplay = meterTarget->isEnabled()
             ? std::max(reduction, reductionDisplay - 2.4f) : 0.0f;
         if (gainReduction.isVisible())
-            gainReduction.setText("Gain reduction  " + ju::String(reductionDisplay, 1) + " dB", ju::dontSendNotification);
+            gainReduction.setText((dynamic_cast<batch2::NoiseGate*>(meterTarget.get()) ? "Gate attenuation  " : "Gain reduction  ")
+                + ju::String(reductionDisplay, 1) + " dB", ju::dontSendNotification);
     }
 
     std::pair<te::AudioTrack*, te::Plugin*> resolve(Target ids) const

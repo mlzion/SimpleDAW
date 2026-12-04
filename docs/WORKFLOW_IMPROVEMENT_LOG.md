@@ -54,4 +54,4 @@ The owner accepted `e7ec4ca` with W22–W32 passing. W26 passed and the secondar
 
 ## WF5B TC1 transport correction
 
-CB1 passed 10/11 live checks on `ec7a0e5`. REG03 is the punch start exception. W21, W24 and REG03 are tracked together for verification with the approved loop and punch semantics. WF3 and other outstanding work carry forward. [CB1 acceptance](testing/wf5b-batch1-cb1.md) · [TC1](testing/wf5b-tc1.md)
+CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. TC1 passed 11/11 on Linux, closing W21, W24 and REG03 and completing CB1 acceptance. WF3 and other outstanding work carry forward. [CB1 acceptance](testing/wf5b-batch1-cb1.md) · [TC1](testing/wf5b-tc1.md)

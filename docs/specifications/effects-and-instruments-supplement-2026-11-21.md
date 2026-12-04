@@ -97,3 +97,10 @@ The owner approves the proposed effect ranges, defaults and initial sample-domai
 ### WF5B Batch 1 CB1 refinement
 
 The original Batch 1 application passed 16/16 live owner checks on `002f3db`. CB1 keeps its functional acceptance and adds a slow yellow bypass flash, gray bypassed Inspector rows, and one Effects Editor header row with left title, centered preset controls, and right bypass and Close controls. The Inspector uses standardized horizontal Track and Item sliders and a thicker horizontal track meter. Timeline meter dimensions stay the same. Effects Editor sliders and per-insert meters are vertical. Future amplifier editors use vertical sliders and meters; instrument editors reuse the controls and select metering appropriate to the instrument. Future Mixer meters are vertical. [GUI standards](../architecture.md#wf5b-shared-parameter-and-meter-standards) · [CB1 retest](../testing/wf5b-batch1-cb1.md)
+
+
+### WF5B Batch 2 native inserts
+
+The 11/11 Linux TC1 owner result makes application commit `8acd05e68b3c368893f90d63fecba94d6305ed9d` the accepted baseline. Batch 2 expands the insert menu with Tracktion Parametric EQ and JUCE Limiter and Noise Gate. All three share the accepted editor, app-wide presets and insert metering. The independent Inspector track EQ retains its existing layout and DSP path. Effects copy and paste use separate insert identities and the eight-insert limit.
+
+Parametric EQ exposes two shelves and two bells with logarithmic frequency, bipolar gain and Q. The Limiter is sample-domain with automatic makeup and actual compression-stage reduction. Noise Gate exposes attenuation feedback. The initial Gate has threshold, ratio, attack and release. [Batch 2 parameter and acceptance plan](../tasks/wf5b-native-effects-plan.md#batch-2-implementation)

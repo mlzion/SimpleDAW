@@ -28,7 +28,7 @@ The owner approved the proposed ranges and defaults. Gate Hold and Delay Sync re
 
 | Batch | Effect and backend | Proposed controls and starting defaults |
 | --- | --- | --- |
-| 2 | EQ · Tracktion four-band Equaliser | Low/high shelves, two bells. Frequency 20 Hz–20 kHz with effective Nyquist guard and logarithmic travel, gain ±20 dB with 0 dB defaults, Q 0.1–4 where applicable. Propose frequency defaults 100/400/2500/8000 Hz and bell Q 0.7. Use 1 Hz, 0.1 dB, 0.01 Q readouts. |
+| 2 | EQ · Tracktion four-band Equaliser | Low/high shelves, two bells. Frequency 20 Hz–20 kHz with effective Nyquist guard and logarithmic travel, gain ±20 dB with 0 dB defaults, Q 0.1–4 for the two shelves and two bells. Frequency defaults 100/400/2500/8000 Hz and Q 0.7. Use 1 Hz, 0.1 dB, 0.01 Q readouts. |
 | 2 | Noise Gate · JUCE NoiseGate | Threshold −80 to 0 dB (−48), ratio 1:1–20:1 (10:1), attack 0.1–100 ms (2), release 5–1000 ms (120). Read out dB and ms to 0.1. Proposed first edition omits hold and hysteresis. |
 | 2 | Limiter · JUCE Limiter | Threshold −24 to 0 dB (−1), release 10–500 ms (100), both to 0.1 unit. Verify actual peak behavior and label the threshold accordingly. Sample-domain limiter scope, with lookahead/true peak requiring a later decision. |
 | 3 | Delay/Echo · JUCE DelayLine or bounded Tracktion Delay adaptation | Time 1–2000 ms (250), feedback 0–95% (30), mix 0–100% (25). Use preallocated buffers, safe live changes and a defined feedback cap. Propose free time first. |
@@ -56,7 +56,7 @@ Each expansion batch verifies independent instances, graph order, accepted slot 
 
 The vertical bar orientation supersedes the horizontal proposal. The owner approved numerical validation, reset, bypass editing and Undo. Batch 1 includes factory and user preset functionality, modified indication, and undoable preset recall. The Inspector stays in its existing workflow and presents a horizontal track meter. Add the shared color scale and overload reset to track rows in their original layout. Use vertical selected-insert meters in the Effects Editor.
 
-The owner approved ranges and defaults and the initial sample-domain Limiter. Investigate Gate Hold and Free/tempo-synchronized Delay in their own batches. Packaging and live acceptance criteria are in the [Batch 1 test record](../testing/wf5b-batch1.md). Batch 2 awaits Batch 1 live acceptance and further authorization.
+The owner approved ranges and defaults and the initial sample-domain Limiter. Investigate Gate Hold and Free/tempo-synchronized Delay in their own batches. Packaging and live acceptance criteria are in the [Batch 1 test record](../testing/wf5b-batch1.md). The Batch 1 authorization stopped at live acceptance. The subsequent Batch 2 authorization is recorded below.
 
 ### Follow-up feasibility for Batches 2 and 3
 
@@ -66,4 +66,15 @@ JUCE DelayLine takes delay in samples. Evaluate Free time in milliseconds and Sy
 
 ### Batch 1 owner acceptance and CB1
 
-The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. The owner passed 10/11 CB1 checks and accepted the GUI and effects refinements. REG03 carries into TC1 with W21 and W24. The owner passed TC1 11/11 and authorized Batch 2 on baseline `8acd05e68b3c368893f90d63fecba94d6305ed9d`. [TC1 verification](../testing/wf5b-tc1.md) [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)
+The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. The owner passed 10/11 CB1 checks and accepted the GUI and effects refinements. TC1 closed REG03, W21 and W24 on Linux. The owner passed TC1 11/11 and authorized Batch 2 on baseline `8acd05e68b3c368893f90d63fecba94d6305ed9d`. [TC1 verification](../testing/wf5b-tc1.md) [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)
+
+
+## Batch 2 implementation
+
+The Parametric EQ is a user insert with the Tracktion four-band filter topology, separate storage and audio-owned filters. The Inspector track EQ retains its native path. The insert keeps the project frequency setting and limits the effective DSP frequency to 49% of the current sample rate. The factory presets are Flat, Clear and Warm.
+
+The Limiter uses JUCE's sample-domain processor. Threshold sets the second compressor threshold and automatic makeup. The output is clamped at ±1.0 samples. Gain reduction reports the combined compression stages before makeup. Presets are Peak Control, Fast Peaks and Sustained.
+
+The Noise Gate uses JUCE's RMS detector, envelope and expander. The meter reports applied attenuation. Native NoiseGate has no Hold stage or detector-state callback. Adding Hold at the detector threshold calls for extending its state machine and qualifying transitions, so this batch ships the approved four controls. Presets are Gentle Cleanup, Tight Drums and Guitar Pauses.
+
+Use the existing Effects Editor, per-type user presets and insert metering for all three. Copy Effect and Paste Effect appear in the Inspector list context menu, with Paste Effect also available from Add Effect. Pasting creates a new ID in the current track and uses the existing track-settings snapshot behavior for automation and modifier links. [Batch 2 verification and checklist](../testing/wf5b-batch2.md)

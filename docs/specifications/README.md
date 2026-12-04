@@ -77,6 +77,7 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF4 | Owner acceptance closed on `e7ec4ca`. W22–W32 passed. W21 correction deferred with owner approval. [Acceptance record](../testing/wf4.md) |
 | WF5A | Owner accepted the research. Preserve the report, harness and measurements. Draft PR #34 remains unmerged. |
 | WF5B | Native Effects Library. Batch 1 production is authorized for the standardized Compressor and Reverb editor, presets and metering. The owner passed all 16 Batch 1 checks on `002f3db`. The owner accepted the CB1 GUI refinements on `ec7a0e5`. The remaining REG03 transport exception carries into TC1. [Approved plan and amendments](../tasks/wf5b-native-effects-plan.md). |
+| WF5B Batch 2 | Native Parametric EQ, Limiter and Noise Gate authorized on the accepted TC1 baseline. [Batch 2 acceptance](../testing/wf5b-batch2.md) |
 | WF5B TC1 | Correct W21, W24 and CB1 REG03. The owner passed all 11 Linux checks on `8acd05e`. The owner authorized Batch 2 native EQ, Limiter and Noise Gate. [Transport verification](../testing/wf5b-tc1.md) |
 | WF5C | Plan five amplifier sound targets and a shared independently selectable cabinet IR system. External VST3 support follows as the next major priority. |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
@@ -92,8 +93,7 @@ WF4 owner acceptance is closed on `e7ec4ca`. W22–W32 passed, including W26. Th
 
 ## Next WF phase
 
-- Implement the W21 correction. All new playback begins at the edit cursor, regardless of Loop status or cursor position. [Master Design amendment](wf4-transport-project-gui.md#master-design-amendment-w21)
-- Improve the W24 count-in handoff so the audio engine governs the transition into transport. W24 functional owner acceptance passed. [Qualification limits](../testing/wf4.md#known-qualification-limits)
+- W21 edit-cursor playback start and W24 engine-timed count-in handoff closed with TC1 Linux owner acceptance. [Accepted transport baseline](../testing/wf5b-tc1.md#owner-result--1111-pass)
 - Carry forward outstanding Windows integration and platform qualification, including direct ALSA hardware, Plasma Wayland and third-party Linux VST3. Windows builds require separate authorization.
 - Preserve WF3 scope, its approval requirements, and existing deferred features. Keep PR #33 open, draft and unmerged.
 

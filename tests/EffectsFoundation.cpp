@@ -4,9 +4,12 @@
 #include <JuceHeader.h>
 #include <cmath>
 #include <cstdio>
+#include <numeric>
+#include <tuple>
 
 namespace te = tracktion;
 namespace ju = juce;
+#include "Batch2Effects.h"
 
 namespace
 {
@@ -385,4 +388,214 @@ bool runEffectsFoundationTest(te::Engine& engine)
         return false;
     const ju::ScopeGuard cleanup{[&] { folder.deleteRecursively(); }};
     return testChain(engine, folder);
+}
+
+bool runBatch2DspTest(te::Engine& engine)
+{
+    const auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)
+        .getNonexistentChildFile("SimpleDAW-batch2-effects", {});
+    if (!check(folder.createDirectory().wasOk(), "create Batch 2 test directory"))
+        return false;
+    const ju::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
+    auto edit = te::createEmptyEdit(engine, folder.getChildFile("batch2.tracktionedit"));
+    edit->ensureNumberOfAudioTracks(1);
+    auto& track = *te::getAudioTracks(*edit)[0];
+    auto eq = add<batch2::Equaliser>(track, 0);
+    auto gate = add<batch2::NoiseGate>(track, 1);
+    auto limiter = add<batch2::Limiter>(track, 2);
+    if (!check(eq && gate && limiter, "register all Batch 2 plug-in types"))
+        return false;
+
+    const auto current = [](te::Plugin& plugin, const char* id) {
+        return plugin.getAutomatableParameterByID(id)->getCurrentValue();
+    };
+    if (!check(near(eq->loFreq->getCurrentValue(), 100) && near(eq->midFreq1->getCurrentValue(), 400)
+        && near(eq->midFreq2->getCurrentValue(), 2500) && near(eq->hiFreq->getCurrentValue(), 8000)
+        && near(eq->loQ->getCurrentValue(), .7f) && near(eq->hiQ->getCurrentValue(), .7f)
+        && near(current(*limiter, "threshold"), -1) && near(current(*limiter, "release"), 100)
+        && near(current(*gate, "threshold"), -48) && near(current(*gate, "ratio"), 10)
+        && near(current(*gate, "attack"), 2) && near(current(*gate, "release"), 120),
+        "verify EQ, Limiter and Noise Gate defaults"))
+        return false;
+
+    for (const auto rate : { 44100.0, 48000.0 })
+        for (const auto channels : { 1, 2 })
+        {
+            Audio tone(channels, static_cast<int>(rate));
+            for (int channel = 0; channel < channels; ++channel)
+                for (int sample = 0; sample < tone.getNumSamples(); ++sample)
+                    tone.setSample(channel, sample, 0.1f * std::sin(ju::MathConstants<double>::twoPi * 400 * sample / rate));
+
+            eq->setMidGain1(0);
+            eq->setHighGain(0);
+            if (!check(equivalent(tone, process(*eq, tone, rate, 128), 1.0e-6f), "EQ flat transfer"))
+                return false;
+            eq->setMidGain1(12);
+            const auto boosted = process(*eq, tone, rate, 128);
+            const auto tail = tone.getNumSamples() / 2;
+            const auto measured = ju::Decibels::gainToDecibels(boosted.getRMSLevel(0, tail, tail) / tone.getRMSLevel(0, tail, tail));
+            if (!check(near(measured, 12.0f, 0.08f), "EQ bell response at center"))
+                return false;
+            eq->setHighFreq(20000);
+            eq->setHighGain(20);
+            if (!check(finite(process(*eq, tone, 32000, 128)), "EQ frequency guard below Nyquist"))
+                return false;
+
+            Audio quiet(tone);
+            quiet.applyGain(0.0005f);
+            const auto gated = process(*gate, quiet, rate, 128);
+            const auto open = process(*gate, tone, rate, 128);
+            if (!check(gated.getRMSLevel(0, tail, tail) < quiet.getRMSLevel(0, tail, tail) * 0.01f
+                && near(open.getRMSLevel(0, tail, tail), tone.getRMSLevel(0, tail, tail), 1.0e-5f),
+                "gate attenuates a quiet tone and opens on a loud tone"))
+                return false;
+
+            Audio loud(tone);
+            loud.applyGain(40);
+            const auto limited = process(*limiter, loud, rate, 128);
+            const auto quietLimited = process(*limiter, quiet, rate, 128);
+            ju::dsp::Limiter<float> oracle;
+            oracle.setThreshold(-1);
+            oracle.setRelease(100);
+            oracle.prepare({ rate, 128, static_cast<ju::uint32>(channels) });
+            Audio expected(loud);
+            ju::dsp::AudioBlock<float> reference(expected);
+            for (size_t start = 0; start < reference.getNumSamples(); start += 128)
+            {
+                auto block = reference.getSubBlock(start, std::min<size_t>(128, reference.getNumSamples() - start));
+                oracle.process(ju::dsp::ProcessContextReplacing<float>(block));
+            }
+            if (!check(equivalent(limited, expected, 1.0e-6f) && limited.getMagnitude(0, limited.getNumSamples()) <= 1.0f
+                && quietLimited.getRMSLevel(0, tail, tail) > quiet.getRMSLevel(0, tail, tail),
+                "limiter matches JUCE, clamps sample peaks and applies automatic makeup"))
+                return false;
+
+            constexpr int frames = 128;
+            for (auto* dynamics : std::array<te::Plugin*, 2>{ gate.get(), limiter.get() })
+            {
+                Audio metered(dynamics == gate.get() ? quiet : loud);
+                const auto expectedOutput = process(*dynamics, metered, rate, frames);
+                dynamics->baseClassInitialise({ {}, rate, frames });
+                dynamics->reset();
+                dynamics->simpleDawMeter.active.store(true);
+                const auto layout = ju::AudioChannelSet::canonicalChannelSet(channels);
+                for (int start = 0; start < metered.getNumSamples(); start += frames)
+                    dynamics->applyToBuffer({ &metered, layout, start, std::min(frames, metered.getNumSamples() - start),
+                        nullptr, 0.0, {}, true, false, false, false });
+                dynamics->simpleDawMeter.active.store(false);
+                dynamics->baseClassDeinitialise();
+                if (!check(dynamics->simpleDawMeter.reduction.exchange(0) > 1.0f
+                    && equivalent(expectedOutput, metered, 1.0e-6f), "live attenuation reports actual reduction without changing output"))
+                    return false;
+            }
+        }
+
+    const auto setParameter = [](te::Plugin& p, const char* id, float value) {
+        p.getAutomatableParameterByID(id)->setParameter(value, ju::sendNotification);
+    };
+    for (const auto [processor, id, low, high] : std::array<std::tuple<te::Plugin*, const char*, float, float>, 6> {{
+        { limiter.get(), "threshold", -24, 0 },
+        { limiter.get(), "release", 10, 500 },
+        { gate.get(), "threshold", -80, 0 },
+        { gate.get(), "ratio", 1, 20 },
+        { gate.get(), "attack", .1f, 100 },
+        { gate.get(), "release", 5, 1000 } }})
+    {
+        const auto range = processor->getAutomatableParameterByID(id)->getValueRange();
+        if (!check(near(range.getStart(), low) && near(range.getEnd(), high), "dynamics controls expose the approved ranges"))
+            return false;
+    }
+    constexpr int envelopeRate = 48000;
+    Audio step(1, envelopeRate);
+    for (int sample = 0; sample < step.getNumSamples(); ++sample)
+        step.setSample(0, sample, sample >= 9600 && sample < 24000 ? 0.1f : 0.001f);
+    setParameter(*gate, "attack", .1f);
+    setParameter(*gate, "release", 1000);
+    const auto fastOpen = process(*gate, step, envelopeRate, 64);
+    setParameter(*gate, "attack", 100);
+    setParameter(*gate, "release", 5);
+    const auto fastClose = process(*gate, step, envelopeRate, 512);
+    if (!check(fastOpen.getRMSLevel(0, 9600, 24) > fastClose.getRMSLevel(0, 9600, 24)
+        && fastOpen.getRMSLevel(0, 30000, 480) > 10 * fastClose.getRMSLevel(0, 30000, 480),
+        "gate attack and release change the opening and closing transients"))
+        return false;
+    setParameter(*gate, "attack", 2);
+    setParameter(*gate, "release", 120);
+
+    const auto fixture = folder.getChildFile("input.wav");
+    if (!check(writeFixture(fixture) && insertFixture(track, fixture), "prepare a mixed chain for audio export"))
+        return false;
+    eq->setHighFreq(8000);
+    const auto effected = render(track, folder.getChildFile("mixed-effects.wav"));
+    eq->setEnabled(false);
+    limiter->setEnabled(false);
+    gate->setEnabled(false);
+    const auto bypassed = render(track, folder.getChildFile("mixed-bypassed.wav"));
+    eq->deleteFromParent();
+    limiter->deleteFromParent();
+    gate->deleteFromParent();
+    const auto dry = render(track, folder.getChildFile("mixed-removed.wav"));
+    if (!check(finite(effected) && finite(bypassed) && !equivalent(effected, bypassed, 0.001f, 4096)
+               && equivalent(bypassed, dry, 0.0001f, 4096), "render active mixed effects and dry bypass"))
+        return false;
+
+    // Offline single-thread processing, excluding signal preparation.
+    constexpr auto rate = 48000.0;
+    constexpr int frames = 128, blocks = 240;
+    const auto layout = ju::AudioChannelSet::stereo();
+    const auto input = signal(2, frames, rate);
+    Audio buffer(2, frames);
+    for (const int count : { 8, 32, 96 })
+    {
+        std::vector<te::Plugin::Ptr> chain;
+        chain.reserve(static_cast<size_t>(count));
+        for (int i = 0; i < count; ++i)
+        {
+            const auto addEffect = [&]<class Effect> {
+                return edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
+                    te::PluginManager::createBuiltInPluginDescription<Effect>());
+            };
+            te::Plugin::Ptr effect;
+            switch (i % 5)
+            {
+                case 0: effect = addEffect.template operator()<batch2::Equaliser>(); break;
+                case 1: effect = addEffect.template operator()<batch2::Limiter>(); break;
+                case 2: effect = addEffect.template operator()<batch2::NoiseGate>(); break;
+                case 3: effect = addEffect.template operator()<te::CompressorPlugin>(); break;
+                default: effect = addEffect.template operator()<te::ReverbPlugin>(); break;
+            }
+            if (!effect)
+                return false;
+            if (auto* parametric = dynamic_cast<batch2::Equaliser*>(effect.get()))
+            {
+                parametric->setLowGain(2);
+                parametric->setMidGain1(-3);
+                parametric->setHighGain(2);
+            }
+            effect->baseClassInitialise({ {}, rate, frames });
+            chain.push_back(effect);
+        }
+        std::array<double, blocks> timings {};
+        for (auto& elapsed : timings)
+        {
+            const auto start = ju::Time::getMillisecondCounterHiRes();
+            for (size_t i = 0; i < chain.size(); ++i)
+            {
+                if (i % 8 == 0)
+                    for (int channel = 0; channel < 2; ++channel)
+                        buffer.copyFrom(channel, 0, input, channel, 0, frames);
+                chain[i]->applyToBuffer({ &buffer, layout, 0, frames, nullptr, 0.0, {}, true, false, true, false });
+            }
+            elapsed = ju::Time::getMillisecondCounterHiRes() - start;
+        }
+        for (const auto& effect : chain)
+            effect->baseClassDeinitialise();
+        std::sort(timings.begin(), timings.end());
+        const auto average = std::accumulate(timings.begin(), timings.end(), 0.0) / blocks;
+        std::fprintf(stderr, "BATCH2 perf %d inserts, chains of up to 8: average %.3f ms, p95 %.3f ms, max %.3f ms (%.3f ms nominal buffer)\n",
+            count, average, timings[blocks * 95 / 100 - 1], timings.back(), frames * 1000 / rate);
+        if (!check(finite(buffer), "mixed insert workload produces finite audio"))
+            return false;
+    }
+    return true;
 }
