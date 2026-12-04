@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5B Combined Batch 3/4
 
-The owner authorized one development and live acceptance cycle for Delay, Chorus, Clean Boost, Soft Overdrive, Mid-Boost Overdrive, Hard Distortion and Fuzz. Batch 2 commit `cf1933aefd0775cabdb643c21767d4240890e85b` is the accepted baseline. Individual effect copy and paste carry forward. Gate Hold, WF3, optional effects, amplifiers and external VST3 work remain deferred. [Implementation plan](docs/tasks/wf5b-native-effects-plan.md#combined-batch-34) · [Combined acceptance](docs/testing/wf5b-combined-3-4.md)
+The owner authorized one development and live acceptance cycle for Delay, Chorus, Clean Boost, Soft Overdrive, Mid-Boost Overdrive, Hard Distortion and Fuzz. Batch 2 commit `cf1933aefd0775cabdb643c21767d4240890e85b` is the accepted baseline. Individual effect copy and paste carry forward. Gate Hold, WF3, optional effects, amplifiers and external VST3 work remain deferred. [Implementation plan](docs/tasks/wf5b-native-effects-plan.md#combined-batch-34) · Candidate `0b45951` passed all 20 Linux CTests, packaged X11 and software ALSA checks. [Combined verification and acceptance](docs/testing/wf5b-combined-3-4.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/85ab2141e21224531b7c00c80573fd933ca22516/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Combined-Batch3-4.zip)
 
 ## v0.26.4 — WF5B Batch 2
 
