@@ -66,4 +66,4 @@ JUCE DelayLine takes delay in samples. Evaluate Free time in milliseconds and Sy
 
 ### Batch 1 owner acceptance and CB1
 
-The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. Batch 2 awaits CB1 owner acceptance and separate authorization. [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)
+The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. The owner passed 10/11 CB1 checks and accepted the GUI and effects refinements. REG03 carries into TC1 with W21 and W24. Batch 2 awaits TC1 live acceptance and separate authorization. [TC1 verification](../testing/wf5b-tc1.md) [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)

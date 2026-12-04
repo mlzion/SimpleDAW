@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5B TC1
 
-CB1 owner retest on `ec7a0e5` recorded 10/11 PASS. REG03 is the transport exception. TC1 addresses W21, W24 and REG03. WF3 and the existing outstanding requirements carry forward. Batch 2 awaits TC1 live acceptance and separate authorization. [CB1 owner result](docs/testing/wf5b-batch1-cb1.md#owner-result--1011-pass) · [TC1](docs/testing/wf5b-tc1.md)
+CB1 owner retest on `ec7a0e5` recorded 10/11 PASS. REG03 is the transport exception. TC1 build `8acd05e` corrects the transport start and count-in paths. All 18 Linux CTests and packaged X11 verification passed. WF3 and the existing outstanding requirements carry forward. Batch 2 awaits TC1 live acceptance and separate authorization. [CB1 owner result](docs/testing/wf5b-batch1-cb1.md#owner-result--1011-pass) · [TC1 verification and owner checklist](docs/testing/wf5b-tc1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/68241166baf139ab59a51c65e0c73f451fa3ae98/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-TC1.zip)
 
 ## v0.26.4 — WF5B Batch 1 CB1
 

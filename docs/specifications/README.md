@@ -76,7 +76,7 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF3 | SoundFont rendering, application-owned chooser integration and the instrument interface are deferred here. The accepted Four Oscillator and folder preference carry forward. |
 | WF4 | Owner acceptance closed on `e7ec4ca`. W22–W32 passed. W21 correction deferred with owner approval. [Acceptance record](../testing/wf4.md) |
 | WF5A | Owner accepted the research. Preserve the report, harness and measurements. Draft PR #34 remains unmerged. |
-| WF5B | Native Effects Library. Batch 1 production is authorized for the standardized Compressor and Reverb editor, presets and metering. The owner passed all 16 Batch 1 checks on `002f3db`. CB1 GUI refinements require live retest and separate Batch 2 authorization before expansion. [Approved plan and amendments](../tasks/wf5b-native-effects-plan.md). |
+| WF5B | Native Effects Library. Batch 1 production is authorized for the standardized Compressor and Reverb editor, presets and metering. The owner passed all 16 Batch 1 checks on `002f3db`. The owner accepted the CB1 GUI refinements on `ec7a0e5`. The remaining REG03 transport exception carries into TC1. [Approved plan and amendments](../tasks/wf5b-native-effects-plan.md). |
 | WF5B TC1 | Correct W21, W24 and CB1 REG03. Batch 2 waits for live TC1 acceptance and separate authorization. [Transport verification](../testing/wf5b-tc1.md) |
 | WF5C | Plan five amplifier sound targets and a shared independently selectable cabinet IR system. External VST3 support follows as the next major priority. |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
