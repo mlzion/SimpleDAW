@@ -325,12 +325,12 @@ private:
 
     struct Target { te::EditItemID track, plugin; };
 
-    enum class Display { native, percent, ratio, toggle, frequency, decibels, milliseconds, directRatio, q };
+    enum class Display { native, percent, ratio, toggle, frequency, decibels, milliseconds, directRatio, q, naturalPercent, rateHz };
 
     struct Definition
     {
         const char* id;
-        const ju::Identifier& property;
+        ju::Identifier property;
         Display display = Display::native;
         const char* title = nullptr;
     };
@@ -370,6 +370,27 @@ private:
             { "attack", batch2::attack, Display::milliseconds },
             { "release", batch2::release, Display::milliseconds }
         };
+        static const auto libraryDefinitions = [] {
+            std::array<std::vector<Definition>, libraryFx::count> result;
+            for (size_t i = 0; i < result.size(); ++i)
+                for (const auto& spec : libraryFx::definitions[i].parameters)
+                {
+                    Display display = Display::native;
+                    switch (spec.units)
+                    {
+                        case libraryFx::Units::hz:
+                            display = spec.high <= 10 ? Display::rateHz : Display::frequency;
+                            break;
+                        case libraryFx::Units::db: display = Display::decibels; break;
+                        case libraryFx::Units::ms: display = Display::milliseconds; break;
+                        case libraryFx::Units::percent: display = Display::naturalPercent; break;
+                    }
+                    result[i].push_back({ spec.id, ju::Identifier(spec.id), display });
+                }
+            return result;
+        }();
+        if (const auto* definition = libraryFx::find(plugin.getPluginType()))
+            return &libraryDefinitions[static_cast<size_t>(definition - libraryFx::definitions.data())];
         if (dynamic_cast<batch2::Equaliser*>(&plugin))
             return &equaliser;
         if (dynamic_cast<batch2::Limiter*>(&plugin))
@@ -412,7 +433,7 @@ private:
             if (definition.display == Display::toggle)
                 slider.setRange(range.getStart(), range.getEnd(), 1.0);
             else
-                slider.setParameterScale(range.getStart(), range.getEnd(), definition.display == Display::frequency
+                slider.setParameterScale(range.getStart(), range.getEnd(), (definition.display == Display::frequency || definition.display == Display::rateHz)
                     ? ParameterSlider::Scale::logarithmic : range.getStart() < 0 && range.getEnd() > 0
                     ? ParameterSlider::Scale::bipolar : ParameterSlider::Scale::linear);
             if (definition.display == Display::native && ju::String(definition.id) == "threshold")
@@ -454,9 +475,9 @@ private:
                 || text == ju::String(ju::CharPointer_UTF8("−∞"))))
                 return 0.0f;
             const auto* unit = definition.display == Display::ratio || definition.display == Display::directRatio ? ":1"
-                : definition.display == Display::percent ? "%"
-                : definition.display == Display::frequency ? "hz"
-                : id == "attack" || id == "release" ? "ms"
+                : definition.display == Display::percent || definition.display == Display::naturalPercent ? "%"
+                : definition.display == Display::frequency || definition.display == Display::rateHz ? "hz"
+                : definition.display == Display::milliseconds || id == "attack" || id == "release" ? "ms"
                 : definition.display == Display::decibels || id == "threshold" || wet || dry || id == "output gain" ? "db" : "";
             if (*unit && text.endsWith(unit))
                 text = text.dropLastCharacters(ju::String(unit).length()).trimEnd();
@@ -501,6 +522,8 @@ private:
             switch (definition.display)
             {
                 case Display::frequency: return ju::String(native, 0) + " Hz";
+                case Display::rateHz: return ju::String(native, 2) + " Hz";
+                case Display::naturalPercent: return ju::String(native, 1) + "%";
                 case Display::decibels: return ju::String(native, 1) + " dB";
                 case Display::milliseconds: return ju::String(native, 1) + " ms";
                 case Display::directRatio: return ju::String(native, 1) + ":1";
@@ -539,7 +562,7 @@ private:
     };
 
     static ju::ValueTree makePreset(const ju::String& type, const ju::String& id, const ju::String& name,
-                                    const std::vector<Definition>& definitions, std::initializer_list<float> values)
+                                    const std::vector<Definition>& definitions, std::span<const float> values)
     {
         auto preset = ParameterPresetStore::create(type, id, name);
         size_t i = 0;
@@ -554,9 +577,15 @@ private:
         const auto& definitions = *parameterDefinitions(plugin);
         presets.clear();
         const auto factory = [&](const char* id, const char* name, std::initializer_list<float> values) {
-            presets.push_back(makePreset(type, id, name, definitions, values));
+            presets.push_back(makePreset(type, id, name, definitions, { values.begin(), values.size() }));
         };
-        if (dynamic_cast<te::CompressorPlugin*>(&plugin))
+        if (const auto* definition = libraryFx::find(type))
+        {
+            for (const auto& preset : definition->presets)
+                presets.push_back(makePreset(type, preset.id, preset.name, definitions,
+                    std::span(preset.values).first(definition->parameters.size())));
+        }
+        else if (dynamic_cast<te::CompressorPlugin*>(&plugin))
         {
             factory("factory.gentle.v1", "Gentle", { 0.2511886f, 0.667f, 35, 160, 0 });
             factory("factory.vocal.v1", "Vocal", { 0.12589254f, 0.3333333f, 12, 110, 2 });

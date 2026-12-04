@@ -10,6 +10,7 @@
 namespace te = tracktion;
 namespace ju = juce;
 #include "Batch2Effects.h"
+#include "LibraryEffects.h"
 
 namespace
 {
@@ -595,6 +596,273 @@ bool runBatch2DspTest(te::Engine& engine)
         std::fprintf(stderr, "BATCH2 perf %d inserts, chains of up to 8: average %.3f ms, p95 %.3f ms, max %.3f ms (%.3f ms nominal buffer)\n",
             count, average, timings[blocks * 95 / 100 - 1], timings.back(), frames * 1000 / rate);
         if (!check(finite(buffer), "mixed insert workload produces finite audio"))
+            return false;
+    }
+    return true;
+}
+
+bool runCombinedEffectsDspTest(te::Engine& engine)
+{
+    using namespace libraryFx;
+    const ju::TemporaryFile project(".tracktionedit");
+    auto edit = te::createEmptyEdit(engine, project.getFile());
+    edit->ensureNumberOfAudioTracks(1);
+    auto& track = *te::getAudioTracks(*edit).getFirst();
+    std::array<te::Plugin::Ptr, count> plugins;
+    forEachType([&]<typename Effect> {
+        plugins[Effect::effectKind] = add<Effect>(track, Effect::effectKind);
+    });
+    if (!check(std::all_of(plugins.begin(), plugins.end(), [](const auto& p) { return p != nullptr; }), "create seven library inserts"))
+        return false;
+
+    const auto set = [&](Kind kind, const char* id, float value) {
+        plugins[kind]->getAutomatableParameterByID(id)->setParameter(value, ju::sendNotification);
+    };
+    const auto sine = [](int channels, int frames, double frequency, double sampleRate, float amplitude) {
+        Audio buffer(channels, frames);
+        for (int i = 0; i < frames; ++i)
+            for (int ch = 0; ch < channels; ++ch)
+                buffer.setSample(ch, i, amplitude * std::sin(ju::MathConstants<double>::twoPi * frequency * i / sampleRate));
+        return buffer;
+    };
+    const auto magnitudeAt = [](const Audio& buffer, double cyclesPerSample, int offset) {
+        double real = 0, imaginary = 0;
+        for (int i = offset; i < buffer.getNumSamples(); ++i)
+        {
+            const auto angle = ju::MathConstants<double>::twoPi * cyclesPerSample * i;
+            real += std::cos(angle) * buffer.getSample(0, i);
+            imaginary += std::sin(angle) * buffer.getSample(0, i);
+        }
+        return 2.0 * std::hypot(real, imaginary) / (buffer.getNumSamples() - offset);
+    };
+
+    for (double rate : { 44100.0, 48000.0 })
+    {
+        const auto samples = static_cast<int>(rate);
+        Audio impulse(2, samples);
+        impulse.clear();
+        impulse.setSample(0, 0, 1);
+        set(delay, "time", 100);
+        set(delay, "feedback", 50);
+        set(delay, "mix", 100);
+        const auto echo = process(*plugins[delay], impulse, rate, 128);
+        const auto tap = static_cast<int>(rate * .1);
+        if (!check(near(echo.getSample(0, tap), 1, 1.0e-4f) && near(echo.getSample(0, tap * 2), .5f, 1.0e-4f)
+            && echo.getMagnitude(1, 0, samples) == 0, "stereo delay tap spacing, feedback and channel isolation"))
+            return false;
+        set(delay, "time", 1);
+        set(delay, "feedback", 95);
+        const auto feedback = process(*plugins[delay], impulse, rate, 64);
+        if (!check(finite(feedback) && feedback.getMagnitude(0, samples) <= 1.0001f
+            && feedback.getMagnitude(0, samples - 512, 512) < .02f, "maximum feedback decays"))
+            return false;
+
+        for (int channels : { 1, 2 })
+        {
+            const auto input = sine(channels, samples, 220, rate, .28f);
+            const auto boosted = process(*plugins[boost], input, rate, 128);
+            if (!check(equivalent(input, boosted, 1.0e-6f), "clean boost is unity by default"))
+                return false;
+            set(boost, "gain", 12);
+            Audio expected(input);
+            expected.applyGain(ju::Decibels::decibelsToGain(12.0f));
+            if (!check(equivalent(expected, process(*plugins[boost], input, rate, 128), 1.0e-5f), "clean boost gain law"))
+                return false;
+            set(boost, "gain", 0);
+
+            for (const auto id : { delay, chorus, soft, mid, hard, fuzz })
+            {
+                auto& plugin = *plugins[id];
+                Audio varying(input);
+                plugin.baseClassInitialise({ {}, rate, 128 });
+                plugin.reset();
+                const auto layout = ju::AudioChannelSet::canonicalChannelSet(channels);
+                for (int start = 0; start < samples; start += 128)
+                {
+                    if (start % 2048 == 0)
+                        for (const auto& param : definitions[id].parameters)
+                            set(id, param.id, (start / 2048) % 2 == 0 ? param.high : param.low);
+                    plugin.applyToBuffer({ &varying, layout, start, std::min(128, samples - start), nullptr,
+                        0, {}, true, false, true, false });
+                }
+                plugin.baseClassDeinitialise();
+                if (!check(finite(varying) && varying.getMagnitude(0, samples) < 100,
+                           "bounded mono and stereo output during live endpoint sweeps"))
+                    return false;
+                for (const auto& parameter : definitions[id].parameters)
+                    set(id, parameter.id, parameter.initial);
+            }
+        }
+
+        std::array<std::array<double, 3>, 4> harmonics {};
+        for (const auto id : { soft, mid, hard, fuzz })
+        {
+            const auto tone = sine(1, 32768, rate / 128, rate, .36f);
+            const auto output = process(*plugins[id], tone, rate, 512);
+            const auto fundamental = magnitudeAt(output, 1.0 / 128, 8192);
+            if (!check(fundamental > .01 && finite(output), "drive produces a bounded output with a usable fundamental"))
+                return false;
+            for (size_t i = 0; i < 3; ++i)
+                harmonics[id - soft][i] = magnitudeAt(output, static_cast<double>(i + 2) / 128, 8192) / fundamental;
+        }
+        for (size_t a = 0; a < harmonics.size(); ++a)
+            for (size_t b = 0; b < a; ++b)
+            {
+                double difference = 0;
+                for (size_t harmonic = 0; harmonic < 3; ++harmonic)
+                    difference += std::abs(harmonics[a][harmonic] - harmonics[b][harmonic]);
+                if (!check(difference > .018, "drive transfer harmonic signatures differ at matched fundamental"))
+                    return false;
+            }
+
+        set(fuzz, "bias", 80);
+        Audio silence(1, 32768);
+        silence.clear();
+        const auto silent = process(*plugins[fuzz], silence, rate, 256);
+        const auto fuzzTone = sine(1, 32768, rate / 128, rate, .4f);
+        const auto fuzzOutput = process(*plugins[fuzz], fuzzTone, rate, 256);
+        if (!check(silent.getMagnitude(0, silent.getNumSamples()) < 1.0e-6f
+            && magnitudeAt(fuzzOutput, 0, 8192) < .001, "biased fuzz stays silent and rejects DC"))
+            return false;
+        set(fuzz, "bias", 0);
+
+        const auto high = sine(1, 32768, rate * 3 / 16, rate, .65f);
+        const auto hardOutput = process(*plugins[hard], high, rate, 128);
+        Audio raw(high);
+        const auto driveGain = ju::Decibels::decibelsToGain(12.0f);
+        const auto coefficient = 1 - std::exp(-ju::MathConstants<double>::twoPi * 5000 / rate);
+        double filtered = 0;
+        for (int i = 0; i < raw.getNumSamples(); ++i)
+        {
+            filtered += coefficient * (std::clamp(raw.getSample(0, i) * driveGain, -.82f, .82f) - filtered);
+            raw.setSample(0, i, static_cast<float>(filtered));
+        }
+        const auto alias = magnitudeAt(hardOutput, 7.0 / 16, 8192);
+        const auto rawAlias = magnitudeAt(raw, 7.0 / 16, 8192);
+        std::fprintf(stderr, "COMBINED alias %.0f Hz: hard clip folded third %.1f dB vs base-rate reference\n",
+            rate, 20 * std::log10(std::max(1.0e-10, alias / rawAlias)));
+        if (!check(alias < rawAlias * .7, "2x hard clip reduces the measured folded third"))
+            return false;
+        const auto fuzzHigh = process(*plugins[fuzz], high, rate, 128);
+        Audio fuzzRaw(high);
+        const auto fuzzGain = ju::Decibels::decibelsToGain(18.0f);
+        double lowState = 0, lastIn = 0, lastOut = 0;
+        const auto dc = std::exp(-ju::MathConstants<double>::twoPi * 20 / rate);
+        for (int i = 0; i < fuzzRaw.getNumSamples(); ++i)
+        {
+            const auto x = fuzzRaw.getSample(0, i) * fuzzGain;
+            const auto shaped = x >= 0 ? .9 * (1 - std::exp(-3 * x)) : -.55 * (1 - std::exp(5 * x));
+            const auto highPassed = shaped - lastIn + dc * lastOut;
+            lastIn = shaped;
+            lastOut = highPassed;
+            lowState += coefficient * (highPassed - lowState);
+            fuzzRaw.setSample(0, i, static_cast<float>(lowState));
+        }
+        const auto fuzzAlias = magnitudeAt(fuzzHigh, 7.0 / 16, 8192);
+        const auto fuzzRawAlias = magnitudeAt(fuzzRaw, 7.0 / 16, 8192);
+        std::fprintf(stderr, "COMBINED alias %.0f Hz: fuzz folded third %.1f dB vs base-rate reference\n",
+            rate, 20 * std::log10(std::max(1.0e-10, fuzzAlias / fuzzRawAlias)));
+        if (!check(fuzzAlias < fuzzRawAlias * .7, "2x fuzz reduces the measured folded third"))
+            return false;
+        for (const auto kind : { soft, mid })
+        {
+            const auto output = process(*plugins[kind], high, rate, 128);
+            const auto folded = magnitudeAt(output, 7.0 / 16, 8192);
+            const auto fundamental = magnitudeAt(output, 3.0 / 16, 8192);
+            std::fprintf(stderr, "COMBINED alias %.0f Hz: %s folded third %.1f dBc\n",
+                rate, definitions[kind].name, 20 * std::log10(std::max(1.0e-10, folded / fundamental)));
+        }
+
+        for (const auto kind : { hard, fuzz })
+        {
+            auto& processor = *plugins[kind];
+            set(kind, "mix", 0);
+            processor.baseClassInitialise({ {}, rate, 128 });
+            const auto latency = ju::roundToInt(processor.getLatencySeconds() * rate);
+            processor.baseClassDeinitialise();
+            auto dry = process(processor, impulse, rate, 128);
+            std::fprintf(stderr, "COMBINED latency %s at %.0f: %d samples\n", definitions[kind].name, rate, latency);
+            if (!check(latency > 0 && latency < 128 && near(dry.getSample(0, latency), 1, .001f)
+                && near(dry.getMagnitude(0, 0, latency), 0, .001f), "dry path matches fixed oversampling latency"))
+                return false;
+            set(kind, "mix", 100);
+        }
+    }
+
+    const ju::TemporaryFile input(".wav"), active(".wav"), dryFile(".wav"), removed(".wav"), compensated(".wav");
+    if (!check(writeFixture(input.getFile()) && insertFixture(track, input.getFile()), "prepare combined chain export"))
+        return false;
+    const auto activeOutput = render(track, active.getFile());
+    for (const auto& effect : plugins)
+        effect->setEnabled(false);
+    const auto bypassed = render(track, dryFile.getFile());
+    for (const auto kind : { hard, fuzz })
+    {
+        set(kind, "mix", 0);
+        plugins[kind]->setEnabled(true);
+    }
+    const auto compensatedDry = render(track, compensated.getFile());
+    for (const auto& effect : plugins)
+        effect->deleteFromParent();
+    const auto dry = render(track, removed.getFile());
+    if (!check(finite(activeOutput) && !equivalent(activeOutput, dry, .001f, 4096)
+        && equivalent(bypassed, dry, .001f, 4096) && equivalent(compensatedDry, dry, .001f, 4096),
+        "combined export compensates latency for zero wet mix and bypass"))
+        return false;
+
+    const auto rss = [] {
+#if JUCE_LINUX
+        for (const auto& line : ju::StringArray::fromLines(ju::File("/proc/self/status").loadFileAsString()))
+            if (line.startsWith("VmRSS:"))
+                return line.fromFirstOccurrenceOf(":", false, false).trimStart().getIntValue();
+#endif
+        return 0;
+    };
+    constexpr int blockFrames = 128, blocks = 160;
+    constexpr double sampleRate = 48000;
+    const auto source = signal(2, blockFrames, sampleRate);
+    Audio buffer(2, blockFrames);
+    for (int size : { 7, 32, 96 })
+    {
+        const auto before = rss();
+        std::vector<te::Plugin::Ptr> instances;
+        for (int i = 0; i < size; ++i)
+            forEachType([&]<typename Effect> {
+                if (i % count == Effect::effectKind)
+                {
+                    auto plugin = edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
+                        te::PluginManager::createBuiltInPluginDescription<Effect>());
+                    if (plugin)
+                    {
+                        plugin->baseClassInitialise({ {}, sampleRate, blockFrames });
+                        instances.push_back(plugin);
+                    }
+                }
+            });
+        if (instances.size() != static_cast<size_t>(size))
+            return false;
+        std::array<double, blocks> timings {};
+        for (auto& elapsed : timings)
+        {
+            const auto start = ju::Time::getMillisecondCounterHiRes();
+            for (size_t i = 0; i < instances.size(); ++i)
+            {
+                if (i % 8 == 0)
+                    for (int ch = 0; ch < 2; ++ch)
+                        buffer.copyFrom(ch, 0, source, ch, 0, blockFrames);
+                instances[i]->applyToBuffer({ &buffer, ju::AudioChannelSet::stereo(), 0, blockFrames,
+                    nullptr, 0, {}, true, false, true, false });
+            }
+            elapsed = ju::Time::getMillisecondCounterHiRes() - start;
+        }
+        const auto incrementalRSS = std::max(0, rss() - before);
+        for (const auto& instance : instances)
+            instance->baseClassDeinitialise();
+        std::sort(timings.begin(), timings.end());
+        std::fprintf(stderr, "COMBINED perf %d inserts: mean %.3f ms p95 %.3f ms max %.3f ms RSS delta %d KiB\n",
+            size, std::accumulate(timings.begin(), timings.end(), 0.0) / blocks,
+            timings[blocks * 95 / 100 - 1], timings.back(), incrementalRSS);
+        if (!check(finite(buffer), "mixed new-insert throughput produces finite audio"))
             return false;
     }
     return true;

@@ -18,9 +18,11 @@ namespace te = tracktion;
 namespace ju = juce;
 #include "DrumMaster.h"
 #include "Batch2Effects.h"
+#include "LibraryEffects.h"
 
 bool runEffectsFoundationTest(te::Engine&);
 bool runBatch2DspTest(te::Engine&);
+bool runCombinedEffectsDspTest(te::Engine&);
 
 namespace
 {
@@ -1118,6 +1120,7 @@ public:
             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
             || command == "--batch2-effects-test"
+            || command == "--combined-effects-test"
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
@@ -1141,6 +1144,7 @@ public:
         engine->getPluginManager().createBuiltInType<batch2::Equaliser>();
         engine->getPluginManager().createBuiltInType<batch2::Limiter>();
         engine->getPluginManager().createBuiltInType<batch2::NoiseGate>();
+        libraryFx::forEachType([&]<typename Effect> { engine->getPluginManager().createBuiltInType<Effect>(); });
         if (testing)
         {
             bool passed = false;
@@ -1171,6 +1175,8 @@ public:
                 passed = MainGui::testMidiInspector(*engine);
             else if (command == "--midi-import-test")
                 passed = MainGui::testMidiImport(*engine);
+            else if (command == "--combined-effects-test")
+                passed = runCombinedEffectsDspTest(*engine) && MainGui::testCombinedEffects(*engine);
             else if (command == "--batch2-effects-test")
                 passed = runBatch2DspTest(*engine) && MainGui::testBatch2Effects(*engine);
             else if (command == "--effects-editor-test")
