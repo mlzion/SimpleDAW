@@ -1,6 +1,6 @@
 # WF5B Native Effects Library implementation plan
 
-**Batch 1 production authorized.** The approved visual direction and revised roadmap are recorded in the [Master Design amendment](../specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment). This task sheet records approved Batch 1 behavior and the later implementation batches, controls and acceptance criteria. The application baseline is `e7ec4ca`, with WF4 documentation at `e956f4c`. The review branch descends from WF5A solely to retain its documentation and evidence.
+**Batch 2 production authorized.** The approved visual direction and revised roadmap are recorded in the [Master Design amendment](../specifications/effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment). This task sheet records approved Batch 1 behavior and the later implementation batches, controls and acceptance criteria. The application baseline is `e7ec4ca`, with WF4 documentation at `e956f4c`. The review branch descends from WF5A solely to retain its documentation and evidence.
 
 ## Batch 1 · Standardized Compressor and Reverb editor
 
@@ -50,7 +50,7 @@ For Batch 4, propose 0.1 dB/percentage readouts and logarithmic Tone/Mid Frequen
 | 3 · Delay and chorus | Verify impulse spacing, feedback stability, modulation, tails, buffer preparation and live switching. | Audition stereo and mono, change rates and times during playback, check bypass and tails. |
 | 4 · Five gain and drive effects | Verify gain law, level-matched transfer curves, aliasing, DC, finite output, headroom, latency and bypass. Check steady-state allocation and shared graph load. | Compare all five effects at matched loudness on representative audio, audition mono and stereo and confirm the controls. |
 
-Each expansion batch verifies independent instances, graph order, accepted slot rules, Undo/Redo, supported clipboard operations, project reopen and offline export. Check representative mixed workloads, physical-device monitoring and stable callback operation on Linux. Windows x64 /MD compatibility is maintained in code and dependencies. Windows build dispatch requires separate authorization. Packaging and acceptance records are additive. W21, W24, WF3 and other deferred work remain tracked separately.
+Each expansion batch verifies independent instances, graph order, accepted slot rules, Undo/Redo, supported clipboard operations, project reopen and offline export. Check representative mixed workloads, physical-device monitoring and stable callback operation on Linux. Windows x64 /MD compatibility is maintained in code and dependencies. Windows build dispatch requires separate authorization. Packaging and acceptance records are additive. W21 and W24 closed at TC1 acceptance. WF3 and other deferred work remain tracked separately.
 
 ## Owner-approved Batch 1 production amendments
 
@@ -66,4 +66,4 @@ JUCE DelayLine takes delay in samples. Evaluate Free time in milliseconds and Sy
 
 ### Batch 1 owner acceptance and CB1
 
-The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. The owner passed 10/11 CB1 checks and accepted the GUI and effects refinements. REG03 carries into TC1 with W21 and W24. Batch 2 awaits TC1 live acceptance and separate authorization. [TC1 verification](../testing/wf5b-tc1.md) [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)
+The owner passed all 16 Batch 1 checks on `002f3db` and authorized the CB1 GUI refinements. CB1 uses horizontal shared-style Inspector sliders in the existing binding and editing guard paths. It introduces no further effects. The owner passed 10/11 CB1 checks and accepted the GUI and effects refinements. REG03 carries into TC1 with W21 and W24. The owner passed TC1 11/11 and authorized Batch 2 on baseline `8acd05e68b3c368893f90d63fecba94d6305ed9d`. [TC1 verification](../testing/wf5b-tc1.md) [Original acceptance](../testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](../testing/wf5b-batch1-cb1.md)

@@ -34,3 +34,7 @@ Application commit `ec7a0e57a6aad2d5864af96b884c3358609514a1`. Built with the re
 Windows CI was not dispatched. Physical-device testing and final visual assessment belong to the owner retest.
 
 Verify the bundle checksum before unpacking. Inside the bundle, run `sha256sum -c SHA256SUMS`. If FUSE is unavailable, launch with `APPIMAGE_EXTRACT_AND_RUN=1 ./SimpleDAW-v0.26.4-Linux-x86_64.AppImage`.
+
+### Transport exception closeout
+
+The owner passed all 11 TC1 live checks on Linux application commit `8acd05e68b3c368893f90d63fecba94d6305ed9d`. This closes REG03 and completes CB1 acceptance. The original CB1 retest remains recorded as 10/11 PASS. [TC1 owner result](wf5b-tc1.md#owner-result--1111-pass)

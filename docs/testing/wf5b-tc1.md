@@ -40,4 +40,6 @@ The original CB1 AppImage's hosted correction test failed in two of three fresh 
 | TC10 | Repeat Stop/Play/Record and cancel a running count-in. Check for unintended starts or empty recordings. |
 | TC11 | Verify accepted Effects Editor, Inspector and timeline interactions. |
 
-W21, W24 and REG03 remain subject to TC1 live owner acceptance. WF3 and the other outstanding requirements carry forward. Batch 2 awaits owner acceptance and separate authorization.
+## Owner result — 11/11 PASS
+
+The owner passed TC01–TC11 on application commit `8acd05e68b3c368893f90d63fecba94d6305ed9d` and reported “All looks good.” W21, W24 and REG03 are functionally accepted on Linux. TC1 is the accepted application baseline. The owner separately authorized WF5B Batch 2. WF3 and other deferred requirements carry forward.
