@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5C American Clean and cabinet pilot
 
-The owner accepted the WF5B closeout and WF5C research from draft PR #40 and authorized the American Clean and shared cabinet pilot. The other four amplifier targets remain planned. [Pilot scope and acceptance](docs/testing/wf5c-pilot.md) · [Research basis](docs/research/wf5c-amplifier-research.md)
+The owner accepted the WF5B closeout and WF5C research from draft PR #40 and authorized the American Clean and shared cabinet pilot. Linux candidate `794870e` passed 21 CTests, packaged X11 and software ALSA verification. The other four amplifier targets remain planned. [Pilot scope and acceptance](docs/testing/wf5c-pilot.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/bc7f52ee464721c338012cd8be959fcb8578b363/SimpleDAW-v0.26.4-Linux-x86_64-WF5C-American-Clean-Pilot.zip) · [Research basis](docs/research/wf5c-amplifier-research.md)
 
 ## v0.26.4 — WF5B closed and WF5C research
 
