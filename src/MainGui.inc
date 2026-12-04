@@ -739,7 +739,7 @@ public:
                 return;
             const auto id = track->itemID;
             auto* project = edit.get();
-            const auto choice = trackInsertMenu(*track).show();
+            const auto choice = trackInsertMenu(*track, effectClipboard.isValid()).show();
             if (!choice || edit.get() != project || !editingStopped()
                 || inspectorContext != EditingArea::tracks || actionTrack() != track
                 || actionSelection.singleTrack() != id)
@@ -748,8 +748,8 @@ public:
                 loadVst3();
             else if (choice == 3)
                 insertMidiSynth(*track);
-            else if (choice == 1 || choice == 2)
-                editInspectorEffect(0, choice == 2);
+            else
+                editInspectorEffect(0, choice);
         });
         button(effectButtons, "DELETE", [this] { editInspectorEffect(1); });
         button(effectButtons, "ENABLE / DISABLE", [this] { editInspectorEffect(2); });
@@ -2260,6 +2260,86 @@ public:
         return true;
     }
 
+    static bool testBatch2Effects(te::Engine& engine)
+    {
+        const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-batch2-editor", {});
+        if (dir.createDirectory().failed())
+            return false;
+        const ju::ScopeGuard cleanup { [&] { dir.deleteRecursively(); } };
+        const auto project = dir.getChildFile("batch2.tracktionedit");
+        MainGui gui(engine, dir.getChildFile("gui.settings"));
+        gui.setProject(te::createEmptyEdit(engine, project), project);
+        gui.addTrack(true);
+        auto* track = gui.actionTrack();
+        if (!track || !insertBuiltIn<te::FourOscPlugin>(*track, true))
+            return false;
+        const auto fail = [](const char* context) {
+            std::fprintf(stderr, "Batch 2 editor: %s\n", context);
+            return false;
+        };
+        for (auto choice : { 5, 6, 7 })
+            gui.editInspectorEffect(0, choice);
+        auto effects = audioInserts(track);
+        if (effects.size() != 3 || !dynamic_cast<batch2::Equaliser*>(effects[0])
+            || !dynamic_cast<batch2::Limiter*>(effects[1]) || !dynamic_cast<batch2::NoiseGate*>(effects[2]))
+            return fail("insert EQ, Limiter and Gate after the MIDI synth");
+        const auto trackID = track->itemID;
+        for (size_t i = 0; i < effects.size(); ++i)
+        {
+            auto* plugin = effects[i];
+            auto& editor = gui.effectsEditor;
+            if (!editor.open(trackID, plugin->itemID) || editor.controls.size() != std::array<size_t, 3>{ 12, 2, 4 }[i]
+                || editor.presets.size() != 3)
+                return fail("open all parameter and factory preset controls");
+            auto& control = *editor.controls.front();
+            auto parameter = plugin->getAutomatableParameterByID(control.definition.id);
+            if (!parameter || !parameter->getDefaultValue())
+                return fail("read parameter reset default");
+            const auto defaultValue = *parameter->getDefaultValue();
+            const auto value = i == 0 ? 810.0f : -12.0f;
+            control.value.setText(i == 0 ? "810 Hz" : "-12.0 dB", ju::sendNotificationSync);
+            if (std::abs(parameter->getCurrentExplicitValue() - value) > 0.0001f
+                || !EffectsEditor::applyHistory(*gui.edit, false)
+                || std::abs(parameter->getCurrentExplicitValue() - defaultValue) > 0.0001f
+                || !EffectsEditor::applyHistory(*gui.edit, true)
+                || std::abs(parameter->getCurrentExplicitValue() - value) > 0.0001f)
+                return fail("direct entry, default undo and redo");
+            if (!editor.applyPreset(editor.presets[1]) || !EffectsEditor::applyHistory(*gui.edit, false)
+                || std::abs(parameter->getCurrentExplicitValue() - value) > 0.0001f
+                || !editor.saveCurrentPreset("Batch 2 test preset"))
+                return fail("factory preset undo and per-effect user preset save");
+            editor.bypass.onClick();
+            if (plugin->isEnabled())
+                return fail("shared bypass action");
+            gui.inspectorEffectID = plugin->itemID;
+            gui.editInspectorEffect(5);
+            gui.editInspectorEffect(0, 8);
+            const auto copied = audioInserts(track).back();
+            if (copied == plugin || copied->itemID == plugin->itemID || copied->isEnabled()
+                || copied->getPluginType() != plugin->getPluginType()
+                || std::abs(copied->getAutomatableParameterByID(control.definition.id)->getCurrentExplicitValue() - value) > 0.0001f)
+                return fail("individual effect copy preserves values and bypass with a new ID");
+            editor.close();
+        }
+        gui.inspectorEffectID = effects[1]->itemID;
+        gui.editInspectorEffect(3);
+        gui.editInspectorEffect(0);
+        gui.editInspectorEffect(0, 2);
+        gui.editInspectorEffect(0, 8);
+        const auto ordered = audioInserts(track);
+        if (ordered.size() != 8 || ordered[0] != effects[1] || !gui.save())
+            return fail("reorder mixed chain, enforce eight slots and save");
+        auto reopened = te::loadEditFromFile(engine, project);
+        const auto restored = reopened ? audioInserts(te::findAudioTrackForID(*reopened, trackID)) : std::vector<te::Plugin*>{};
+        if (restored.size() != ordered.size())
+            return fail("restore mixed chain");
+        for (size_t i = 0; i < ordered.size(); ++i)
+            if (restored[i]->itemID != ordered[i]->itemID || restored[i]->isEnabled() != ordered[i]->isEnabled())
+                return fail("restore effect sequence and bypass");
+        return true;
+    }
+
     static bool testInspectorEffects(te::Engine& engine)
     {
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -2274,7 +2354,7 @@ public:
         auto* track = gui.actionTrack();
         if (!track || !insertBuiltIn<te::FourOscPlugin>(*track, true))
             return false;
-        gui.editInspectorEffect(0, true);
+        gui.editInspectorEffect(0, 2);
         for (int i = 0; i < 8; ++i)
             gui.editInspectorEffect(0);
         auto effects = audioInserts(track);
@@ -4668,18 +4748,21 @@ private:
         edit->restartPlayback();
     }
 
+    static ju::ValueTree copyEffectSettings(te::Plugin& plugin)
+    {
+        plugin.flushPluginStateToValueTree();
+        auto state = plugin.state.createCopy();
+        te::AutomationCurve::removeAllAutomationCurvesRecursively(state);
+        state.removeChild(state.getChildWithName(te::IDs::MODIFIERASSIGNMENTS), nullptr);
+        state.removeProperty(te::IDs::masterPluginID, nullptr);
+        return state;
+    }
+
     void copyInspectorSettings(te::AudioTrack& track)
     {
         TrackSettings settings { {}, trackOutput(track) };
         for (auto* plugin : track.pluginList)
-        {
-            plugin->flushPluginStateToValueTree();
-            auto state = plugin->state.createCopy();
-            te::AutomationCurve::removeAllAutomationCurvesRecursively(state);
-            state.removeChild(state.getChildWithName(te::IDs::MODIFIERASSIGNMENTS), nullptr);
-            state.removeProperty(te::IDs::masterPluginID, nullptr);
-            settings.plugins.push_back(state);
-        }
+            settings.plugins.push_back(copyEffectSettings(*plugin));
         inspectorClipboard = std::move(settings);
     }
 
@@ -5205,7 +5288,7 @@ private:
         return true;
     }
 
-    static ju::PopupMenu trackInsertMenu(te::AudioTrack& track)
+    static ju::PopupMenu trackInsertMenu(te::AudioTrack& track, bool hasCopiedEffect = false)
     {
         const auto hasRoom = audioInserts(&track).size() < 8;
         const auto canAddInstrument = canInsertInstrument(track);
@@ -5217,6 +5300,10 @@ private:
         menu.addItem(3, synthLabel, canAddInstrument);
         menu.addItem(1, "Reverb", hasRoom);
         menu.addItem(2, "Compressor", hasRoom);
+        menu.addItem(5, batch2::Equaliser::getPluginName(), hasRoom);
+        menu.addItem(6, batch2::Limiter::getPluginName(), hasRoom);
+        menu.addItem(7, batch2::NoiseGate::getPluginName(), hasRoom);
+        menu.addItem(8, "Paste Effect", hasRoom && hasCopiedEffect);
         menu.addItem(4, "Load VST3", hasRoom || canAddInstrument);
         return menu;
     }
@@ -5251,7 +5338,7 @@ private:
         return result;
     }
 
-    void editInspectorEffect(int action, bool compressor = false)
+    void editInspectorEffect(int action, int insertChoice = 1)
     {
         if (!edit || edit->getTransport().isRecording() || (action != 2 && !editingStopped())
             || inspectorContext != EditingArea::tracks)
@@ -5265,10 +5352,39 @@ private:
         {
             if (effects.size() >= 8)
                 return report("The track has eight or more audio inserts");
-            undo.beginNewTransaction(compressor ? "Add Compressor" : "Add Reverb");
             const auto index = audioInsertIndex(*track);
-            const auto added = compressor ? insertBuiltIn<te::CompressorPlugin>(*track, false, index)
-                                          : insertBuiltIn<te::ReverbPlugin>(*track, false, index);
+            if (insertChoice == 8)
+            {
+                if (!effectClipboard.isValid() || track->isFrozen(te::Track::anyFreeze))
+                    return;
+                auto state = effectClipboard.createCopy();
+                te::EditItemID::remapIDs(state, nullptr, *edit);
+                auto plugin = edit->getPluginCache().getOrCreatePluginFor(state);
+                if (!plugin || plugin->isMissing() || !track->canContainPlugin(plugin.get()))
+                    return report("Could not paste effect");
+                const auto sidechain = plugin->getSidechainSourceID();
+                if (sidechain.isValid() && (!trackForID(sidechain) || sidechain == track->itemID))
+                    return report("Copied effect has an unavailable sidechain");
+                undo.beginNewTransaction("Paste Effect");
+                track->pluginList.insertPlugin(plugin, index, nullptr);
+                updateControls();
+                return;
+            }
+            const auto insert = [&]<typename Effect>(const char* name) {
+                undo.beginNewTransaction("Add " + ju::String(name));
+                return insertBuiltIn<Effect>(*track, false, index);
+            };
+            const auto added = [&] {
+                switch (insertChoice)
+                {
+                    case 1: return insert.template operator()<te::ReverbPlugin>("Reverb");
+                    case 2: return insert.template operator()<te::CompressorPlugin>("Compressor");
+                    case 5: return insert.template operator()<batch2::Equaliser>(batch2::Equaliser::getPluginName());
+                    case 6: return insert.template operator()<batch2::Limiter>(batch2::Limiter::getPluginName());
+                    case 7: return insert.template operator()<batch2::NoiseGate>(batch2::NoiseGate::getPluginName());
+                    default: return false;
+                }
+            }();
             if (!added)
                 return report("Could not insert effect");
         }
@@ -5280,7 +5396,12 @@ private:
             if (item == effects.end())
                 return;
             auto* plugin = *item;
-            if (action == 1)
+            if (action == 5)
+            {
+                effectClipboard = copyEffectSettings(*plugin);
+                report("Effect copied");
+            }
+            else if (action == 1)
             {
                 undo.beginNewTransaction("Remove effect");
                 plugin->deleteFromParent();
@@ -5443,6 +5564,7 @@ private:
         clipClipboard.reset();
         trackClipboard.reset();
         inspectorClipboard.reset();
+        effectClipboard = {};
         boxAnchor.reset();
         selectionBox = {};
         dragItem = {};
@@ -8046,6 +8168,28 @@ private:
             if (row >= 0 && static_cast<size_t>(row) < effects.size())
                 owner.inspectorEffectID = effects[static_cast<size_t>(row)]->itemID;
         }
+        void listBoxItemClicked(int row, const ju::MouseEvent& event) override
+        {
+            auto* track = owner.actionTrack();
+            const auto effects = audioInserts(track);
+            if (!event.mods.isPopupMenu() || !owner.editingStopped() || row < 0 || static_cast<size_t>(row) >= effects.size())
+                return;
+            const auto id = effects[static_cast<size_t>(row)]->itemID;
+            const auto* project = owner.edit.get();
+            ju::PopupMenu menu;
+            menu.addItem(1, "Copy Effect");
+            menu.addItem(2, "Paste Effect", effects.size() < 8 && owner.effectClipboard.isValid());
+            const auto choice = menu.show();
+            if (owner.edit.get() != project || owner.actionTrack() != track)
+                return;
+            if (choice == 1)
+            {
+                owner.inspectorEffectID = id;
+                owner.editInspectorEffect(5);
+            }
+            else if (choice == 2)
+                owner.editInspectorEffect(0, 8);
+        }
         void listBoxItemDoubleClicked(int row, const ju::MouseEvent&) override
         {
             auto* track = owner.actionTrack();
@@ -8059,6 +8203,7 @@ private:
         std::vector<std::pair<te::EditItemID, bool>> rows;
     };
     te::EditItemID inspectorEffectID;
+    ju::ValueTree effectClipboard;
     InspectorEffectsModel inspectorEffectsModel { *this };
     ju::ListBox inspectorEffects;
     std::vector<ju::Component*> effectButtons;

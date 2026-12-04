@@ -1,9 +1,13 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5B Batch 2
+
+Native Parametric EQ, Limiter and Noise Gate use the existing shared insert editor. Linux acceptance candidate `cf1933a` passed all 19 CTests, packaged X11 verification and separate ALSA output and duplex checks. WF3 and the other deferred requirements carry forward. [Plan](docs/tasks/wf5b-native-effects-plan.md#batch-2-implementation) · [Verification and owner checklist](docs/testing/wf5b-batch2.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/d6cb29d92f53a420c1ec5f079b5a47a4cd950c22/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch2.zip)
+
 ## v0.26.4 — WF5B TC1
 
-CB1 owner retest on `ec7a0e5` recorded 10/11 PASS. REG03 is the transport exception. TC1 build `8acd05e` corrects the transport start and count-in paths. All 18 Linux CTests and packaged X11 verification passed. WF3 and the existing outstanding requirements carry forward. Batch 2 awaits TC1 live acceptance and separate authorization. [CB1 owner result](docs/testing/wf5b-batch1-cb1.md#owner-result--1011-pass) · [TC1 verification and owner checklist](docs/testing/wf5b-tc1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/68241166baf139ab59a51c65e0c73f451fa3ae98/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-TC1.zip)
+CB1 owner retest on `ec7a0e5` recorded 10/11 PASS. REG03 was the transport exception. TC1 build `8acd05e` corrects the transport start and count-in paths. All 18 Linux CTests and packaged X11 verification passed. WF3 and the existing outstanding requirements carry forward. The owner passed TC01–TC11 on `8acd05e68b3c368893f90d63fecba94d6305ed9d`, the new accepted application baseline. W21, W24 and REG03 are closed as functionally accepted on Linux. The owner authorized Batch 2 native EQ, Limiter and Noise Gate. [CB1 owner result](docs/testing/wf5b-batch1-cb1.md#owner-result--1011-pass) · [TC1 verification and owner checklist](docs/testing/wf5b-tc1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/68241166baf139ab59a51c65e0c73f451fa3ae98/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-TC1.zip)
 
 ## v0.26.4 — WF5B Batch 1 CB1
 
@@ -19,7 +23,7 @@ WF5A recommends retaining native DSP as the default and qualifying one private, 
 
 ## v0.26.4 — WF4 owner acceptance closed
 
-Build `e7ec4ca` is the accepted application baseline. The owner passed W22–W32 and approved deferring W21 to the next WF phase. W26 passed. The secondary SSD mounting issue is external to SimpleDAW. W24 passed functional acceptance and carries forward an engine-timed handoff improvement. The accepted build passed 18 Linux CTests and packaged native X11 verification. PR #33 remains open, draft and unmerged. [Acceptance record](docs/testing/wf4.md) · [Next WF phase](docs/specifications/README.md#next-wf-phase) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
+Build `e7ec4ca` was the accepted WF4 application baseline. The owner passed W22–W32 and approved deferring W21 to the next WF phase. W26 passed. The secondary SSD mounting issue is external to SimpleDAW. W24 passed functional acceptance and carries forward an engine-timed handoff improvement. The accepted build passed 18 Linux CTests and packaged native X11 verification. PR #33 remains open, draft and unmerged. [Acceptance record](docs/testing/wf4.md) · [Next WF phase](docs/specifications/README.md#next-wf-phase) · [Draft PR #33](https://github.com/mlzion/SimpleDAW/pull/33)
 
 ## v0.26.4 — WF2 accepted
 
