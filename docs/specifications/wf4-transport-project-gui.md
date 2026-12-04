@@ -8,6 +8,14 @@ The owner authorized WF4 on the v0.26.4 integration branch for Linux development
 
 The owner approved this revision at WF4 acceptance and deferred the correction to the next WF phase. Build `e7ec4ca` retains its existing behavior of starting at the loop start when Loop is enabled and the edit cursor is outside the half-open loop range. [WF4 acceptance record](../testing/wf4.md)
 
+## TC1 transport clarification
+
+New Play starts at the edit cursor. Pause resumes the paused transport position. A start before an enabled loop plays into it and then cycles. A start within it cycles at the end. The owner clarified that a start at or after the end runs forward until Stop or a seek into the loop. Stop retains the independent edit cursor.
+
+Stopped punch Record starts playback from the edit cursor. With the cursor before the markers, existing project material plays before punch-in and the engine captures only the marked interval. The existing post-punch behavior and restrictions on simultaneous loop and punch recording carry forward. Starts inside or beyond the punch interval retain their existing engine policies.
+
+Count-in follows the approved settings and target tempo/meter. The engine prepares transport and capture while the graph remains stopped, then starts at the next device buffer after the final count-in samples. The GUI observes completion and maintains a stationary timeline during the count. Normal audio and MIDI share the same transport start. [TC1 verification](../testing/wf5b-tc1.md)
+
 ## Approved requirements and implementation
 
 | Checkpoint | Requirement | Implementation |

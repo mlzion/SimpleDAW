@@ -1,9 +1,13 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5B TC1
+
+CB1 owner retest on `ec7a0e5` recorded 10/11 PASS. REG03 is the transport exception. TC1 build `8acd05e` corrects the transport start and count-in paths. All 18 Linux CTests and packaged X11 verification passed. WF3 and the existing outstanding requirements carry forward. Batch 2 awaits TC1 live acceptance and separate authorization. [CB1 owner result](docs/testing/wf5b-batch1-cb1.md#owner-result--1011-pass) · [TC1 verification and owner checklist](docs/testing/wf5b-tc1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/68241166baf139ab59a51c65e0c73f451fa3ae98/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-TC1.zip)
+
 ## v0.26.4 — WF5B Batch 1 CB1
 
-The original Batch 1 build `002f3db` passed 16/16 live owner checks. CB1 build `ec7a0e5` refines the shared parameter controls, header, bypass presentation and Inspector meter. All 18 Linux CTests and packaged X11 verification passed. The intermittent hosted count-in result was reproduced on both builds. Batch 2 awaits live CB1 acceptance and separate authorization. W21, W24, WF3 and existing outstanding requirements carry forward. [Original acceptance](docs/testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](docs/testing/wf5b-batch1-cb1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/3d87a1237a22c7d28bfb3718d4b497709e61b210/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1-CB1.zip)
+The original Batch 1 build `002f3db` passed 16/16 live owner checks. CB1 build `ec7a0e5` refines the shared parameter controls, header, bypass presentation and Inspector meter. All 18 Linux CTests and packaged X11 verification passed. The intermittent hosted count-in result was reproduced on both builds. CB1 GUI and effects were accepted. REG03 is tracked in TC1. W21, W24, WF3 and existing outstanding requirements carry forward. [Original acceptance](docs/testing/wf5b-batch1.md#original-owner-acceptance--1616-pass) · [CB1 retest](docs/testing/wf5b-batch1-cb1.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/3d87a1237a22c7d28bfb3718d4b497709e61b210/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1-CB1.zip)
 
 ## v0.26.4 — WF5B Batch 1 original owner acceptance
 

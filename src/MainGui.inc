@@ -1000,7 +1000,7 @@ public:
             {
                 gui.seek(start, false);
                 gui.play();
-                const auto expected = looping && (start < 1.0 || start >= 2.0) ? loop.getStart() : seconds(start);
+                const auto expected = seconds(start);
                 if (!transport.isPlaying() || transport.getPosition() != expected || gui.editCursor != seconds(start))
                 {
                     std::fprintf(stderr, "Playback start: loop %d, cursor %.2f\n", int(looping), start);
@@ -2660,7 +2660,8 @@ public:
         gui.arrangement.waves.clear();
         gui.edit.reset();
         std::fprintf(stderr, "Checking hosted input routes\n");
-        return check(testInputRoutes(engine, dir), "Space transport and independent shared-input audio and recording");
+        return check(testInputRoutes(engine, dir, 44100.0, 512) && testInputRoutes(engine, dir, 48000.0, 128),
+                     "Space transport and independent shared-input audio and recording");
     }
 
 private:
@@ -2701,11 +2702,13 @@ private:
         return trackAt(midiRow)->getClips().size() == clipCount;
     }
 
-    static bool testInputRoutes(te::Engine& engine, const ju::File& directory)
+    static bool testInputRoutes(te::Engine& engine, const ju::File& directory, double rate, int frames)
     {
         auto& manager = engine.getDeviceManager();
         auto& host = manager.getHostedAudioDeviceInterface();
-        const te::HostedAudioDeviceInterface::Parameters params;
+        te::HostedAudioDeviceInterface::Parameters params;
+        params.sampleRate = rate;
+        params.blockSize = frames;
         host.initialise(params);
         host.prepareToPlay(params.sampleRate, params.blockSize);
         manager.dispatchPendingUpdates();
@@ -2891,44 +2894,181 @@ private:
         if (!bothRecording)
             return false;
 
-        const auto verifyStart = [&](bool recording, bool metronome, bool countIn) {
-            gui.seek(0.0, false);
+        // From this point the test controls the audio clock directly. The
+        // message loop must not run to release a prepared count-in.
+        processing.request_stop();
+        processing.join();
+        ju::AudioBuffer<float> block(2, params.blockSize);
+        ju::MidiBuffer midi;
+        const auto processBlock = [&] {
+            for (int ch = 0; ch < 2; ++ch)
+                for (int sample = 0; sample < params.blockSize; ++sample)
+                    block.setSample(ch, sample, sample % 32 < 16 ? 0.2f : -0.2f);
+            midi.clear();
+            host.processBlock(block, midi);
+        };
+        const auto verifyStart = [&](bool recording, bool metronome, int bars, double start,
+                                     std::optional<te::TimeRange> loop, bool punch) {
+            transport.looping = loop.has_value() && !punch;
+            if (loop)
+                transport.setLoopRange(*loop);
+            routeEdit->recordingPunchInOut = punch;
+            gui.timeSelection = punch ? loop : std::nullopt;
+            gui.seek(start, false);
+            if (punch)
+                transport.setPosition(loop->getStart()); // emulate stale, independent engine position
             gui.settings.setValue("metronomeEnabled", metronome);
-            gui.settings.setValue("countInEnabled", countIn);
+            gui.settings.setValue("countInEnabled", bars != 0);
+            gui.settings.setValue("countInBars", std::max(1, bars));
             gui.applyMetronomeSettings();
+            const auto clipCount = first.getClips().size();
             if (recording)
                 gui.record();
             else
                 gui.play();
-            if (gui.countInPending() != countIn)
+            const auto* context = transport.getCurrentPlaybackContext();
+            if (!context || gui.countInPending() != (bars != 0))
                 return false;
-            if (countIn && (transport.isPlaying() || transport.isRecording()
-                || !gui.position.getText().startsWith("Count-in") || gui.editCursor.inSeconds() != 0.0))
+            const auto blockSeconds = params.blockSize / params.sampleRate;
+            const auto tolerance = 2.0 / params.sampleRate;
+            int callbacks = 0;
+            while (!context->isPlaying() && callbacks < 5000)
+            {
+                processBlock();
+                ++callbacks;
+            }
+            const auto sync = context->getSyncPoint();
+            const auto firstPosition = context->getPosition().inSeconds();
+            if (!context->isPlaying() || !sync || std::abs(firstPosition - start) > tolerance
+                || gui.editCursor.inSeconds() != start
+                || (bars && routeEdit->simpleDawTransportStart.started.load() != gui.pendingCountGeneration))
+            {
+                std::fprintf(stderr, "TC1 start expected %.6f actual %.6f after %d device callbacks\n",
+                    start, firstPosition, callbacks);
                 return false;
-            for (int i = 0; gui.countInPending() && i < 150; ++i)
-                ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
-            const bool started = !gui.countInPending() && transport.isPlaying()
-                && transport.isRecording() == recording && !gui.position.getText().startsWith("Count-in")
-                && gui.editCursor.inSeconds() == 0.0;
-            transport.stop(true, false);
-            return started;
+            }
+            if (bars)
+            {
+                const auto target = te::TimePosition::fromSeconds(start);
+                const auto beats = routeEdit->tempoSequence.getTimeSigAt(target).numerator.get() * bars;
+                const auto seconds = beats / routeEdit->tempoSequence.getBeatsPerSecondAt(target, true);
+                const auto expected = static_cast<int>(std::ceil(seconds / blockSeconds - 1.0e-8)) + 1;
+                if (callbacks != expected)
+                {
+                    std::fprintf(stderr, "TC1 %d-bar countdown expected %d callbacks got %d\n", bars, expected, callbacks);
+                    return false;
+                }
+            }
+            bool wrapped = false;
+            auto last = sync->time;
+            const int extra = static_cast<int>(std::ceil(0.6 / blockSeconds));
+            for (int i = 0; i < extra; ++i)
+            {
+                processBlock();
+                if (auto next = context->getSyncPoint())
+                {
+                    wrapped |= next->time < last;
+                    last = next->time;
+                }
+            }
+            const bool expectedWrap = loop && !punch && start < loop->getEnd().inSeconds();
+            gui.serviceCountIn();
+            const bool state = !gui.countInPending() && transport.isPlaying()
+                && transport.isRecording() == recording && wrapped == expectedWrap;
+            if (!state)
+                std::fprintf(stderr, "TC1 transport state mismatch at %.3f (loop wrap %d, expected %d)\n",
+                    start, static_cast<int>(wrapped), static_cast<int>(expectedWrap));
+            if (recording)
+            {
+                gui.stop();
+                const auto clips = first.getClips();
+                if (clips.size() != clipCount + 1)
+                {
+                    std::fprintf(stderr, "TC1 audio clip count %d, expected %d\n", clips.size(), clipCount + 1);
+                    return false;
+                }
+                const auto recorded = clips.getLast()->getPosition().time;
+                const double expectedStart = punch ? loop->getStart().inSeconds() : start;
+                if (std::abs(recorded.getStart().inSeconds() - expectedStart) > blockSeconds
+                    || (punch && std::abs((recorded.getEnd() - loop->getEnd()).inSeconds()) > blockSeconds))
+                {
+                    std::fprintf(stderr, "TC1 unexpected audio capture %.6f–%.6f at %.6f\n",
+                        recorded.getStart().inSeconds(), recorded.getEnd().inSeconds(), expectedStart);
+                    return false;
+                }
+                clips.getLast()->removeFromParent();
+            }
+            else
+                transport.stop(true, false);
+            return state;
         };
-        for (const bool recording : { false, true })
-            for (const bool metronome : { false, true })
-                for (const bool countIn : { false, true })
-                    if (!verifyStart(recording, metronome, countIn))
-                    {
-                        std::fprintf(stderr, "Transport combination failed: record=%d metronome=%d count-in=%d\n",
-                                     int(recording), int(metronome), int(countIn));
-                        return false;
-                    }
+        for (int repetition = 0; repetition < 2; ++repetition)
+        {
+            if (!verifyStart(false, false, 0, 0.2, {}, false))
+                return false;
+            const te::TimeRange window { te::TimePosition::fromSeconds(0.3), te::TimePosition::fromSeconds(0.5) };
+            for (const double start : { 0.2, 0.4, 0.5, 0.7 })
+                if (!verifyStart(false, false, repetition, start, window, false))
+                    return false;
+        }
+        routeEdit->tempoSequence.getTempoAt(te::TimePosition{}).setBpm(rate == 44100.0 ? 108.0 : 144.0);
+        const te::TimeRange punchWindow { te::TimePosition::fromSeconds(0.35), te::TimePosition::fromSeconds(0.55) };
+        for (const auto bars : { 0, 1, 2, 3, 4 })
+            if (!verifyStart(true, bars % 2 != 0, bars, 0.2, {}, false)
+                || !verifyStart(true, bars % 2 != 0, bars, 0.25, punchWindow, true))
+                return false;
 
+        routeEdit->recordingPunchInOut = false;
+        gui.timeSelection.reset();
+        gui.addTrack(true);
+        auto* midiTrack = gui.actionTrack();
+        const auto inputsForMidi = routeEdit->getAllInputDevices();
+        const auto midiRoute = std::find_if(inputsForMidi.begin(), inputsForMidi.end(), [](auto* instance) {
+            const auto* device = dynamic_cast<const te::MidiInputDevice*>(&instance->getInputDevice());
+            return device && te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*device);
+        });
+        if (!midiTrack || midiRoute == inputsForMidi.end() || toggleInput(**midiRoute, *midiTrack).failed())
+            return false;
+
+        const auto sendNote = [&](int pitch, bool on) {
+            block.clear();
+            midi.clear();
+            midi.addEvent(on ? ju::MidiMessage::noteOn(1, pitch, static_cast<ju::uint8>(90))
+                             : ju::MidiMessage::noteOff(1, pitch), 0);
+            host.processBlock(block, midi);
+        };
+        gui.seek(0.8, false);
         gui.settings.setValue("countInEnabled", true);
+        gui.settings.setValue("countInBars", 1);
+        gui.record();
+        if (!gui.countInPending())
+            return false;
+        sendNote(65, true);
+        sendNote(65, false);
+        const auto* midiContext = transport.getCurrentPlaybackContext();
+        for (int n = 0; midiContext && !midiContext->isPlaying() && n < 5000; ++n)
+            processBlock();
+        if (!midiContext || !midiContext->isPlaying())
+            return false;
+        sendNote(60, true);
+        for (int n = 0; n < 8; ++n)
+            processBlock();
+        sendNote(60, false);
+        processBlock();
+        gui.serviceCountIn();
+        gui.stop();
+        const auto* recordedMidi = dynamic_cast<const te::MidiClip*>(midiTrack->getClips().getLast());
+        if (!recordedMidi || std::abs(recordedMidi->getPosition().time.getStart().inSeconds() - 0.8) > params.blockSize / params.sampleRate)
+            return false;
+        const auto& notes = recordedMidi->getSequence().getNotes();
+        if (notes.size() != 1 || notes[0]->getNoteNumber() != 60)
+            return false;
+
         gui.record();
         if (!gui.countInPending())
             return false;
         gui.stop();
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(150);
+        processBlock();
         return !gui.countInPending() && !transport.isPlaying() && !transport.isRecording();
     }
 
@@ -5597,7 +5737,7 @@ private:
         seek(barTime(ju::jmax(0, bar + delta)).inSeconds(), false);
     }
 
-    void play(bool afterCountIn = false)
+    void play()
     {
         if (!edit)
             return report("Create or open a project first");
@@ -5608,18 +5748,12 @@ private:
                 return reportNoPlaybackOutput();
             pianoRoll.stopAudition();
             pianoRoll.cancelGesture();
-            if (!afterCountIn)
-            {
-                auto start = paused ? transport.getPosition() : editCursor;
-                const auto loop = transport.getLoopRange();
-                if (transport.looping.get() && !loop.isEmpty() && !loop.contains(start))
-                    start = loop.getStart();
-                if (!paused && beginCountIn(PendingTransport::playback, start))
-                    return;
-                if (!paused)
-                    transport.setPosition(editCursor);
-            }
+            const auto start = paused ? transport.getPosition() : editCursor;
+            transport.setPosition(start);
+            const bool countIn = !paused && beginCountIn(PendingTransport::playback, start);
             transport.play(false);
+            if (countIn)
+                finishCountInPreparation();
             if (transport.isPlaying() && status.getText() == noPlaybackOutputMessage)
                 report({});
             paused = false;
@@ -6660,7 +6794,7 @@ private:
                 g.drawText(handle == RulerHandle::cursor ? "Edit cursor" : "Time window", bounds.toNearestInt(),
                            ju::Justification::centred);
         }
-        if (edit->getTransport().isPlaying() || paused)
+        if ((!countInPending() && edit->getTransport().isPlaying()) || paused)
         {
             g.setColour(edit->getTransport().isRecording() ? ju::Colours::red : ju::Colours::limegreen);
             const auto x = static_cast<float>(timeX(edit->getTransport().getPosition()));
@@ -7837,7 +7971,7 @@ private:
                 stop();
                 reportNoPlaybackOutput();
             }
-            if (transport.isPlaying())
+            if (transport.isPlaying() && !countInPending())
                 reveal(transport.getPosition());
             pollMeters();
             std::erase_if(arrangement.waves, [this](const auto& entry) {
@@ -8008,5 +8142,5 @@ private:
     te::EditItemID trackDragAnchor;
     std::optional<int> trackDropIndicator;
     PendingTransport pendingTransport = PendingTransport::none;
-    te::TimePosition pendingTransportStart;
+    uint64_t pendingCountGeneration = 0;
     bool paused = false, draggingRange = false;

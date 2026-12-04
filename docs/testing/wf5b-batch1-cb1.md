@@ -4,6 +4,10 @@ The original build `002f3db` passed the owner's 16/16 live functional checks. CB
 
 [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/3d87a1237a22c7d28bfb3718d4b497709e61b210/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1-CB1.zip) · [Bundle SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/3d87a1237a22c7d28bfb3718d4b497709e61b210/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch1-CB1.zip.sha256)
 
+## Owner result — 10/11 PASS
+
+The owner tested application commit `ec7a0e57a6aad2d5864af96b884c3358609514a1`. R01–R05, R06A–R06C, REG01 and REG02 passed. The GUI refinements, effects functionality and normal recording/playback are accepted. REG03 failed. The owner reported intermittent playback that did not begin at the edit cursor before the punch window. REG03 passes forward to TC1 as a transport exception. [TC1 qualification](wf5b-tc1.md)
+
 | ID | Owner retest |
 | --- | --- |
 | R01 | Bypass Compressor and Reverb. The button alternates bright and muted yellow on a 1.6-second cycle. Re-enable to restore the normal appearance. Check bypass editing and the recording guard. |
