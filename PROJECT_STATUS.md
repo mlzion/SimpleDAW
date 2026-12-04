@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5B Batch 2
 
-Native Parametric EQ, Limiter and Noise Gate use the existing shared insert editor. Batch 2 is the current Linux acceptance candidate. WF3 and the other deferred requirements carry forward. [Plan](docs/tasks/wf5b-native-effects-plan.md#batch-2-implementation) · [Verification and owner checklist](docs/testing/wf5b-batch2.md)
+Native Parametric EQ, Limiter and Noise Gate use the existing shared insert editor. Linux acceptance candidate `cf1933a` passed all 19 CTests, packaged X11 verification and separate ALSA output and duplex checks. WF3 and the other deferred requirements carry forward. [Plan](docs/tasks/wf5b-native-effects-plan.md#batch-2-implementation) · [Verification and owner checklist](docs/testing/wf5b-batch2.md) · [GitHub acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/d6cb29d92f53a420c1ec5f079b5a47a4cd950c22/SimpleDAW-v0.26.4-Linux-x86_64-WF5B-Batch2.zip)
 
 ## v0.26.4 — WF5B TC1
 
