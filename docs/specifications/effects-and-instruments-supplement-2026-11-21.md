@@ -114,3 +114,8 @@ Batch 2 passed 14/14 owner checks on Linux. The owner approved one combined Batc
 ### WF5B final acceptance and WF5C research
 
 WF5B closed on `0b459513e44e72f372efd93b1191e6000560cf3b` with 12/12 PASS and all twelve native effects accepted. Delay decay follows Feedback and the Chorus Centre Delay control passed. The owner reported no outstanding defects. Individual effect copy and paste remain available pending further evaluation. The five approved WF5C amplifier targets and one independently selectable and bypassable cabinet per amp remain the design scope. WF5C research proposes American Clean as the first reference insert, shared JUCE convolution and a rights-cleared factory audition set. Production remains subject to separate authorization. [Acceptance](../testing/wf5b-combined-3-4.md#final-owner-result--1212-pass) · [Research](../research/wf5c-amplifier-research.md)
+
+
+### WF5C American Clean pilot
+
+The owner approved American Clean and shared cabinet infrastructure for production qualification. One amplifier with its cabinet is one insert. The accepted Effects Editor provides the seven amp controls and a dedicated cabinet control row. Modelled 1×12 is the default. User WAVs remain project-managed for offline operation, with cabinet-only bypass and explicit relink. The other four amplifier models await a separate gate. [Pilot specification and acceptance](../testing/wf5c-pilot.md)

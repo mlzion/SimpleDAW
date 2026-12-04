@@ -1,6 +1,10 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5C American Clean and cabinet pilot
+
+The owner accepted the WF5B closeout and WF5C research from draft PR #40 and authorized the American Clean and shared cabinet pilot. The other four amplifier targets remain planned. [Pilot scope and acceptance](docs/testing/wf5c-pilot.md) · [Research basis](docs/research/wf5c-amplifier-research.md)
+
 ## v0.26.4 — WF5B closed and WF5C research
 
 WF5B is accepted on `0b459513e44e72f372efd93b1191e6000560cf3b`. Combined Batch 3/4 passed 12/12 and the owner accepted all twelve effects with no corrective build. Effect copy and paste remain available. WF5C amplifier and cabinet research is ready for owner review. Production integration awaits separate authorization. [Final WF5B acceptance](docs/testing/wf5b-combined-3-4.md#final-owner-result--1212-pass) · [WF5C research and plan](docs/research/wf5c-amplifier-research.md)

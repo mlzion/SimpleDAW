@@ -1605,3 +1605,8 @@ HarfBuzz includes generated Unicode 16.0.0 and Emoji 16.0 data. Copyright © 202
 ### SheenBidi
 
 Copyright (C) 2014–2018 Muhammad Tayyab Akram. The Apache 2.0 text is reproduced above. [Pinned source notice](https://github.com/juce-framework/JUCE/blob/19edd538429c93d277bf95b55aaa7e3eb545f951/modules/juce_graphics/unicode/sheenbidi/Headers/SheenBidi.h)
+
+
+## Embedded factory cabinet impulse responses
+
+The nine `modelled_*.wav` cabinet IRs are generated assets by Yves Vogl, Basilica Audio, dedicated under CC0 1.0 Universal. They are synthetic cabinet models. The asset-specific grant, exact filenames and SHA-256 hashes are retained in `assets/CabinetIR` and the Linux AppImage documentation. [Pinned Nave asset directory](https://github.com/basilica-audio/Nave/tree/f1d1279d64983e1788b39126bd58ce29b6a67846/resources/irs)

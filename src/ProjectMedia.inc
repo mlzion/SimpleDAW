@@ -113,6 +113,21 @@
                 return false;
             if (node.hasType(drumMaster::laneType) && !copyReference(node, drumMaster::sampleProperty, true))
                 return false;
+            if (node.hasType(te::IDs::PLUGIN) && node.getProperty(te::IDs::type).toString() == americanClean::Insert::xmlTypeName)
+            {
+                const auto id = cabinetIR::selected(node);
+                const auto source = cabinetIR::fileFor(*edit, id);
+                if (source.existsAsFile())
+                {
+                    const auto target = directory.getChildFile(id);
+                    if (target.getParentDirectory().createDirectory().failed()
+                        || (!target.existsAsFile() && !copyWithoutReplacing(source, target)))
+                    {
+                        report("Could not copy cabinet IR " + node.getProperty(cabinetIR::name).toString());
+                        return false;
+                    }
+                }
+            }
             for (auto child : node)
                 if (!self(self, child))
                     return false;
