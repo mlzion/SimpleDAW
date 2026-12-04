@@ -65,4 +65,8 @@ A configurable folder is feasible through an alternate backing file for the exis
 | C08 | Check the five previously accepted effects, Inspector and timeline behavior. |
 | C09 | Check TC1 loop starts, punch start and count-in. The intermittent hosted callback-count discrepancy remains a monitored qualification item. |
 
-Combined live acceptance and further authorization are pending. Gate Hold, WF3, remaining optional effects, amplifiers and external VST3 work remain deferred.
+The checklist above describes the original retest scope. The final owner result follows. Gate Hold, WF3, remaining optional effects, amplifiers and external VST3 work remain deferred.
+
+## Final owner result — 12/12 PASS
+
+The owner passed all 12 checks on application commit `0b459513e44e72f372efd93b1191e6000560cf3b` and accepted all twelve native effects. Delay decay is governed by Feedback. The Chorus Centre Delay control is present and accepted. The owner reported no outstanding defects and required no corrective build. Individual effect copy and paste remain available pending further owner evaluation. The accepted artifacts and historical results above remain available.

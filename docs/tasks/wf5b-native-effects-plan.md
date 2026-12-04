@@ -89,3 +89,8 @@ Delay uses JUCE DelayLine with preallocated stereo storage, a 20 ms crossfade be
 Chorus uses JUCE Chorus with separate preallocated mono and stereo processing states. JUCE applies its built-in rate, depth, feedback and mix smoothing. Centre-delay edits slew over 100 ms using short slices. Clean Boost uses an unclipped, smoothed gain.
 
 The drive effects share gain staging and tone filtering. Soft Overdrive uses smooth symmetrical saturation. Mid-Boost Overdrive uses a fixed-Q 0.8 pre-emphasis bell and asymmetric saturation. Hard Distortion clips symmetrically at a harder knee. Fuzz uses asymmetrical exponential saturation with bias and DC rejection. Hard and Fuzz use 2x JUCE oversampling and report integer sample latency through the Tracktion graph. Their dry mix paths are delayed by the same reported amount. [Combined verification](../testing/wf5b-combined-3-4.md)
+
+
+## WF5B closeout
+
+The owner accepted Combined Batch 3/4 on `0b459513e44e72f372efd93b1191e6000560cf3b` with 12/12 PASS, completing the twelve-effect native library. No corrective build is required. Copy and paste remain available. WF5C research has an independent review gate before production. [Final acceptance](../testing/wf5b-combined-3-4.md#final-owner-result--1212-pass) · [WF5C proposed sequence](../research/wf5c-amplifier-research.md#implementation-sequence-and-acceptance-gate)

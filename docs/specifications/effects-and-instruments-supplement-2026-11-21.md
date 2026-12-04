@@ -109,3 +109,8 @@ Parametric EQ exposes two shelves and two bells with logarithmic frequency, bipo
 ### WF5B Combined Batch 3/4
 
 Batch 2 passed 14/14 owner checks on Linux. The owner approved one combined Batch 3/4 production and acceptance cycle for native Delay, Chorus, Clean Boost, three named overdrive/distortion modes and Fuzz. The seven inserts use the established shared control, preset, metering and project state paths. Individual effect copy and paste remain available. The free-time Delay ships first. The owner will review the combined Linux package before further library work. [Scope and implementation](../tasks/wf5b-native-effects-plan.md#combined-batch-34) · [Combined checks](../testing/wf5b-combined-3-4.md)
+
+
+### WF5B final acceptance and WF5C research
+
+WF5B closed on `0b459513e44e72f372efd93b1191e6000560cf3b` with 12/12 PASS and all twelve native effects accepted. Delay decay follows Feedback and the Chorus Centre Delay control passed. The owner reported no outstanding defects. Individual effect copy and paste remain available pending further evaluation. The five approved WF5C amplifier targets and one independently selectable and bypassable cabinet per amp remain the design scope. WF5C research proposes American Clean as the first reference insert, shared JUCE convolution and a rights-cleared factory audition set. Production remains subject to separate authorization. [Acceptance](../testing/wf5b-combined-3-4.md#final-owner-result--1212-pass) · [Research](../research/wf5c-amplifier-research.md)
