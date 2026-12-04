@@ -18,7 +18,8 @@ class EffectsEditor final : public ju::Component, private ju::Timer
 public:
     EffectsEditor(ju::PropertiesFile& settings, std::function<te::Edit*()> getEdit, std::function<void()> onClose,
                   std::function<void()> onBypassChanged)
-        : edit(std::move(getEdit)), presetStore(settings)
+        : edit(std::move(getEdit)), presetStore(settings),
+          presetDirectory(settings.getFile().getSiblingFile("Preset Cabinet Media"))
     {
         for (auto* label : { &title, &mixGuide })
         {
@@ -54,6 +55,28 @@ public:
         addAndMakeVisible(gainReduction);
         gainReduction.setJustificationType(ju::Justification::centredRight);
         gainReduction.setMinimumHorizontalScale(0.65f);
+        for (auto* component : std::array<ju::Component*, 5>{ &cabinetCaption, &cabinetChoice, &cabinetLoad, &cabinetBypass, &cabinetStatus })
+            addChildComponent(component);
+        cabinetChoice.setTitle("Cabinet impulse response");
+        cabinetChoice.onChange = [this] {
+            auto* amp = selectedAmp();
+            const auto index = cabinetChoice.getSelectedId() - 1;
+            if (amp && ju::isPositiveAndBelow(index, static_cast<int>(cabinetIR::factories.size())))
+                changeCabinet(*amp, cabinetIR::factories[static_cast<size_t>(index)].id, {});
+        };
+        cabinetBypass.onClick = [this] {
+            if (auto* amp = selectedAmp(); amp && !amp->edit.getTransport().isRecording())
+            {
+                auto& undo = amp->edit.getUndoManager();
+                undo.beginNewTransaction("Toggle cabinet bypass");
+                const auto disabled = static_cast<bool>(amp->state.getProperty(cabinetIR::bypass, false));
+                amp->state.setProperty(cabinetIR::bypass, !disabled, &undo);
+                undo.beginNewTransaction();
+                refresh();
+            }
+        };
+        cabinetLoad.onClick = [this] { chooseCabinetFile(); };
+        cabinetStatus.setMinimumHorizontalScale(.65f);
         setTitle("Effects Editor");
     }
 
@@ -72,6 +95,8 @@ public:
 
         close();
         target = requested;
+        for (auto* component : std::array<ju::Component*, 5>{ &cabinetCaption, &cabinetChoice, &cabinetLoad, &cabinetBypass, &cabinetStatus })
+            component->setVisible(selectedAmp() != nullptr);
         for (const auto& definition : *definitions)
         {
             auto parameter = plugin->getAutomatableParameterByID(definition.id);
@@ -260,6 +285,8 @@ public:
                 control->update(*parameter);
             }
         refreshPreset(*plugin);
+        if (auto* amp = selectedAmp())
+            refreshCabinet(*amp);
         return true;
     }
 
@@ -303,6 +330,15 @@ public:
         title.setBounds(header.withRight(presets.getX() - 8));
         savePresetButton.setBounds(presets.removeFromRight(ju::jmin(94, presets.getWidth() / 2)));
         presetBox.setBounds(presets.withTrimmedRight(4));
+        if (cabinetChoice.isVisible())
+        {
+            auto row = area.removeFromBottom(29);
+            cabinetCaption.setBounds(row.removeFromLeft(65));
+            cabinetBypass.setBounds(row.removeFromRight(122).reduced(2, 1));
+            cabinetLoad.setBounds(row.removeFromRight(83).reduced(2, 1));
+            cabinetChoice.setBounds(row.removeFromLeft(ju::jmax(0, ju::jmin(250, row.getWidth() - 85))).reduced(2, 1));
+            cabinetStatus.setBounds(row.reduced(2, 1));
+        }
         gainReduction.setBounds(gainReduction.isVisible() ? area.removeFromTop(19) : ju::Rectangle<int>{});
         if (mixGuide.isVisible())
             mixGuide.setBounds(area.removeFromBottom(18));
@@ -325,7 +361,7 @@ private:
 
     struct Target { te::EditItemID track, plugin; };
 
-    enum class Display { native, percent, ratio, toggle, frequency, decibels, milliseconds, directRatio, q, naturalPercent, rateHz };
+    enum class Display { native, percent, ratio, toggle, frequency, decibels, milliseconds, directRatio, q, naturalPercent, rateHz, dial };
 
     struct Definition
     {
@@ -389,6 +425,16 @@ private:
                 }
             return result;
         }();
+        static const auto clean = [] {
+            std::vector<Definition> result;
+            for (const auto& parameter : americanClean::parameters)
+                result.push_back({ parameter.id, ju::Identifier(parameter.id),
+                    parameter.units == libraryFx::Units::db ? Display::decibels :
+                    parameter.high == 1 ? Display::toggle : Display::dial });
+            return result;
+        }();
+        if (dynamic_cast<americanClean::Insert*>(&plugin))
+            return &clean;
         if (const auto* definition = libraryFx::find(plugin.getPluginType()))
             return &libraryDefinitions[static_cast<size_t>(definition - libraryFx::definitions.data())];
         if (dynamic_cast<batch2::Equaliser*>(&plugin))
@@ -528,8 +574,11 @@ private:
                 case Display::milliseconds: return ju::String(native, 1) + " ms";
                 case Display::directRatio: return ju::String(native, 1) + ":1";
                 case Display::q: return ju::String(native, 2);
-                default: return parameter.valueToString(native);
+                case Display::dial: return ju::String(native, 1);
+                case Display::toggle: if (ju::String(definition.id) == "bright") return native >= .5f ? "On" : "Off"; break;
+                default: break;
             }
+            return parameter.valueToString(native);
         }
 
         void update(te::AutomatableParameter& parameter)
@@ -579,7 +628,13 @@ private:
         const auto factory = [&](const char* id, const char* name, std::initializer_list<float> values) {
             presets.push_back(makePreset(type, id, name, definitions, { values.begin(), values.size() }));
         };
-        if (const auto* definition = libraryFx::find(type))
+        if (dynamic_cast<americanClean::Insert*>(&plugin))
+        {
+            factory("factory.clean.v1", "American Clean", { 0, 4, 5, 4, 6, 0, -6 });
+            factory("factory.sparkle.v1", "Sparkle", { -2, 2, 4, 3, 6, 1, -5 });
+            factory("factory.edge.v1", "Edge of Breakup", { 1, 9, 4, 5, 5, 0, -9 });
+        }
+        else if (const auto* definition = libraryFx::find(type))
         {
             for (const auto& preset : definition->presets)
                 presets.push_back(makePreset(type, preset.id, preset.name, definitions,
@@ -666,6 +721,18 @@ private:
         for (const auto& [parameter, value] : *parameters)
             if (parameter->getCurrentExplicitValue() != value)
                 parameter->setParameter(value, ju::sendNotification);
+        if (auto* amp = dynamic_cast<americanClean::Insert*>(plugin))
+        {
+            const auto id = cabinetIR::selected(preset);
+            if (cabinetIR::isUser(id) && !cabinetIR::fileFor(amp->edit, id).existsAsFile())
+            {
+                bool truncated = false;
+                cabinetIR::importFile(presetDirectory.getChildFile(id),
+                    amp->edit.editFileRetriever().getParentDirectory(), truncated);
+            }
+            setCabinetState(*amp, id, preset.getProperty(cabinetIR::name).toString(), &undo);
+            amp->state.setProperty(cabinetIR::bypass, preset.getProperty(cabinetIR::bypass, false), &undo);
+        }
         plugin->state.setProperty("simpleDawSelectedPreset", preset.toXmlString(), &undo);
         undo.beginNewTransaction();
         refresh();
@@ -687,7 +754,10 @@ private:
                 presetBox.setText({}, ju::dontSendNotification);
             return;
         }
-        const auto modified = std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
+        const auto cabinetModified = dynamic_cast<americanClean::Insert*>(&plugin)
+            && (cabinetIR::selected(plugin.state) != cabinetIR::selected(currentPreset)
+                || plugin.state.getProperty(cabinetIR::bypass, false) != currentPreset.getProperty(cabinetIR::bypass, false));
+        const auto modified = cabinetModified || std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
             [](const auto& entry) { return std::abs(entry.first->getCurrentExplicitValue() - entry.second) > 0.000001f; });
         const auto name = currentPreset["name"].toString() + (modified ? " *" : "");
         if (presetBox.getText() != name)
@@ -707,6 +777,20 @@ private:
         for (const auto& control : controls)
             if (auto parameter = parameterFor(*control))
                 preset.appendChild(ParameterPresetStore::value(control->definition.id, parameter->getCurrentExplicitValue()), nullptr);
+        if (auto* amp = dynamic_cast<americanClean::Insert*>(plugin))
+        {
+            const auto id = cabinetIR::selected(amp->state);
+            if (cabinetIR::isUser(id))
+            {
+                const auto source = cabinetIR::fileFor(amp->edit, id);
+                bool truncated = false;
+                if (source.existsAsFile() && cabinetIR::importFile(source, presetDirectory, truncated) != id)
+                    return false;
+            }
+            preset.setProperty(cabinetIR::selection, id, nullptr);
+            preset.setProperty(cabinetIR::name, amp->state.getProperty(cabinetIR::name), nullptr);
+            preset.setProperty(cabinetIR::bypass, amp->state.getProperty(cabinetIR::bypass, false), nullptr);
+        }
         if (!presetValues(*plugin, preset) || !presetStore.saveNew(preset))
             return false;
         loadPresets(*plugin);
@@ -760,7 +844,11 @@ private:
     void timerCallback() override
     {
         if (isShowing())
+        {
             pollMeterReadings();
+            if (auto* amp = selectedAmp())
+                refreshCabinet(*amp);
+        }
     }
 
     void pollMeterReadings()
@@ -788,6 +876,108 @@ private:
                 + ju::String(reductionDisplay, 1) + " dB", ju::dontSendNotification);
     }
 
+    americanClean::Insert* selectedAmp() const
+    {
+        return target ? dynamic_cast<americanClean::Insert*>(resolve(*target).second) : nullptr;
+    }
+
+    static void setCabinetState(americanClean::Insert& amp, const ju::String& id,
+                                const ju::String& fileName, ju::UndoManager* undo)
+    {
+        if (fileName.isEmpty())
+            amp.state.removeProperty(cabinetIR::name, undo);
+        else
+            amp.state.setProperty(cabinetIR::name, fileName, undo);
+        if (cabinetIR::selected(amp.state) == id)
+        {
+            if (amp.missingCabinet() && cabinetIR::isUser(id))
+                amp.reloadCabinet();
+        }
+        else
+            amp.state.setProperty(cabinetIR::selection, id, undo);
+    }
+
+    void changeCabinet(americanClean::Insert& amp, const ju::String& id, const ju::String& name)
+    {
+        if (amp.edit.getTransport().isRecording())
+            return;
+        auto& undo = amp.edit.getUndoManager();
+        undo.beginNewTransaction("Select cabinet IR");
+        setCabinetState(amp, id, name, &undo);
+        undo.beginNewTransaction();
+        refresh();
+    }
+
+    bool importCabinet(americanClean::Insert& amp, const ju::File& source)
+    {
+        if (amp.edit.getTransport().isRecording() || !amp.edit.editFileRetriever)
+            return false;
+        bool truncated = false;
+        const auto project = amp.edit.editFileRetriever();
+        if (project == ju::File{})
+            return false;
+        const auto id = cabinetIR::importFile(source, project.getParentDirectory(), truncated);
+        if (id.isEmpty())
+            return false;
+        changeCabinet(amp, id, source.getFileName());
+        if (truncated)
+            ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon, "Cabinet IR",
+                "The original WAV was saved with the project. Playback uses its first 170.7 ms with a short end fade.");
+        return true;
+    }
+
+    void chooseCabinetFile()
+    {
+        auto* amp = selectedAmp();
+        if (!amp || amp->edit.getTransport().isRecording())
+            return;
+        cabinetChooser = std::make_unique<ju::FileChooser>("Load or relink cabinet IR", ju::File{}, "*.wav");
+        const auto generation = targetGeneration;
+        ju::Component::SafePointer<EffectsEditor> safe(this);
+        cabinetChooser->launchAsync(ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles,
+            [safe, generation](const ju::FileChooser& chooser) {
+                const auto source = chooser.getResult();
+                if (safe == nullptr || generation != safe->targetGeneration || source == ju::File{})
+                    return;
+                if (auto* selection = safe->selectedAmp(); selection && !safe->importCabinet(*selection, source))
+                    ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "Cabinet IR",
+                        "Use a valid mono or stereo WAV under 32 MiB and a writable project folder.");
+            });
+    }
+
+    void refreshCabinet(americanClean::Insert& amp)
+    {
+        const auto id = cabinetIR::selected(amp.state);
+        const auto label = amp.state.getProperty(cabinetIR::name, "User IR").toString();
+        if (id != cabinetShownId || label != cabinetShownName || cabinetChoice.getNumItems() == 0)
+        {
+            cabinetShownId = id;
+            cabinetShownName = label;
+            cabinetChoice.clear(ju::dontSendNotification);
+            int index = 1, selectedIndex = 0;
+            for (const auto& item : cabinetIR::factories)
+            {
+                cabinetChoice.addItem(item.label, index);
+                if (id == item.id)
+                    selectedIndex = index;
+                ++index;
+            }
+            if (cabinetIR::isUser(id))
+            {
+                cabinetChoice.addItem(label, index);
+                selectedIndex = index;
+            }
+            cabinetChoice.setSelectedId(selectedIndex, ju::dontSendNotification);
+        }
+        const auto missing = amp.missingCabinet() || (cabinetIR::isUser(id) && !cabinetIR::fileFor(amp.edit, id).existsAsFile());
+        cabinetStatus.setText(amp.loadingCabinet() ? "Loading…" : missing ? "Missing IR · dry" : "", ju::dontSendNotification);
+        cabinetLoad.setButtonText(missing ? "RELINK IR" : "LOAD IR");
+        cabinetBypass.setButtonText(static_cast<bool>(amp.state.getProperty(cabinetIR::bypass, false)) ? "CAB BYPASSED" : "CAB BYPASS");
+        const auto canChange = !amp.edit.getTransport().isRecording();
+        for (auto* component : std::array<ju::Component*, 3>{ &cabinetChoice, &cabinetLoad, &cabinetBypass })
+            component->setEnabled(canChange);
+    }
+
     std::pair<te::AudioTrack*, te::Plugin*> resolve(Target ids) const
     {
         auto* project = edit();
@@ -810,6 +1000,12 @@ private:
 
     std::function<te::Edit*()> edit;
     ParameterPresetStore presetStore;
+    ju::File presetDirectory;
+    ju::ComboBox cabinetChoice;
+    ju::Label cabinetCaption { {}, "Cabinet" }, cabinetStatus;
+    ju::TextButton cabinetLoad { "LOAD IR" }, cabinetBypass { "CAB BYPASS" };
+    ju::String cabinetShownId, cabinetShownName;
+    std::unique_ptr<ju::FileChooser> cabinetChooser;
     EffectParameterStyle parameterStyle;
     std::vector<ju::ValueTree> presets;
     ju::String currentPresetXml;

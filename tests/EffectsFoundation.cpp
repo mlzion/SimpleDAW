@@ -11,6 +11,11 @@ namespace te = tracktion;
 namespace ju = juce;
 #include "Batch2Effects.h"
 #include "LibraryEffects.h"
+#include "AmericanClean.h"
+#include <chrono>
+#if JUCE_LINUX
+#include <dlfcn.h>
+#endif
 
 namespace
 {
@@ -866,4 +871,295 @@ bool runCombinedEffectsDspTest(te::Engine& engine)
             return false;
     }
     return true;
+}
+
+bool runWf5cDspTest(te::Engine& engine)
+{
+    using Block = ju::dsp::AudioBlock<float>;
+    const auto initial = [] {
+        americanClean::Values values {};
+        for (size_t i = 0; i < values.size(); ++i)
+            values[i] = americanClean::parameters[i].initial;
+        return values;
+    }();
+    const auto signalAt = [](int ch, int count, double cycles, float amplitude) {
+        Audio buffer(ch, count);
+        for (int i = 0; i < count; ++i)
+            for (int channel = 0; channel < ch; ++channel)
+                buffer.setSample(channel, i, amplitude * std::sin(ju::MathConstants<double>::twoPi * cycles * i));
+        return buffer;
+    };
+    const auto magnitudeAt = [](const Audio& audio, double cycles) {
+        double real = 0, imaginary = 0;
+        const auto start = audio.getNumSamples() / 2;
+        for (int i = start; i < audio.getNumSamples(); ++i)
+        {
+            const auto angle = ju::MathConstants<double>::twoPi * cycles * i;
+            real += std::cos(angle) * audio.getSample(0, i);
+            imaginary += std::sin(angle) * audio.getSample(0, i);
+        }
+        return std::hypot(real, imaginary) * 2 / (audio.getNumSamples() - start);
+    };
+    const auto transfer = [](Audio audio, double rate, int stages, const americanClean::Values& values) {
+        americanClean::Core core;
+        core.prepare({ rate, 128, 2 }, stages, values);
+        Block view(audio);
+        for (size_t start = 0; start < view.getNumSamples(); start += 128)
+            core.process(view.getSubBlock(start, std::min<size_t>(128, view.getNumSamples() - start)), values);
+        return audio;
+    };
+    constexpr int toneFrames = 16384;
+    for (const auto rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        const auto dry = signalAt(1, toneFrames, 3.0 / 16, .8f);
+        auto hot = initial;
+        hot[1] = 14;
+        double nativeAlias = 0, selectedAlias = 0;
+        for (int stages = 0; stages < 3; ++stages)
+        {
+            auto high = transfer(dry, rate, stages, hot);
+            const auto fundamental = magnitudeAt(high, 3.0 / 16);
+            const auto fold = 20 * std::log10(magnitudeAt(high, 7.0 / 16) / fundamental);
+            americanClean::Core core;
+            core.prepare({ rate, 128, 2 }, stages, initial);
+            Audio buffer(2, 128);
+            auto fixture = signal(2, 128, rate);
+            std::array<double, 288> times;
+            for (auto& elapsed : times)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    buffer.copyFrom(ch, 0, fixture, ch, 0, 128);
+                const auto start = ju::Time::getMillisecondCounterHiRes();
+                core.process(Block(buffer), initial);
+                elapsed = (ju::Time::getMillisecondCounterHiRes() - start) * 1000;
+            }
+            std::sort(times.begin(), times.end());
+            std::fprintf(stderr, "WF5C AMP %.0f %dx folded %.2f dBc latency %.0f samples p95 %.2f us\n",
+                rate, 1 << stages, fold, core.latency(), times[272]);
+            if (stages == 0) nativeAlias = fold;
+            if (stages == americanClean::Insert::stages) selectedAlias = fold;
+        }
+        if (!check(selectedAlias < nativeAlias - 10, "selected oversampling reduces folded third by at least 10 dB"))
+            return false;
+
+        const auto quiet = transfer(signalAt(1, toneFrames, 1.0 / 128, .035f), rate, 1, initial);
+        const auto loud = transfer(signalAt(1, toneFrames, 1.0 / 128, .28f), rate, 1, initial);
+        const auto quietGain = magnitudeAt(quiet, 1.0 / 128);
+        const auto loudGain = magnitudeAt(loud, 1.0 / 128);
+        if (!check(loudGain > quietGain * 6 && loudGain < quietGain * 8.1,
+            "clean pickup step retains transient level contrast with modest compression"))
+            return false;
+
+        for (size_t control : { 2, 3, 4, 5 })
+        {
+            auto low = initial, high = initial;
+            high[control] = americanClean::parameters[control].high;
+            low[control] = americanClean::parameters[control].low;
+            const auto cycles = control == 2 ? 1.0 / 512 : control == 3 ? 1.0 / 64 : 1.0 / 8;
+            const auto fixture = signalAt(2, toneFrames, cycles, .08f);
+            const auto a = magnitudeAt(transfer(fixture, rate, 1, low), cycles);
+            const auto b = magnitudeAt(transfer(fixture, rate, 1, high), cycles);
+            if (!check(b > a * 1.1, "American Clean tone controls change their intended band"))
+                return false;
+        }
+    }
+
+    using Clock = std::chrono::steady_clock;
+    size_t qualified = 0;
+    for (const auto rate : { 44100.0, 48000.0, 96000.0 })
+        for (const auto frames : { 64, 128, 256, 512 })
+        {
+            cabinetIR::Processor cabinet;
+            cabinet.prepare({ rate, static_cast<ju::uint32>(frames), 2 }, "modelled_4x12_ceramic_room", {}, false);
+            if (!check(!cabinet.missing() && cabinet.latency() == 0, "JUCE room convolution has zero algorithmic latency"))
+                return false;
+            Audio buffer(2, frames);
+            const auto fixture = signal(2, frames, rate);
+            std::array<double, 240> timings {};
+            for (auto& elapsed : timings)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    buffer.copyFrom(ch, 0, fixture, ch, 0, frames);
+                const auto start = Clock::now();
+                cabinet.process(Block(buffer), false);
+                elapsed = std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+            }
+            std::sort(timings.begin(), timings.end());
+            std::fprintf(stderr, "WF5C CAB %.0f %d p95 %.2f us p99 %.2f us max %.2f us\n",
+                rate, frames, timings[227], timings[237], timings.back());
+            if (!check(finite(buffer), "JUCE convolution finite with full room IR"))
+                return false;
+            ++qualified;
+        }
+    for (const auto& factory : cabinetIR::factories)
+    {
+        const auto impulse = cabinetIR::read(factory.id, {});
+        const auto frames = impulse.audio.getNumSamples();
+        if (!check(frames > 0 && frames <= 8192 && impulse.rate == 48000, "all nine verified factory IRs embedded"))
+            return false;
+        cabinetIR::Processor cabinet;
+        cabinet.prepare({ 48000.0, 128, 2 }, factory.id, {}, false);
+        Audio output(2, frames);
+        output.clear();
+        output.setSample(0, 0, 1);
+        Block audio(output);
+        for (size_t frame = 0; frame < audio.getNumSamples(); frame += 128)
+            cabinet.process(audio.getSubBlock(frame, std::min<size_t>(128, audio.getNumSamples() - frame)), false);
+        for (int frame = 0; frame < frames; ++frame)
+            if (!check(near(output.getSample(0, frame), impulse.audio.getSample(0, frame), 0.00003f)
+                && near(output.getSample(1, frame), 0, 0.00003f), "measured cabinet impulse matches WAV and preserves channel isolation"))
+                return false;
+    }
+
+    const ju::TemporaryFile userWave(".wav");
+    ju::WavAudioFormat wave;
+    {
+        auto stream = userWave.getFile().createOutputStream();
+        if (!stream)
+            return false;
+        std::unique_ptr<ju::AudioFormatWriter> writer(wave.createWriterFor(stream.get(), 44100, 2, 24, {}, 0));
+        if (!writer)
+            return false;
+        stream.release();
+        Audio impulses(2, 10000);
+        impulses.clear();
+        impulses.setSample(0, 64, .65f);
+        impulses.setSample(1, 128, -.40f);
+        if (!writer->writeFromAudioSampleBuffer(impulses, 0, impulses.getNumSamples()))
+            return false;
+    }
+    const auto userId = "Samples/CabinetIR/0000000000000000.wav";
+    if (!check(cabinetIR::read(userId, userWave.getFile()).truncated, "user WAV honours the time window"))
+        return false;
+    cabinetIR::Processor stereo;
+    stereo.prepare({ 48000, 256, 2 }, userId, userWave.getFile(), false);
+    Audio routed(2, 256);
+    routed.clear();
+    routed.setSample(0, 0, 1);
+    routed.setSample(1, 0, 1);
+    stereo.process(Block(routed), false);
+    if (!check(routed.getMagnitude(0, 62, 17) > .25f && routed.getMagnitude(1, 132, 18) > .19f
+        && routed.getMagnitude(1, 62, 17) < .001f && routed.getMagnitude(0, 132, 18) < .001f,
+        "44.1 kHz stereo user IR resamples to 48 kHz with left/right routing"))
+        return false;
+    cabinetIR::Processor mono;
+    mono.prepare({ 48000, 256, 2 }, userId, userWave.getFile(), false);
+    Audio monoOutput(1, 256);
+    monoOutput.clear();
+    monoOutput.setSample(0, 0, 1);
+    mono.process(Block(monoOutput), false);
+    for (int sample = 0; sample < 256; ++sample)
+        if (!check(near(monoOutput.getSample(0, sample), routed.getSample(0, sample), 1.0e-6f),
+            "mono processing uses the left channel of a stereo IR"))
+            return false;
+    cabinetIR::Processor missing;
+    missing.prepare({ 48000, 256, 2 }, userId, {}, false);
+    const auto saved = routed;
+    missing.process(Block(routed), false);
+    if (!check(missing.missing() && equivalent(routed, saved, 1.0e-6f), "missing IR passes cabinet input through"))
+        return false;
+
+    // One stream changes cabinet while running. A bounded sample step catches a hard swap.
+    cabinetIR::Processor switching;
+    switching.prepare({ 48000, 128, 2 }, cabinetIR::defaultCabinet, {}, false);
+    switching.request("modelled_1x15_vintage", {});
+    const auto until = Clock::now() + std::chrono::seconds(2);
+    while (switching.loading() && Clock::now() < until)
+        ju::Thread::sleep(1);
+    if (!check(!switching.loading() && !switching.missing(), "worker prepared a replacement cabinet"))
+        return false;
+    auto steady = signalAt(2, 8192, 1.0 / 512, .12f);
+    const auto clean = steady;
+    Block mixed(steady);
+#if JUCE_LINUX
+    const auto beginAudit = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT, "wf5c_begin"));
+    const auto finishAudit = reinterpret_cast<void(*)(uint64_t*)>(dlsym(RTLD_DEFAULT, "wf5c_end"));
+    if (beginAudit && finishAudit)
+        beginAudit();
+#endif
+    for (size_t i = 0; i < mixed.getNumSamples(); i += 128)
+        switching.process(mixed.getSubBlock(i, 128), i >= 4096);
+#if JUCE_LINUX
+    if (beginAudit && finishAudit)
+    {
+        std::array<uint64_t, 3> counts {};
+        finishAudit(counts.data());
+        std::fprintf(stderr, "WF5C RT switch malloc/free/blocking-lock %llu/%llu/%llu\n",
+            static_cast<unsigned long long>(counts[0]), static_cast<unsigned long long>(counts[1]),
+            static_cast<unsigned long long>(counts[2]));
+        if (!check(counts == std::array<uint64_t, 3>{}, "cabinet callback allocation and lock audit"))
+            return false;
+    }
+#endif
+    float step = 0;
+    for (int i = 1; i < steady.getNumSamples(); ++i)
+        step = std::max(step, std::abs(steady.getSample(0, i) - steady.getSample(0, i - 1)));
+    if (!check(step < .025f && equivalent(steady, clean, 1.0e-6f, 6144),
+        "cabinet switching and bypass transition smoothly to latency-aligned dry"))
+        return false;
+
+    const ju::TemporaryFile project(".tracktionedit"), input(".wav"), exported(".wav");
+    auto edit = te::createEmptyEdit(engine, project.getFile());
+    edit->ensureNumberOfAudioTracks(2);
+    auto& track = *te::getAudioTracks(*edit).getFirst();
+    if (!check(add<americanClean::Insert>(track, 0) != nullptr && writeFixture(input.getFile())
+        && insertFixture(track, input.getFile()) && finite(render(track, exported.getFile())),
+        "Tracktion exports American Clean and cabinet from cold state"))
+        return false;
+
+    for (int tracks : { 1, 8, 24 })
+    {
+        std::vector<te::Plugin::Ptr> workload;
+        const auto push = [&]<typename Effect>() {
+            auto plugin = edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
+                te::PluginManager::createBuiltInPluginDescription<Effect>());
+            plugin->baseClassInitialise({ {}, 48000, 128 });
+            workload.push_back(std::move(plugin));
+        };
+        for (int i = 0; i < tracks; ++i)
+        {
+            push.template operator()<americanClean::Insert>();
+            push.template operator()<batch2::Equaliser>();
+            push.template operator()<te::CompressorPlugin>();
+        }
+        Audio material(2, 128);
+        const auto fixture = signal(2, 128, 48000);
+        const auto layout = ju::AudioChannelSet::stereo();
+        std::array<double, 256> timings {};
+        for (auto& elapsed : timings)
+        {
+            const auto start = Clock::now();
+            for (size_t i = 0; i < workload.size(); ++i)
+            {
+                if (i % 3 == 0)
+                    for (int ch = 0; ch < 2; ++ch)
+                        material.copyFrom(ch, 0, fixture, ch, 0, 128);
+                workload[i]->applyToBuffer({ &material, layout, 0, 128, nullptr, 0, {}, true, false, true, false });
+            }
+            elapsed = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        }
+#if JUCE_LINUX
+        if (beginAudit && finishAudit)
+        {
+            std::array<uint64_t, 3> counts {};
+            beginAudit();
+            for (int block = 0; block < 64; ++block)
+                workload.front()->applyToBuffer({ &material, layout, 0, 128, nullptr, 0, {}, true, false, true, false });
+            finishAudit(counts.data());
+            std::fprintf(stderr, "WF5C RT amp malloc/free/blocking-lock %llu/%llu/%llu\n",
+                static_cast<unsigned long long>(counts[0]), static_cast<unsigned long long>(counts[1]),
+                static_cast<unsigned long long>(counts[2]));
+            if (!check(counts == std::array<uint64_t, 3>{}, "amp callback allocation and lock audit"))
+                return false;
+        }
+#endif
+        for (auto& item : workload)
+            item->baseClassDeinitialise();
+        std::sort(timings.begin(), timings.end());
+        std::fprintf(stderr, "WF5C MIX %d amps + %d native effects p95 %.3f ms p99 %.3f ms max %.3f ms\n",
+            tracks, tracks * 2, timings[242], timings[252], timings.back());
+        if (!check(finite(material), "mixed native and amp workload is finite"))
+            return false;
+    }
+    return qualified == 12;
 }

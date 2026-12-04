@@ -2260,6 +2260,95 @@ public:
         return true;
     }
 
+    static bool testWf5cPilot(te::Engine& engine)
+    {
+        const auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-WF5C", {});
+        if (folder.createDirectory().failed())
+            return false;
+        const ju::ScopeGuard remove { [&] { folder.deleteRecursively(); } };
+        const auto fail = [](const char* message) {
+            std::fprintf(stderr, "WF5C editor: %s\n", message);
+            return false;
+        };
+        const auto project = folder.getChildFile("pilot.tracktionedit");
+        const auto settings = folder.getChildFile("gui.settings");
+        MainGui gui(engine, settings);
+        gui.setProject(te::createEmptyEdit(engine, project), project);
+        gui.addTrack(false);
+        auto* track = gui.actionTrack();
+        gui.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::count);
+        const auto effects = audioInserts(track);
+        if (effects.size() != 1)
+            return fail("one insert contains amp and cabinet");
+        auto* amp = dynamic_cast<americanClean::Insert*>(effects.front());
+        if (!amp || !gui.effectsEditor.open(track->itemID, amp->itemID)
+            || gui.effectsEditor.controls.size() != americanClean::parameters.size()
+            || gui.effectsEditor.cabinetChoice.getNumItems() != static_cast<int>(cabinetIR::factories.size())
+            || cabinetIR::selected(amp->state) != cabinetIR::defaultCabinet)
+            return fail("American Clean parameters, nine cabs and default");
+        const auto original = folder.getChildFile("portable.wav");
+        if (!writeTestWave(original) || !gui.effectsEditor.importCabinet(*amp, original))
+            return fail("import WAV");
+        const auto id = cabinetIR::selected(amp->state);
+        const auto adopted = cabinetIR::fileFor(amp->edit, id);
+        if (!cabinetIR::isUser(id) || !adopted.existsAsFile() || !adopted.hasIdenticalContentTo(original))
+            return fail("content-addressed project adoption");
+        if (!EffectsEditor::applyHistory(*gui.edit, false)
+            || cabinetIR::selected(amp->state) != cabinetIR::defaultCabinet
+            || !EffectsEditor::applyHistory(*gui.edit, true) || cabinetIR::selected(amp->state) != id)
+            return fail("Undo and Redo retain selection");
+        gui.effectsEditor.cabinetBypass.onClick();
+        if (!static_cast<bool>(amp->state.getProperty(cabinetIR::bypass, false)) || !amp->isEnabled()
+            || !gui.effectsEditor.saveCurrentPreset("Portable cabinet") || !gui.save())
+            return fail("independent cabinet bypass, user preset and project save");
+
+        if (!gui.saveProjectAsFile(folder.getChildFile("fork.tracktionedit")))
+            return fail("Save As with user cabinet");
+        auto& fork = *gui.edit;
+        if (!cabinetIR::fileFor(fork, id).existsAsFile())
+            return fail("Save As carries original cabinet media");
+        if (!adopted.deleteFile())
+            return fail("create missing cabinet fixture");
+        auto missing = te::loadEditFromFile(engine, project);
+        if (!missing)
+            return fail("reopen source after missing WAV");
+        gui.setProject(std::move(missing), project);
+        track = te::getAudioTracks(*gui.edit).getLast();
+        const auto reopened = audioInserts(track);
+        if (reopened.size() != 1)
+            return fail("restore amp and persisted reference");
+        auto* restored = dynamic_cast<americanClean::Insert*>(reopened.front());
+        if (!restored || !gui.effectsEditor.open(track->itemID, restored->itemID)
+            || cabinetIR::selected(restored->state) != id || !gui.effectsEditor.cabinetStatus.getText().contains("Missing")
+            || !gui.effectsEditor.importCabinet(*restored, original))
+            return fail("display missing file and relink through editor");
+
+        const auto newPath = folder.getChildFile("other").getChildFile("other.tracktionedit");
+        if (newPath.getParentDirectory().createDirectory().failed())
+            return false;
+        MainGui other(engine, settings);
+        other.setProject(te::createEmptyEdit(engine, newPath), newPath);
+        other.addTrack(false);
+        other.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::count);
+        auto* otherTrack = other.actionTrack();
+        const auto otherEffects = audioInserts(otherTrack);
+        if (otherEffects.size() != 1 || !other.effectsEditor.open(otherTrack->itemID, otherEffects.front()->itemID)
+            || other.effectsEditor.presets.size() != 4 || !other.effectsEditor.applyPreset(other.effectsEditor.presets.back())
+            || !cabinetIR::fileFor(*other.edit, id).existsAsFile()
+            || cabinetIR::selected(otherEffects.front()->state) != id)
+            return fail("recall user cabinet preset and adopt the WAV in another project");
+        other.inspectorEffectID = otherEffects.front()->itemID;
+        other.editInspectorEffect(5);
+        other.editInspectorEffect(0, 8);
+        other.editInspectorEffect(0, 2);
+        const auto copied = audioInserts(otherTrack);
+        if (copied.size() != 3 || copied[0]->itemID == copied[1]->itemID
+            || cabinetIR::selected(copied[1]->state) != id)
+            return fail("effect clipboard preserves user cabinet identity and creates an independent insert");
+        return true;
+    }
+
     static bool testCombinedEffects(te::Engine& engine)
     {
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -5404,6 +5493,7 @@ private:
         menu.addItem(7, batch2::NoiseGate::getPluginName(), hasRoom);
         for (size_t i = 0; i < libraryFx::definitions.size(); ++i)
             menu.addItem(firstLibraryEffectChoice + static_cast<int>(i), libraryFx::definitions[i].name, hasRoom);
+        menu.addItem(firstLibraryEffectChoice + libraryFx::count, "American Clean", hasRoom);
         menu.addItem(8, "Paste Effect", hasRoom && hasCopiedEffect);
         menu.addItem(4, "Load VST3", hasRoom || canAddInstrument);
         return menu;
@@ -5483,6 +5573,8 @@ private:
                     case 5: return insert.template operator()<batch2::Equaliser>(batch2::Equaliser::getPluginName());
                     case 6: return insert.template operator()<batch2::Limiter>(batch2::Limiter::getPluginName());
                     case 7: return insert.template operator()<batch2::NoiseGate>(batch2::NoiseGate::getPluginName());
+                    case firstLibraryEffectChoice + libraryFx::count:
+                        return insert.template operator()<americanClean::Insert>(americanClean::Insert::getPluginName());
                     default:
                     {
                         bool inserted = false;

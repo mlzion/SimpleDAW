@@ -58,6 +58,18 @@ if(MSVC)
         set_property(TARGET SimpleDAW PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     endif()
 endif()
+juce_add_binary_data(SimpleDawCabinetAssets HEADER_NAME CabinetAssets.h NAMESPACE CabinetAssets SOURCES
+    assets/CabinetIR/modelled_1x12_combo_cone.wav
+    assets/CabinetIR/modelled_1x15_vintage.wav
+    assets/CabinetIR/modelled_2x12_alnico_cone.wav
+    assets/CabinetIR/modelled_4x10_horn.wav
+    assets/CabinetIR/modelled_4x12_ceramic_cone.wav
+    assets/CabinetIR/modelled_4x12_ceramic_edge.wav
+    assets/CabinetIR/modelled_4x12_ceramic_room.wav
+    assets/CabinetIR/modelled_8x10_cone.wav
+    assets/CabinetIR/modelled_8x10_edge.wav
+)
+target_link_libraries(SimpleDAW PRIVATE SimpleDawCabinetAssets)
 juce_generate_juce_header(SimpleDAW)
 target_sources(SimpleDAW PRIVATE src/Main.cpp src/PianoRoll.h src/PianoRollTest.inc tests/EffectsFoundation.cpp)
 target_compile_features(SimpleDAW PRIVATE cxx_std_20)
@@ -114,6 +126,7 @@ if(BUILD_TESTING)
     add_test(NAME effects_editor COMMAND SimpleDAW --effects-editor-test)
     add_test(NAME batch2_effects COMMAND SimpleDAW --batch2-effects-test)
     add_test(NAME combined_effects COMMAND SimpleDAW --combined-effects-test)
+    add_test(NAME wf5c_pilot COMMAND SimpleDAW --wf5c-pilot-test)
     add_test(NAME drum_grid COMMAND SimpleDAW --drum-grid-test)
     add_test(NAME drum_master COMMAND SimpleDAW --drum-master-test)
     add_test(NAME device_setup COMMAND SimpleDAW --device-setup-test)
