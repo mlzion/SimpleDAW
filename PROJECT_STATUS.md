@@ -1,8 +1,12 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF3B SoundFont Player authorized
+
+The owner authorized the SoundFont Player, three-library evaluation and hybrid physical MIDI routing. Production integration is gated on recovery of the original WF5C6B1 application commit and comparison against its accepted archive. The archive and AppImage passed their published checksums. GitHub rejected a fetch of the accepted SHA, and the archive contains the source tree and revision record without Git history. Linux delivery, application tests and hardware qualification remain pending. [Master Design and verification plan](docs/specifications/wf3-soundfont-player.md#wf3b-approved-production-design)
+
 ## v0.26.4 — WF3A SoundFont qualification
 
-The owner moved WF3 ahead of WF5D. WF3A covers engine and library qualification, a headless prototype and auditions for owner review. Production SoundFont integration awaits WF3B authorization. External VST3, NAM, remaining stomp boxes and the Four Oscillator editor revision are deferred. [WF3A results](research/wf3a/README.md) · [Approved design](docs/specifications/wf3-soundfont-player.md)
+The owner moved WF3 ahead of WF5D. WF3A covers engine and library qualification, a headless prototype and auditions for owner review. WF3B has since been authorized. External VST3, NAM, remaining stomp boxes and the Four Oscillator editor revision are deferred. [WF3A results](research/wf3a/README.md) · [Approved design](docs/specifications/wf3-soundfont-player.md)
 
 ## v0.26.4 — WF5C6B1 accepted
 
