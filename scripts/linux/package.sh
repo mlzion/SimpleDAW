@@ -37,6 +37,8 @@ ln -s ../../../../../../simpledaw.svg "$app/usr/share/icons/hicolor/scalable/app
 cp -a "$root/"{COPYRIGHT,LICENSE,LICENSES,THIRD_PARTY_NOTICES.md} "$app/usr/share/doc/"
 install -d "$app/usr/share/doc/SimpleDAW-CabinetIR"
 install -m644 "$root/assets/CabinetIR/"{PROVENANCE.md,CC0-1.0.txt,manifest.json} "$app/usr/share/doc/SimpleDAW-CabinetIR/"
+install -m644 "$root/assets/CabinetIR/captured/PROVENANCE.md" "$app/usr/share/doc/SimpleDAW-CabinetIR/CAPTURED.md"
+install -m644 "$root/src/airwindows/LICENSE" "$app/usr/share/doc/Airwindows-MIT.txt"
 printf '%s\n' "$source_commit" > "$app/usr/share/doc/SimpleDAW-source-commit.txt"
 
 # JUCE resolves these desktop libraries with dlopen, so they do not all appear in ldd.

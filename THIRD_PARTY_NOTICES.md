@@ -1610,3 +1610,6 @@ Copyright (C) 2014–2018 Muhammad Tayyab Akram. The Apache 2.0 text is reproduc
 ## Embedded factory cabinet impulse responses
 
 The nine `modelled_*.wav` cabinet IRs are generated assets by Yves Vogl, Basilica Audio, dedicated under CC0 1.0 Universal. They are synthetic cabinet models. The asset-specific grant, exact filenames and SHA-256 hashes are retained in `assets/CabinetIR` and the Linux AppImage documentation. [Pinned Nave asset directory](https://github.com/basilica-audio/Nave/tree/f1d1279d64983e1788b39126bd58ce29b6a67846/resources/irs)
+
+
+WF5C2 uses an MIT-licensed Airwindows LeadAmp preamp extraction and Density, Drive and Fracture derived pedal stages from revision `3db867bb543dc19a334e77736873a3010e7ffa97`. The license is preserved in `src/airwindows/LICENSE` and the Linux package. The three additional captured WAVs are covered by Jester Dyne Productions' pack-specific CC0 dedication. [Captured assets](assets/CabinetIR/captured/PROVENANCE.md)

@@ -21,7 +21,10 @@ inline constexpr std::array factories {
     Factory{ "modelled_1x15_vintage", "Modelled 1x15 Vintage" },
     Factory{ "modelled_4x10_horn", "Modelled 4x10 Horn" },
     Factory{ "modelled_8x10_cone", "Modelled 8x10 Cone" },
-    Factory{ "modelled_8x10_edge", "Modelled 8x10 Edge" }
+    Factory{ "modelled_8x10_edge", "Modelled 8x10 Edge" },
+    Factory{ "emerald_01", "Captured · Emerald 01" },
+    Factory{ "brutal_01", "Captured · Brutal 01" },
+    Factory{ "brutal_03", "Captured · Brutal 03" }
 };
 
 inline bool isUser(const ju::String& id)
