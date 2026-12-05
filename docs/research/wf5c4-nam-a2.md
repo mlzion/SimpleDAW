@@ -87,3 +87,8 @@ Copy model bytes into project-managed, content-addressed media. Persist checksum
 | NAM selectively in future modeling | Use snapshots as measured references and potentially as opt-in voiced presets. Estimate 2–4 days per capture family once the player and rights are in place. A true parametric pilot adds about 10–20 days plus measurement/capture and cross-platform qualification. |
 
 These are estimates, not commitments. A rights-cleared, matched native/NAM Plexi listening test and representative audio-device deadline tests should precede a production decision. The accepted WF5C3 application is the baseline. This work changes no production source, build or artifacts and stops for owner review.
+
+
+## Owner closeout
+
+The owner accepted the feasibility research and deferred NAM Player integration and parametric neural modeling indefinitely. The five native amplifiers remain accepted. The owner prefers continuously adjustable effects over fixed hardware captures. This decision preserves the results and reproducers above. [WF5C5](../testing/wf5c5-modulation.md)

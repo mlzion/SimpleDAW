@@ -400,7 +400,20 @@ private:
 
     struct Target { te::EditItemID track, plugin; };
 
-    enum class Display { native, percent, ratio, toggle, frequency, decibels, milliseconds, directRatio, q, naturalPercent, rateHz, dial };
+    enum class Display { native, percent, ratio, toggle, frequency, decibels, milliseconds, directRatio, q, naturalPercent, rateHz, dial, choice, cents };
+
+    static std::span<const char* const> choices(const ju::String& id)
+    {
+        static constexpr std::array clock { "Free", "Sync" }, sweep { "Up", "Down" };
+        static constexpr std::array stageNames { "4", "6", "8", "12" };
+        static constexpr std::array waveform { "Sine", "Triangle", "Square" };
+        if (id == "sync") return clock;
+        if (id == "division") return libraryFx::subdivisionNames;
+        if (id == "stages") return stageNames;
+        if (id == "shape") return waveform;
+        if (id == "direction") return sweep;
+        return {};
+    }
 
     struct Definition
     {
@@ -459,8 +472,13 @@ private:
                         case libraryFx::Units::db: display = Display::decibels; break;
                         case libraryFx::Units::ms: display = Display::milliseconds; break;
                         case libraryFx::Units::percent: display = Display::naturalPercent; break;
+                        case libraryFx::Units::cents: display = Display::cents; break;
+                        case libraryFx::Units::q: display = Display::q; break;
+                        case libraryFx::Units::choice: display = Display::choice; break;
                     }
-                    result[i].push_back({ spec.id, ju::Identifier(spec.id), display });
+                    const auto* title = libraryFx::hasSync(static_cast<libraryFx::Kind>(i)) && &spec == &libraryFx::definitions[i].parameters.front()
+                        ? (i == libraryFx::delay ? "Free Time" : "Free Rate") : nullptr;
+                    result[i].push_back({ spec.id, ju::Identifier(spec.id), display, title });
                 }
             return result;
         }();
@@ -516,7 +534,7 @@ private:
             slider.setTitle(name.getText());
             slider.setSliderStyle(ju::Slider::LinearVertical);
             slider.setTextBoxStyle(ju::Slider::NoTextBox, false, 0, 0);
-            if (definition.display == Display::toggle)
+            if (definition.display == Display::toggle || definition.display == Display::choice)
                 slider.setRange(range.getStart(), range.getEnd(), 1.0);
             else
                 slider.setParameterScale(range.getStart(), range.getEnd(), (definition.display == Display::frequency || definition.display == Display::rateHz)
@@ -529,7 +547,7 @@ private:
             slider.setScrollWheelEnabled(false);
             slider.onKeyStep = [this](int direction) {
                 const auto current = slider.getValue();
-                const auto increment = definition.display == Display::toggle ? 1.0 : 0.0;
+                const auto increment = definition.display == Display::toggle || definition.display == Display::choice ? 1.0 : 0.0;
                 const auto next = increment > 0 ? current + direction * increment
                     : slider.proportionOfLengthToValue(ju::jlimit(0.0, 1.0,
                         slider.valueToProportionOfLength(current) + direction * 0.01));
@@ -546,6 +564,14 @@ private:
         {
             const ju::String id(definition.id);
             text = text.trim().toLowerCase();
+            if (definition.display == Display::choice)
+            {
+                const auto names = choices(id);
+                for (size_t i = 0; i < names.size(); ++i)
+                    if (text == ju::String(names[i]).toLowerCase())
+                        return static_cast<float>(i);
+                return {};
+            }
             if (definition.display == Display::toggle)
             {
                 if (text == "on") return 1.0f;
@@ -564,6 +590,7 @@ private:
                 : definition.display == Display::percent || definition.display == Display::naturalPercent ? "%"
                 : definition.display == Display::frequency || definition.display == Display::rateHz ? "hz"
                 : definition.display == Display::milliseconds || id == "attack" || id == "release" ? "ms"
+                : definition.display == Display::cents ? "ct"
                 : definition.display == Display::decibels || id == "threshold" || wet || dry || id == "output gain" ? "db" : "";
             if (*unit && text.endsWith(unit))
                 text = text.dropLastCharacters(ju::String(unit).length()).trimEnd();
@@ -614,6 +641,12 @@ private:
                 case Display::milliseconds: return ju::String(native, 1) + " ms";
                 case Display::directRatio: return ju::String(native, 1) + ":1";
                 case Display::q: return ju::String(native, 2);
+                case Display::cents: return ju::String(native, 1) + " ct";
+                case Display::choice:
+                {
+                    const auto names = choices(id);
+                    return names[static_cast<size_t>(ju::jlimit(0, static_cast<int>(names.size()) - 1, ju::roundToInt(native)))];
+                }
                 case Display::dial: return ju::String(native, 1);
                 case Display::toggle: if (ju::String(definition.id) == "bright") return native >= .5f ? "On" : "Off"; break;
                 default: break;
@@ -700,7 +733,8 @@ private:
         else if (const auto* definition = libraryFx::find(type))
         {
             for (const auto& preset : definition->presets)
-                presets.push_back(makePreset(type, preset.id, preset.name, definitions,
+                if (preset.id != nullptr)
+                    presets.push_back(makePreset(type, preset.id, preset.name, definitions,
                     std::span(preset.values).first(definition->parameters.size())));
         }
         else if (dynamic_cast<te::CompressorPlugin*>(&plugin))
@@ -753,17 +787,27 @@ private:
     static std::optional<ParameterValues> presetValues(te::Plugin& plugin, const ju::ValueTree& preset)
     {
         const auto* definitions = parameterDefinitions(plugin);
-        if (!definitions || !preset.hasType("Preset") || preset["type"].toString() != plugin.getPluginType()
-            || preset.getNumChildren() != static_cast<int>(definitions->size()))
+        const auto type = plugin.getPluginType();
+        if (!definitions || !preset.hasType("Preset") || preset["type"].toString() != type)
+            return {};
+        const auto length = static_cast<int>(definitions->size());
+        const bool legacy = (type == libraryFx::definitions[libraryFx::delay].id || type == libraryFx::definitions[libraryFx::chorus].id)
+            && preset.getNumChildren() == length - 2 && !preset.getChildWithProperty("parameter", "sync").isValid()
+            && !preset.getChildWithProperty("parameter", "division").isValid();
+        if (preset.getNumChildren() != length && !legacy)
             return {};
         ParameterValues result;
         for (const auto& definition : *definitions)
         {
             auto child = preset.getChildWithProperty("parameter", definition.id);
             auto parameter = plugin.getAutomatableParameterByID(definition.id);
-            if (!child.hasType("Value") || !child.hasProperty("number") || !parameter)
+            if (!parameter)
                 return {};
-            const auto value = static_cast<float>(child["number"]);
+            const ju::String id(definition.id);
+            const auto oldSync = legacy && (id == "sync" || id == "division");
+            if (!oldSync && (!child.hasType("Value") || !child.hasProperty("number")))
+                return {};
+            const auto value = oldSync ? (id == "sync" ? 0.f : 6.f) : static_cast<float>(child["number"]);
             const auto range = parameter->getValueRange();
             if (!std::isfinite(value) || value < range.getStart() || value > range.getEnd())
                 return {};
