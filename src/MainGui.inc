@@ -2260,64 +2260,63 @@ public:
         return true;
     }
 
-    static bool testWf5c2(te::Engine& engine)
+    static bool testWf5c3(te::Engine& engine)
     {
         const auto directory = ju::File::getSpecialLocation(ju::File::tempDirectory)
-            .getNonexistentChildFile("SimpleDAW-WF5C2", {});
+            .getNonexistentChildFile("SimpleDAW-WF5C3", {});
         if (directory.createDirectory().failed())
             return false;
         const ju::ScopeGuard remove { [&] { directory.deleteRecursively(); } };
-        const auto project = directory.getChildFile("comparison.tracktionedit");
-        const auto settings = directory.getChildFile("settings.xml");
-        MainGui gui(engine, settings);
+        const auto project = directory.getChildFile("amplifiers.tracktionedit");
+        MainGui gui(engine, directory.getChildFile("settings.xml"));
         gui.setProject(te::createEmptyEdit(engine, project), project);
         gui.addTrack(false);
         auto* track = gui.actionTrack();
         const auto trackID = track->itemID;
-        gui.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::count + 1);
-        for (const auto kind : { libraryFx::soft, libraryFx::hard, libraryFx::fuzz, libraryFx::boost, libraryFx::mid })
-            gui.editInspectorEffect(0, firstLibraryEffectChoice + kind);
+        for (int i = 0; i < 5; ++i)
+            gui.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::count + i);
         auto effects = audioInserts(track);
-        if (effects.size() != 6)
+        if (effects.size() != 5)
             return false;
-        auto* plexi = dynamic_cast<americanClean::BritishPlexi*>(effects.front());
-        if (!plexi || plexi->cabinetId() != americanClean::plexiCabinet)
-            return false;
+        const std::array controlCounts { 7, 7, 6, 8, 7 };
         for (size_t i = 0; i < effects.size(); ++i)
         {
-            auto* effect = effects[i];
-            if (!gui.effectsEditor.open(trackID, effect->itemID) || gui.effectsEditor.compare.isVisible() != (i < 4))
-                return false;
-            if (i >= 4)
-                continue;
-            gui.effectsEditor.compare.onClick();
-            if (!static_cast<bool>(effect->state.getProperty(dspComparison::variant, false))
-                || !EffectsEditor::applyHistory(*gui.edit, false)
-                || static_cast<bool>(effect->state.getProperty(dspComparison::variant, false))
-                || !EffectsEditor::applyHistory(*gui.edit, true)
-                || !gui.effectsEditor.saveCurrentPreset("Airwindows comparison"))
+            if (!gui.effectsEditor.open(trackID, effects[i]->itemID)
+                || gui.effectsEditor.controls.size() != static_cast<size_t>(controlCounts[i])
+                || gui.effectsEditor.convertNative.isVisible()
+                || !gui.effectsEditor.applyPreset(gui.effectsEditor.presets.front())
+                || !gui.effectsEditor.saveCurrentPreset("Amp preset"))
                 return false;
         }
+        auto* plexi = dynamic_cast<americanClean::BritishPlexi*>(effects[1]);
+        if (!plexi || plexi->cabinetId() != americanClean::plexiCabinet)
+            return false;
+        auto oldPreset = ju::ValueTree::fromXml(plexi->state.getProperty("simpleDawSelectedPreset").toString());
+        oldPreset.setProperty(retiredComparison::variant, true, nullptr);
+        plexi->state.setProperty("simpleDawSelectedPreset", oldPreset.toXmlString(), nullptr);
+        plexi->state.removeProperty(cabinetIR::selection, nullptr);
+        plexi->state.setProperty(retiredComparison::variant, true, nullptr);
         if (!gui.save())
             return false;
         auto restored = te::loadEditFromFile(engine, project);
         if (!restored)
             return false;
         const auto saved = audioInserts(te::findAudioTrackForID(*restored, trackID));
-        if (saved.size() != effects.size())
+        if (saved.size() != effects.size() || !retiredComparison::usesB(saved[1]->state))
             return false;
-        for (size_t i = 0; i < saved.size(); ++i)
-            if (saved[i]->getPluginType() != effects[i]->getPluginType()
-                || static_cast<bool>(saved[i]->state.getProperty(dspComparison::variant, false)) != (i < 4))
-                return false;
         gui.setProject(std::move(restored), project);
-        if (!gui.effectsEditor.open(trackID, saved[0]->itemID)
-            || !gui.effectsEditor.compare.getButtonText().startsWith("B")
-            || gui.effectsEditor.cabinetChoice.getNumItems() != 12)
+        auto* legacy = dynamic_cast<americanClean::BritishPlexi*>(saved[1]);
+        if (!legacy || legacy->cabinetId() != americanClean::legacyPlexiCabinet
+            || !gui.effectsEditor.open(trackID, legacy->itemID) || !gui.effectsEditor.convertNative.isVisible()
+            || gui.effectsEditor.applyPreset(oldPreset))
             return false;
-        gui.effectsEditor.compare.onClick();
-        return gui.effectsEditor.applyPreset(gui.effectsEditor.presets.back())
-            && static_cast<bool>(saved[0]->state.getProperty(dspComparison::variant, false));
+        gui.effectsEditor.convertNative.onClick();
+        if (retiredComparison::usesB(legacy->state) || legacy->cabinetId() != americanClean::legacyPlexiCabinet
+            || legacy->state.hasProperty("simpleDawSelectedPreset") || !EffectsEditor::applyHistory(*gui.edit, false)
+            || !retiredComparison::usesB(legacy->state) || !EffectsEditor::applyHistory(*gui.edit, true))
+            return false;
+        return !retiredComparison::usesB(legacy->state) && gui.effectsEditor.applyPreset(gui.effectsEditor.presets.front())
+            && legacy->cabinetId() == americanClean::plexiCabinet;
     }
 
     static bool testWf5cPilot(te::Engine& engine)
@@ -2346,7 +2345,7 @@ public:
             || gui.effectsEditor.controls.size() != americanClean::parameters.size()
             || gui.effectsEditor.cabinetChoice.getNumItems() != static_cast<int>(cabinetIR::factories.size())
             || cabinetIR::selected(amp->state) != cabinetIR::defaultCabinet)
-            return fail("American Clean parameters, nine cabs and default");
+            return fail("American Clean parameters, factory cabs and default");
         const auto original = folder.getChildFile("portable.wav");
         if (!writeTestWave(original) || !gui.effectsEditor.importCabinet(*amp, original))
             return fail("import WAV");
@@ -5554,7 +5553,10 @@ private:
         for (size_t i = 0; i < libraryFx::definitions.size(); ++i)
             menu.addItem(firstLibraryEffectChoice + static_cast<int>(i), libraryFx::definitions[i].name, hasRoom);
         menu.addItem(firstLibraryEffectChoice + libraryFx::count, "American Clean", hasRoom);
-        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 1, "British Plexi A/B", hasRoom);
+        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 1, "British Plexi", hasRoom);
+        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 2, americanClean::BritishClassA::getPluginName(), hasRoom);
+        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 3, americanClean::ModernHighGain::getPluginName(), hasRoom);
+        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 4, americanClean::VintageBass::getPluginName(), hasRoom);
         menu.addItem(8, "Paste Effect", hasRoom && hasCopiedEffect);
         menu.addItem(4, "Load VST3", hasRoom || canAddInstrument);
         return menu;
@@ -5638,6 +5640,12 @@ private:
                         return insert.template operator()<americanClean::Insert>(americanClean::Insert::getPluginName());
                     case firstLibraryEffectChoice + libraryFx::count + 1:
                         return insert.template operator()<americanClean::BritishPlexi>(americanClean::BritishPlexi::getPluginName());
+                    case firstLibraryEffectChoice + libraryFx::count + 2:
+                        return insert.template operator()<americanClean::BritishClassA>(americanClean::BritishClassA::getPluginName());
+                    case firstLibraryEffectChoice + libraryFx::count + 3:
+                        return insert.template operator()<americanClean::ModernHighGain>(americanClean::ModernHighGain::getPluginName());
+                    case firstLibraryEffectChoice + libraryFx::count + 4:
+                        return insert.template operator()<americanClean::VintageBass>(americanClean::VintageBass::getPluginName());
                     default:
                     {
                         bool inserted = false;
@@ -5850,6 +5858,13 @@ private:
         if (arrangement.isShowing())
             arrangement.grabKeyboardFocus();
         updateControls();
+        int unavailableEffects = 0;
+        for (auto* track : te::getAudioTracks(*edit))
+            for (auto* plugin : audioInserts(track))
+                if (retiredComparison::usesB(plugin->state))
+                    ++unavailableEffects;
+        if (unavailableEffects != 0)
+            report(ju::String(unavailableEffects) + " WF5C2 B inserts pass dry audio. Open each effect to convert to native DSP.");
         if (!mixedTracks.isEmpty())
             warnPlacement("Mixed legacy tracks contain both Audio and MIDI clips. Existing clips are unchanged. "
                           "New placement is disabled on: " + mixedTracks.joinIntoString(", "));
@@ -8422,7 +8437,7 @@ private:
             g.setColour(enabled ? ju::Colours::limegreen : ju::Colours::lightgrey);
             g.fillRect(6, height / 2 - 3, 6, 6);
             g.setColour(ju::Colours::white);
-            g.drawFittedText(plugin->getName(), 18, 0, width - 24, height, ju::Justification::centredLeft, 1);
+            g.drawFittedText(plugin->getName() + (retiredComparison::usesB(plugin->state) ? " (WF5C2 B unavailable)" : ""), 18, 0, width - 24, height, ju::Justification::centredLeft, 1);
             if (selected)
                 g.drawRect(0, 0, width, height, 2);
         }

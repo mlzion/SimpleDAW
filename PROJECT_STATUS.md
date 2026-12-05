@@ -1,13 +1,17 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5C3 amplifier completion
+
+Five native amps share one cabinet system. The production build retires the temporary B processing and explicitly handles old B projects and presets. New Plexi inserts default to the captured Marshall 1960AX. The remaining amp models use behaviorally distinct DSP. Application `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881` passed 22 Linux tests, packaged X11 and software ALSA. Live owner acceptance is pending. [Amp report and checklist](docs/testing/wf5c3-amplifiers.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/1ee5f568016a616c76fe1971f94d3081c2186e4a/SimpleDAW-v0.26.4-Linux-x86_64-WF5C3-Amplifier-Completion.zip)
+
 ## v0.26.4 — WF5C2 amplifier and drive comparison
 
-American Clean is accepted on `794870ed749937c59afdf34ae2e526e44067d694`. All live-tested functions passed. Owner acceptance uses Codex verification for user IR loading and offline export. WF5C2 compares native British Plexi and Airwindows LeadAmp preamp through the same cabinet and adds temporary B paths for three drive effects. Linux candidate `e6d6189cb945f9aa07c813da2b92a71cd4a30873` passed 22 automated checks, packaged X11 and software ALSA verification. Live A/B acceptance is pending. [Acceptance, DSP and scope](docs/testing/wf5c2-comparison.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/11c5829f3e92148b68e34f7984dd5b5bd8e3307d/SimpleDAW-v0.26.4-Linux-x86_64-WF5C2-DSP-Comparison.zip)
+American Clean is accepted on `794870ed749937c59afdf34ae2e526e44067d694`. All live-tested functions passed. Owner acceptance uses Codex verification for user IR loading and offline export. WF5C2 compares native British Plexi and Airwindows LeadAmp preamp through the same cabinet and adds temporary B paths for three drive effects. Linux candidate `e6d6189cb945f9aa07c813da2b92a71cd4a30873` passed 22 automated checks, packaged X11 and software ALSA verification. The owner accepted all ten live checks, preferred the native Plexi and chose native JUCE production DSP. [Acceptance, DSP and scope](docs/testing/wf5c2-comparison.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/11c5829f3e92148b68e34f7984dd5b5bd8e3307d/SimpleDAW-v0.26.4-Linux-x86_64-WF5C2-DSP-Comparison.zip)
 
 ## v0.26.4 — WF5C American Clean and cabinet pilot
 
-The owner accepted the WF5B closeout and WF5C research from draft PR #40 and authorized the American Clean and shared cabinet pilot. Linux candidate `794870e` passed 21 CTests, packaged X11 and software ALSA verification. The other four amplifier targets remain planned. [Pilot scope and acceptance](docs/testing/wf5c-pilot.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/bc7f52ee464721c338012cd8be959fcb8578b363/SimpleDAW-v0.26.4-Linux-x86_64-WF5C-American-Clean-Pilot.zip) · [Research basis](docs/research/wf5c-amplifier-research.md)
+The owner accepted the WF5B closeout and WF5C research from draft PR #40 and authorized the American Clean and shared cabinet pilot. Linux candidate `794870e` passed 21 CTests, packaged X11 and software ALSA verification. The other four amplifier targets moved through the follow-on WF5C2 and WF5C3 work. [Pilot scope and acceptance](docs/testing/wf5c-pilot.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/bc7f52ee464721c338012cd8be959fcb8578b363/SimpleDAW-v0.26.4-Linux-x86_64-WF5C-American-Clean-Pilot.zip) · [Research basis](docs/research/wf5c-amplifier-research.md)
 
 ## v0.26.4 — WF5B closed and WF5C research
 

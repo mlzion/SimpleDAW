@@ -55,7 +55,6 @@ test -f squashfs-root/usr/share/doc/SimpleDAW-CabinetIR/PROVENANCE.md
 test -f squashfs-root/usr/share/doc/SimpleDAW-CabinetIR/CC0-1.0.txt
 test -f squashfs-root/usr/share/doc/SimpleDAW-CabinetIR/manifest.json
 test -f squashfs-root/usr/share/doc/SimpleDAW-CabinetIR/CAPTURED.md
-test -f squashfs-root/usr/share/doc/Airwindows-MIT.txt
 test -f squashfs-root/simpledaw.desktop
 test -f squashfs-root/.DirIcon
 test -f squashfs-root/usr/share/icons/hicolor/scalable/apps/simpledaw.svg
@@ -67,7 +66,7 @@ manifest_before=$(find "$appdir" -type f -exec sha256sum {} + | sort | sha256sum
 cd "$HOME/Documents"
 timeout 60 "$appdir/AppRun" --smoke-test
 timeout 60 "$image" --appimage-extract-and-run --drum-master-test
-for test_flag in direct-editing-test uat-test correction-test batch2-effects-test combined-effects-test wf5c-pilot-test wf5c2-test piano-roll-test drum-grid-test effects-editor-test device-setup-test; do
+for test_flag in direct-editing-test uat-test correction-test batch2-effects-test combined-effects-test wf5c-pilot-test wf5c3-test piano-roll-test drum-grid-test effects-editor-test device-setup-test; do
     timeout 60 env APPIMAGE_EXTRACT_AND_RUN=1 "$image" "--$test_flag"
 done
 echo "Checking native window and normal exit"

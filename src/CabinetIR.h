@@ -22,9 +22,11 @@ inline constexpr std::array factories {
     Factory{ "modelled_4x10_horn", "Modelled 4x10 Horn" },
     Factory{ "modelled_8x10_cone", "Modelled 8x10 Cone" },
     Factory{ "modelled_8x10_edge", "Modelled 8x10 Edge" },
-    Factory{ "emerald_01", "Captured · Emerald 01" },
-    Factory{ "brutal_01", "Captured · Brutal 01" },
-    Factory{ "brutal_03", "Captured · Brutal 03" }
+    Factory{ "emerald_01", "Captured · Marshall 1960AX Greenback SM57" },
+    Factory{ "brutal_01", "Captured · 4x12 Vintage 30 SM57" },
+    Factory{ "brutal_03", "Captured · 4x12 Rockdriver Jr e606" },
+    Factory{ "emerald_04", "Captured · Marshall 1960AX Greenback e606" },
+    Factory{ "brutal_02", "Captured · 4x12 DV-77 SM57" }
 };
 
 inline bool isUser(const ju::String& id)

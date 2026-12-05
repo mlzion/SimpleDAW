@@ -29,7 +29,7 @@ public:
         title.setFont(ju::FontOptions(20.0f, ju::Font::bold));
         title.setMinimumHorizontalScale(0.65f);
         addAndMakeVisible(bypass);
-        bypass.onClick = [this, onBypassChanged = std::move(onBypassChanged)] {
+        bypass.onClick = [this, onBypassChanged] {
             if (target && !edit()->getTransport().isRecording())
                 if (auto* plugin = resolve(*target).second)
                 {
@@ -46,7 +46,12 @@ public:
         presetBox.setTextWhenNothingSelected("Presets");
         presetBox.onChange = [this] {
             if (ju::isPositiveAndBelow(presetBox.getSelectedId() - 1, static_cast<int>(presets.size())))
-                applyPreset(presets[static_cast<size_t>(presetBox.getSelectedId() - 1)]);
+            {
+                const auto& preset = presets[static_cast<size_t>(presetBox.getSelectedId() - 1)];
+                if (!applyPreset(preset) && retiredComparison::usesB(preset))
+                    ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "WF5C2 preset unavailable",
+                        "This preset requires the archived WF5C2 comparison build. Current settings were kept.", "OK", this);
+            }
         };
         addAndMakeVisible(savePresetButton);
         savePresetButton.onClick = [this] { promptForPresetName(); };
@@ -76,16 +81,23 @@ public:
             }
         };
         cabinetLoad.onClick = [this] { chooseCabinetFile(); };
-        addChildComponent(compare);
-        compare.onClick = [this] {
-            if (auto* plugin = target ? resolve(*target).second : nullptr; plugin && hasComparison(*plugin) && !plugin->edit.getTransport().isRecording())
+        addChildComponent(retiredNotice);
+        retiredNotice.setText("WF5C2 B unavailable · Dry signal", ju::dontSendNotification);
+        retiredNotice.setMinimumHorizontalScale(.65f);
+        addChildComponent(convertNative);
+        convertNative.onClick = [this, onBypassChanged = std::move(onBypassChanged)] {
+            if (auto* plugin = target ? resolve(*target).second : nullptr; plugin && retiredComparison::usesB(plugin->state)
+                && !plugin->edit.getTransport().isPlaying() && !plugin->edit.getTransport().isRecording())
             {
                 auto& undo = plugin->edit.getUndoManager();
-                undo.beginNewTransaction("Select comparison engine");
-                plugin->state.setProperty(dspComparison::variant,
-                    !static_cast<bool>(plugin->state.getProperty(dspComparison::variant, false)), &undo);
+                undo.beginNewTransaction("Convert unavailable DSP to native");
+                plugin->state.removeProperty(retiredComparison::variant, &undo);
+                const auto selected = ju::ValueTree::fromXml(plugin->state.getProperty("simpleDawSelectedPreset").toString());
+                if (selected.isValid() && retiredComparison::usesB(selected))
+                    plugin->state.removeProperty("simpleDawSelectedPreset", &undo);
                 undo.beginNewTransaction();
                 refresh();
+                onBypassChanged();
             }
         };
         cabinetStatus.setMinimumHorizontalScale(.65f);
@@ -107,7 +119,6 @@ public:
 
         close();
         target = requested;
-        compare.setVisible(hasComparison(*plugin));
         for (auto* component : std::array<ju::Component*, 5>{ &cabinetCaption, &cabinetChoice, &cabinetLoad, &cabinetBypass, &cabinetStatus })
             component->setVisible(selectedAmp() != nullptr);
         for (const auto& definition : *definitions)
@@ -298,11 +309,14 @@ public:
                 control->update(*parameter);
             }
         refreshPreset(*plugin);
-        if (compare.isVisible())
+        const auto retired = retiredComparison::usesB(plugin->state);
+        savePresetButton.setEnabled(!retired);
+        convertNative.setEnabled(!plugin->edit.getTransport().isPlaying() && !plugin->edit.getTransport().isRecording());
+        if (retired != retiredNotice.isVisible())
         {
-            const auto useB = static_cast<bool>(plugin->state.getProperty(dspComparison::variant, false));
-            compare.setButtonText(useB ? "B · Airwindows" : "A · Native");
-            compare.setEnabled(!plugin->edit.getTransport().isRecording());
+            retiredNotice.setVisible(retired);
+            convertNative.setVisible(retired);
+            resized();
         }
         if (auto* amp = selectedAmp())
             refreshCabinet(*amp);
@@ -349,10 +363,11 @@ public:
         title.setBounds(header.withRight(presets.getX() - 8));
         savePresetButton.setBounds(presets.removeFromRight(ju::jmin(94, presets.getWidth() / 2)));
         presetBox.setBounds(presets.withTrimmedRight(4));
-        if (compare.isVisible())
+        if (retiredNotice.isVisible())
         {
             auto row = area.removeFromBottom(28);
-            compare.setBounds(row.removeFromLeft(132).reduced(2, 1));
+            convertNative.setBounds(row.removeFromRight(210).reduced(2, 1));
+            retiredNotice.setBounds(row);
         }
         if (cabinetChoice.isVisible())
         {
@@ -449,25 +464,17 @@ private:
                 }
             return result;
         }();
-        static const auto clean = [] {
-            std::vector<Definition> result;
-            for (const auto& parameter : americanClean::parameters)
-                result.push_back({ parameter.id, ju::Identifier(parameter.id),
-                    parameter.units == libraryFx::Units::db ? Display::decibels :
-                    parameter.high == 1 ? Display::toggle : Display::dial });
+        static const auto ampDefinitions = [] {
+            std::array<std::vector<Definition>, 5> result;
+            for (size_t i = 0; i < result.size(); ++i)
+                for (const auto& parameter : americanClean::Insert::definitionsFor(static_cast<americanClean::Model>(i)))
+                    result[i].push_back({ parameter.id, ju::Identifier(parameter.id),
+                        parameter.units == libraryFx::Units::db ? Display::decibels :
+                        parameter.high == 1 ? Display::toggle : Display::dial });
             return result;
         }();
-        static const auto plexi = [] {
-            std::vector<Definition> result;
-            for (const auto& parameter : americanClean::plexiParameters)
-                result.push_back({ parameter.id, ju::Identifier(parameter.id),
-                    parameter.units == libraryFx::Units::db ? Display::decibels : Display::dial });
-            return result;
-        }();
-        if (dynamic_cast<americanClean::BritishPlexi*>(&plugin))
-            return &plexi;
-        if (dynamic_cast<americanClean::Insert*>(&plugin))
-            return &clean;
+        if (auto* amp = dynamic_cast<americanClean::Insert*>(&plugin))
+            return &ampDefinitions[static_cast<size_t>(amp->amplifierModel())];
         if (const auto* definition = libraryFx::find(plugin.getPluginType()))
             return &libraryDefinitions[static_cast<size_t>(definition - libraryFx::definitions.data())];
         if (dynamic_cast<batch2::Equaliser*>(&plugin))
@@ -659,12 +666,30 @@ private:
         const auto& definitions = *parameterDefinitions(plugin);
         presets.clear();
         const auto factory = [&](const char* id, const char* name, std::initializer_list<float> values) {
-            presets.push_back(makePreset(type, id, name, definitions, { values.begin(), values.size() }));
+            auto preset = makePreset(type, id, name, definitions, { values.begin(), values.size() });
+            if (auto* amp = dynamic_cast<americanClean::Insert*>(&plugin))
+                preset.setProperty(cabinetIR::selection, amp->defaultCabinetId(), nullptr);
+            presets.push_back(std::move(preset));
         };
         if (dynamic_cast<americanClean::BritishPlexi*>(&plugin))
         {
             factory("factory.plexi.v1", "Classic Crunch", { 0, 12, 5, 6, 5, 5, -6 });
             factory("factory.plexi-soft.v1", "Edge of Breakup", { 0, 6, 5, 5, 6, 4, -4 });
+        }
+        else if (dynamic_cast<americanClean::BritishClassA*>(&plugin))
+        {
+            factory("factory.chime.v1", "Top Boost Chime", { 0, 7, 4, 6, 3, -6 });
+            factory("factory.class-a-crunch.v1", "Pressed Chords", { 0, 15, 4, 5, 5, -9 });
+        }
+        else if (dynamic_cast<americanClean::ModernHighGain*>(&plugin))
+        {
+            factory("factory.modern-tight.v1", "Tight Rhythm", { 0, 20, 4, 5, 5, 5, 4, -6 });
+            factory("factory.modern-lead.v1", "Singing Lead", { -1, 25, 4, 7, 4, 3, 3, -8 });
+        }
+        else if (dynamic_cast<americanClean::VintageBass*>(&plugin))
+        {
+            factory("factory.bass-round.v1", "Round Foundation", { 0, 6, 5, 5, 4, 3, -6 });
+            factory("factory.bass-growl.v1", "Warm Growl", { 1, 15, 4, 7, 5, 2, -8 });
         }
         else if (dynamic_cast<americanClean::Insert*>(&plugin))
         {
@@ -718,7 +743,8 @@ private:
         {
             if (i == factoryCount)
                 presetBox.addSectionHeading("User");
-            presetBox.addItem(presets[static_cast<size_t>(i)]["name"].toString(), i + 1);
+            const auto& preset = presets[static_cast<size_t>(i)];
+            presetBox.addItem(preset["name"].toString() + (retiredComparison::usesB(preset) ? " (WF5C2 B unavailable)" : ""), i + 1);
         }
     }
 
@@ -751,6 +777,12 @@ private:
         auto* plugin = target ? resolve(*target).second : nullptr;
         if (!plugin)
             return false;
+        if (retiredComparison::usesB(preset))
+        {
+            presetBox.setText({}, ju::dontSendNotification);
+            refreshPreset(*plugin);
+            return false;
+        }
         auto parameters = presetValues(*plugin, preset);
         if (!parameters)
             return false;
@@ -761,7 +793,7 @@ private:
                 parameter->setParameter(value, ju::sendNotification);
         if (auto* amp = dynamic_cast<americanClean::Insert*>(plugin))
         {
-            const auto id = preset.getProperty(cabinetIR::selection, amp->defaultCabinetId()).toString();
+            const auto id = amp->cabinetIdFrom(preset);
             if (cabinetIR::isUser(id) && !cabinetIR::fileFor(amp->edit, id).existsAsFile())
             {
                 bool truncated = false;
@@ -771,8 +803,6 @@ private:
             setCabinetState(*amp, id, preset.getProperty(cabinetIR::name).toString(), &undo);
             amp->state.setProperty(cabinetIR::bypass, preset.getProperty(cabinetIR::bypass, false), &undo);
         }
-        if (hasComparison(*plugin) && preset.hasProperty(dspComparison::variant))
-            plugin->state.setProperty(dspComparison::variant, preset.getProperty(dspComparison::variant), &undo);
         plugin->state.setProperty("simpleDawSelectedPreset", preset.toXmlString(), &undo);
         undo.beginNewTransaction();
         refresh();
@@ -796,13 +826,11 @@ private:
         }
         const auto* amp = dynamic_cast<americanClean::Insert*>(&plugin);
         const auto cabinetModified = amp
-            && (amp->cabinetId() != currentPreset.getProperty(cabinetIR::selection, amp->defaultCabinetId()).toString()
+            && (amp->cabinetId() != amp->cabinetIdFrom(currentPreset)
                 || plugin.state.getProperty(cabinetIR::bypass, false) != currentPreset.getProperty(cabinetIR::bypass, false));
-        const auto comparisonModified = hasComparison(plugin) && currentPreset.hasProperty(dspComparison::variant)
-            && plugin.state.getProperty(dspComparison::variant, false) != currentPreset.getProperty(dspComparison::variant);
-        const auto modified = cabinetModified || comparisonModified || std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
+        const auto modified = cabinetModified || std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
             [](const auto& entry) { return std::abs(entry.first->getCurrentExplicitValue() - entry.second) > 0.000001f; });
-        const auto name = currentPreset["name"].toString() + (modified ? " *" : "");
+        const auto name = currentPreset["name"].toString() + (retiredComparison::usesB(currentPreset) ? " (WF5C2 B unavailable)" : "") + (modified ? " *" : "");
         if (presetBox.getText() != name)
             presetBox.setText(name, ju::dontSendNotification);
     }
@@ -811,7 +839,7 @@ private:
     {
         auto* plugin = target ? resolve(*target).second : nullptr;
         name = name.trim();
-        if (!plugin || name.isEmpty() || name.length() > 48
+        if (!plugin || retiredComparison::usesB(plugin->state) || name.isEmpty() || name.length() > 48
             || std::any_of(presets.begin(), presets.end(), [&](const auto& preset) {
                    return preset["name"].toString().equalsIgnoreCase(name);
                }))
@@ -834,8 +862,6 @@ private:
             preset.setProperty(cabinetIR::name, amp->state.getProperty(cabinetIR::name), nullptr);
             preset.setProperty(cabinetIR::bypass, amp->state.getProperty(cabinetIR::bypass, false), nullptr);
         }
-        if (hasComparison(*plugin))
-            preset.setProperty(dspComparison::variant, plugin->state.getProperty(dspComparison::variant, false), nullptr);
         if (!presetValues(*plugin, preset) || !presetStore.saveNew(preset))
             return false;
         loadPresets(*plugin);
@@ -919,13 +945,6 @@ private:
         if (gainReduction.isVisible())
             gainReduction.setText((dynamic_cast<batch2::NoiseGate*>(meterTarget.get()) ? "Gate attenuation  " : "Gain reduction  ")
                 + ju::String(reductionDisplay, 1) + " dB", ju::dontSendNotification);
-    }
-
-    static bool hasComparison(te::Plugin& plugin)
-    {
-        const auto type = plugin.getPluginType();
-        return type == americanClean::BritishPlexi::xmlTypeName || type == libraryFx::Insert<libraryFx::soft>::xmlTypeName
-            || type == libraryFx::Insert<libraryFx::hard>::xmlTypeName || type == libraryFx::Insert<libraryFx::fuzz>::xmlTypeName;
     }
 
     americanClean::Insert* selectedAmp() const
@@ -1055,7 +1074,9 @@ private:
     ju::File presetDirectory;
     ju::ComboBox cabinetChoice;
     ju::Label cabinetCaption { {}, "Cabinet" }, cabinetStatus;
-    ju::TextButton cabinetLoad { "LOAD IR" }, cabinetBypass { "CAB BYPASS" }, compare;
+    ju::TextButton cabinetLoad { "LOAD IR" }, cabinetBypass { "CAB BYPASS" };
+    ju::Label retiredNotice;
+    ju::TextButton convertNative { "CONVERT TO NATIVE" };
     ju::String cabinetShownId, cabinetShownName;
     std::unique_ptr<ju::FileChooser> cabinetChooser;
     EffectParameterStyle parameterStyle;

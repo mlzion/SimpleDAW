@@ -80,11 +80,12 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF5B Combined Batch 3/4 | Owner accepted all twelve native effects, with 12/12 PASS on `0b45951`. [Combined acceptance](../testing/wf5b-combined-3-4.md) |
 | WF5B Batch 2 | Native Parametric EQ, Limiter and Noise Gate passed 14/14 owner checks on `cf1933a`. [Batch 2 acceptance](../testing/wf5b-batch2.md) |
 | WF5B TC1 | Correct W21, W24 and CB1 REG03. The owner passed all 11 Linux checks on `8acd05e`. The owner authorized Batch 2 native EQ, Limiter and Noise Gate. [Transport verification](../testing/wf5b-tc1.md) |
-| WF5C2 | British Plexi and three drive A/B paths packaged for Linux live acceptance. The other three models await separate authorization. [Owner checklist](../testing/wf5c2-comparison.md) |
+| WF5C3 | Complete the five native amplifiers and captured cabinet expansion. Stop for Linux live owner acceptance. [Qualification and checklist](../testing/wf5c3-amplifiers.md) |
+| WF5C2 | Owner accepted all ten Linux live checks on `e6d6189`, preferred native British Plexi and chose native JUCE for production. [Owner checklist](../testing/wf5c2-comparison.md) |
 | WF5C | The owner accepted American Clean and shared cabinet on Linux at `794870e`. External VST3 remains the next major priority after WF5C. [Pilot](../testing/wf5c-pilot.md) |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
-- **Baseline:** The accepted Linux application baseline is American Clean at `794870e`. WF5C2 is a separate live acceptance candidate. Historical WF4, WF2 and WF1B baselines and artifacts remain recorded. [WF4 accepted build](../testing/wf4.md#accepted-linux-x86-64-build) · [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
+- **Baseline:** The accepted Linux application baseline is WF5C2 at `e6d6189`. WF5C3 is a separate live acceptance candidate. Historical WF4, WF2 and WF1B baselines and artifacts remain recorded. [WF4 accepted build](../testing/wf4.md#accepted-linux-x86-64-build) · [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
 - **Platform qualification:** Direct hardware ALSA and the original startup failure remain open. Carry forward physical audio/MIDI and sparse channel mask checks, Plasma Wayland, direct FUSE, third-party Linux VST3 loading, and native horizontal wheel input on pinned JUCE X11. Retain prior PipeWire-mediated ALSA and JACK acceptance evidence. [WF1A CB1](../testing/wf1a-cb1.md) · [WF1B evidence](../testing/wf1b.md)
 - **Build infrastructure:** Docker VFS container creation hit the disk-space limit. The RAM-backed Ubuntu toolchain recovery is recorded. Reusable build capacity remains an infrastructure follow-up. Windows qualification requires separate authorization. [Recovery record](../testing/wf1b.md#candidate-and-recovery-evidence)
 - **Historical records:** Recover the original WF0 audit and authoritative W01–W29 workflow register when available. Preserve the partial register and existing acceptance history. [Workflow register](../WORKFLOW_IMPROVEMENT_LOG.md)
@@ -104,3 +105,19 @@ WF4 owner acceptance is closed on `e7ec4ca`. W22–W32 passed, including W26. Th
 Draft PR #28 retains the separately scoped Mixer Foundation. Its foundation covers the mixer workspace, channel scrolling, pinned FX1, FX2 and Master strips, and native Tracktion mixer controls and meters. Integration against accepted MD0, Windows CI, and live acceptance await separate authorization. [MX0 Mixer Foundation PR #28](https://github.com/mlzion/SimpleDAW/pull/28)
 
 FX return routing remains in MX1. Drum Mixer lane expansion remains in MX2, after the normal Mixer. Master Drum Track recording and monitoring remain in MD1. Experimental Context UI CUI0/CUI1 stays on its separate branch and draft PR. [Context UI PR #29](https://github.com/mlzion/SimpleDAW/pull/29)
+
+
+## Deferred circuit-informed stomp box modeling
+
+The owner found the native drive pedals functional but tonally underwhelming. Reducing gain on higher-gain pedals made their voices too similar to lower-gain pedals. Give each pedal a distinct circuit-informed voice. Research circuit topology, clipping mechanism, pre- and post-clipping frequency shaping, dynamic response, published schematics, circuit simulations and rights-cleared DSP before selecting designs. Preserve the WF5C2 Airwindows comparison and established native pedals pending this phase.
+
+| Pedal category | Approved research candidates |
+| --- | --- |
+| Clean Boost | MXR Micro Amp |
+| Soft Overdrive | Boss BD-2 Blues Driver |
+| Mid-Boost Overdrive | Ibanez TS808 |
+| Hard Distortion | Pro Co RAT and Boss DS-1 |
+| Fuzz | Big Muff and Fuzz Face |
+| Guitar Compressor/Sustainer | MXR Dyna Comp and Boss CS-3 |
+
+External VST3 hosting remains the next separately authorized major priority after WF5C. Existing deferred effects, WF3 and Windows qualification carry forward.
