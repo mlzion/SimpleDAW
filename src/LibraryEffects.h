@@ -8,8 +8,8 @@
 
 namespace libraryFx
 {
-enum Kind { delay, chorus, boost, soft, mid, hard, fuzz, count };
-enum class Units { db, hz, ms, percent };
+enum Kind { delay, chorus, boost, soft, mid, hard, fuzz, flanger, phaser, tremolo, vibrato, doubler, wah, count };
+enum class Units { db, hz, ms, percent, cents, q, choice };
 struct Parameter
 {
     const char* id;
@@ -21,14 +21,14 @@ struct Preset
 {
     const char* id;
     const char* name;
-    std::array<float, 6> values;
+    std::array<float, 10> values;
 };
 struct Definition
 {
     const char* id;
     const char* name;
     std::span<const Parameter> parameters;
-    std::array<Preset, 2> presets;
+    std::array<Preset, 3> presets;
 };
 
 inline constexpr Parameter time { "time", "Time", Units::ms, 1, 2000, 250 },
@@ -50,8 +50,37 @@ inline constexpr Parameter time { "time", "Time", Units::ms, 1, 2000, 250 },
     delayMix { "mix", "Mix", Units::percent, 0, 100, 25 },
     chorusMix { "mix", "Mix", Units::percent, 0, 100, 30 };
 
-inline constexpr std::array delayParameters { time, feedback, delayMix };
-inline constexpr std::array chorusParameters { rate, depth, centre, chorusFeedback, chorusMix };
+inline constexpr Parameter sync { "sync", "Clock", Units::choice, 0, 1, 0 },
+    division { "division", "Sync Note", Units::choice, 0, 17, 6 },
+    lfoRate { "rate", "Rate", Units::hz, .05f, 12, .8f },
+    spread { "spread", "Stereo Spread", Units::percent, 0, 100, 35 },
+    modFeedback { "feedback", "Feedback", Units::percent, -85, 85, 20 },
+    output { "output", "Output", Units::db, -24, 12, 0 },
+    manual { "manual", "Manual Delay", Units::ms, .25f, 12, 2.5f },
+    phaserHz { "center", "Center Frequency", Units::hz, 100, 4000, 750 },
+    stages { "stages", "Stages", Units::choice, 0, 3, 1 },
+    waveShape { "shape", "Waveform", Units::choice, 0, 2, 0 },
+    pitchDepth { "pitchDepth", "Pitch Depth", Units::cents, 0, 50, 14 },
+    doubleDelay { "delay", "Delay", Units::ms, 5, 45, 18 },
+    detune { "detune", "Detune", Units::cents, 0, 20, 8 },
+    width { "width", "Stereo Width", Units::percent, 0, 100, 85 },
+    doubleMix { "mix", "Mix", Units::percent, 0, 70, 32 },
+    sensitivity { "sensitivity", "Sensitivity", Units::db, -24, 24, 8 },
+    wahFrequency { "frequency", "Frequency", Units::hz, 65, 3500, 330 },
+    resonance { "resonance", "Resonance", Units::q, .5f, 10, 3 },
+    attack { "attack", "Attack", Units::ms, 1, 100, 8 },
+    release { "release", "Release", Units::ms, 10, 800, 115 },
+    direction { "direction", "Sweep", Units::choice, 0, 1, 0 };
+
+inline constexpr std::array flangerParameters { lfoRate, depth, manual, modFeedback, spread, chorusMix, output, sync, division };
+inline constexpr std::array phaserParameters { lfoRate, depth, phaserHz, modFeedback, stages, spread, chorusMix, output, sync, division };
+inline constexpr std::array tremoloParameters { lfoRate, depth, waveShape, spread, output, sync, division };
+inline constexpr std::array vibratoParameters { lfoRate, pitchDepth, spread, mix, output, sync, division };
+inline constexpr std::array doublerParameters { doubleDelay, detune, width, doubleMix, output };
+inline constexpr std::array wahParameters { sensitivity, wahFrequency, resonance, attack, release, direction, mix, output };
+
+inline constexpr std::array delayParameters { time, feedback, delayMix, sync, division };
+inline constexpr std::array chorusParameters { rate, depth, centre, chorusFeedback, chorusMix, sync, division };
 inline constexpr std::array boostParameters { boostGain };
 inline constexpr std::array softParameters { drive, tone, level, mix };
 inline constexpr std::array midParameters { drive, tone, level, mix, midFrequency, midBoost };
@@ -60,11 +89,13 @@ inline constexpr std::array fuzzParameters { fuzzDrive, tone, level, mix, bias }
 
 inline constexpr std::array<Definition, count> definitions {{
     { "simpleDawDelay", "Delay", delayParameters, {{
-        { "factory.slap.v1", "Slapback", { 95, 12, 22 } },
-        { "factory.echo.v1", "Long Echo", { 430, 46, 28 } } }} },
+        { "factory.slap.v1", "Slapback", { 95, 12, 22, 0, 6 } },
+        { "factory.echo.v1", "Long Echo", { 430, 46, 28, 0, 6 } },
+        { "factory.dotted-eighth.v1", "Dotted Eighth", { 250, 32, 28, 1, 10 } } }} },
     { "simpleDawChorus", "Chorus", chorusParameters, {{
-        { "factory.subtle.v1", "Subtle", { .45f, 18, 14, 0, 22 } },
-        { "factory.deep.v1", "Deep Chorus", { 1.1f, 48, 22, -15, 38 } } }} },
+        { "factory.subtle.v1", "Subtle", { .45f, 18, 14, 0, 22, 0, 6 } },
+        { "factory.deep.v1", "Deep Chorus", { 1.1f, 48, 22, -15, 38, 0, 6 } },
+        { "factory.beat-chorus.v1", "Beat Chorus", { .8f, 25, 15, 0, 32, 1, 3 } } }} },
     { "simpleDawCleanBoost", "Clean Boost", boostParameters, {{
         { "factory.trim.v1", "Lift 3 dB", { 3 } },
         { "factory.boost.v1", "Lift 6 dB", { 6 } } }} },
@@ -79,7 +110,31 @@ inline constexpr std::array<Definition, count> definitions {{
         { "factory.hard.v1", "Hard Clip", { 23, 4000, -5, 100 } } }} },
     { "simpleDawFuzz", "Fuzz", fuzzParameters, {{
         { "factory.thick.v1", "Thick Fuzz", { 19, 3300, -4, 100, 0 } },
-        { "factory.offset.v1", "Biased Fuzz", { 25, 4500, -5, 100, -50 } } }} }
+        { "factory.offset.v1", "Biased Fuzz", { 25, 4500, -5, 100, -50 } } }} },
+    { "simpleDawFlanger", "Flanger", flangerParameters, {{
+        { "factory.flange-glass.v1", "Glass Sweep", { .26f, 25, 2.2f, 15, 25, 25, 0, 0, 6 } },
+        { "factory.flange-classic.v1", "Classic Flange", { .4f, 76, 3.2f, 58, 32, 49, 0, 0, 6 } },
+        { "factory.flange-jet.v1", "Jet Sweep", { .2f, 100, 5, -72, 78, 56, -2, 0, 6 } } }} },
+    { "simpleDawPhaser", "Phaser", phaserParameters, {{
+        { "factory.phase-gentle.v1", "Gentle Phase", { .32f, 36, 680, 12, 0, 26, 32, 0, 0, 6 } },
+        { "factory.phase-classic.v1", "Classic Six", { .6f, 65, 820, 36, 1, 40, 50, 0, 0, 6 } },
+        { "factory.phase-deep.v1", "Deep Twelve", { .38f, 92, 900, -64, 3, 75, 49, -2, 0, 6 } } }} },
+    { "simpleDawTremolo", "Tremolo", tremoloParameters, {{
+        { "factory.trem-gentle.v1", "Gentle Trem", { 2.3f, 27, 0, 0, 0, 0, 6 } },
+        { "factory.trem-triangle.v1", "Triangle Pulse", { 4, 64, 1, 18, 1, 0, 6 } },
+        { "factory.trem-sync.v1", "Sync Chop", { 4, 96, 2, 0, 0, 1, 9 } } }} },
+    { "simpleDawVibrato", "Vibrato", vibratoParameters, {{
+        { "factory.vib-gentle.v1", "Gentle Drift", { 2.1f, 7, 10, 100, 0, 0, 6 } },
+        { "factory.vib-classic.v1", "Classic Vibrato", { 4.5f, 21, 30, 100, 0, 0, 6 } },
+        { "factory.vib-pronounced.v1", "Pitch Sway", { 2.1f, 44, 70, 100, -1, 0, 6 } } }} },
+    { "simpleDawStereoDoubler", "Stereo Doubler", doublerParameters, {{
+        { "factory.double-tight.v1", "Tight Double", { 8, 4, 65, 23, 0 } },
+        { "factory.double-wide.v1", "Classic Double", { 16, 8, 85, 34, 0 } },
+        { "factory.double-split.v1", "Wide Detune", { 27, 16, 100, 51, -1 } } }} },
+    { "simpleDawAutoWah", "Auto Wah", wahParameters, {{
+        { "factory.wah-gentle.v1", "Gentle Sweep", { 1, 470, 2, 9, 150, 0, 45, 0 } },
+        { "factory.wah-classic.v1", "Classic Wah", { 9, 360, 4, 6, 105, 0, 88, 0 } },
+        { "factory.wah-down.v1", "Deep Down Sweep", { 13, 1500, 6, 4, 180, 1, 93, -1 } } }} }
 }};
 inline const Definition* find(const ju::String& id)
 {
@@ -92,7 +147,12 @@ inline const Definition* find(const ju::String& id)
 using Block = ju::dsp::AudioBlock<float>;
 using Smooth = ju::SmoothedValue<float, ju::ValueSmoothingTypes::Linear>;
 using DelayLine = ju::dsp::DelayLine<float, ju::dsp::DelayLineInterpolationTypes::Linear>;
-using Values = std::array<float, 6>;
+using Values = std::array<float, 10>;
+
+}
+#include "ModulationDSP.h"
+namespace libraryFx
+{
 
 class DelayProcessor
 {
@@ -100,7 +160,7 @@ public:
     void prepare(ju::dsp::ProcessSpec spec, const Values& values)
     {
         rate = spec.sampleRate;
-        line.setMaximumDelayInSamples(static_cast<int>(std::ceil(2 * rate)) + 2);
+        line.setMaximumDelayInSamples(static_cast<int>(std::ceil(18 * rate)) + 2);
         line.prepare(spec);
         feedback.reset(rate, .02);
         mix.reset(rate, .02);
@@ -436,6 +496,8 @@ public:
 
     explicit Insert(te::PluginCreationInfo info) : Plugin(info)
     {
+        if constexpr (hasSync(kind))
+            tempo = std::make_unique<TempoSnapshot>(edit.tempoSequence);
         size_t i = 0;
         for (const auto& spec : definitions[kind].parameters)
             parameters[i++] = { *this, spec.id, ju::Identifier(spec.id), spec.name, spec.initial, { spec.low, spec.high } };
@@ -457,7 +519,7 @@ public:
     {
         sampleRate = info.sampleRate;
         maxFrames = std::max(1, info.blockSizeSamples);
-        processor.prepare({ sampleRate, static_cast<ju::uint32>(maxFrames), 2 }, readValues());
+        processor.prepare({ sampleRate, static_cast<ju::uint32>(maxFrames), 2 }, playbackValues(readValues(), {}));
         if constexpr (kind == soft || kind == hard || kind == fuzz)
         {
             retired.prepare(ju::roundToInt(getLatencySeconds() * sampleRate));
@@ -475,7 +537,7 @@ public:
 
     double getLatencySeconds() override
     {
-        if constexpr (kind == hard || kind == fuzz)
+        if constexpr (kind == hard || kind == fuzz || kind == vibrato)
             return processor.latency() / sampleRate;
         return 0;
     }
@@ -503,7 +565,9 @@ public:
             if constexpr (kind == soft || kind == hard || kind == fuzz)
                 if (retired.passDry(slice))
                     continue;
-            processor.process(slice, values);
+            processor.process(slice, playbackValues(values,
+                context.editTime.getStart() + (context.isPlaying || context.isRendering
+                    ? te::TimeDuration::fromSeconds(offset / sampleRate) : te::TimeDuration{})));
         }
     }
 
@@ -513,6 +577,20 @@ private:
         if (tree == state && property == retiredComparison::variant)
             retired.update(state);
         Plugin::valueTreePropertyChanged(tree, property);
+    }
+
+    Values playbackValues(Values values, te::TimePosition position)
+    {
+        if constexpr (hasSync(kind))
+        {
+            constexpr auto size = definitions[kind].parameters.size();
+            if (values[size - 2] >= .5f)
+            {
+                const auto seconds = syncedPeriod(tempo->bpmAt(position), ju::roundToInt(values[size - 1]));
+                values[0] = kind == delay ? seconds * 1000 : 1 / seconds;
+            }
+        }
+        return values;
     }
 
     Values readValues() const
@@ -527,9 +605,11 @@ private:
         return values;
     }
 
-    std::array<te::ParameterWithStateValue, 6> parameters;
+    std::array<te::ParameterWithStateValue, 10> parameters;
     std::conditional_t<kind == delay, DelayProcessor, std::conditional_t<kind == chorus, ChorusProcessor,
-        std::conditional_t<kind == boost, BoostProcessor, DriveProcessor<kind>>>> processor;
+        std::conditional_t<kind == boost, BoostProcessor, std::conditional_t<(kind >= flanger),
+        ModulationProcessor<kind>, DriveProcessor<kind>>>>> processor;
+    std::unique_ptr<TempoSnapshot> tempo;
     retiredComparison::PassThrough retired;
     double sampleRate = 44100;
     int maxFrames = 1;

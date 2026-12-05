@@ -1422,3 +1422,239 @@ bool runWf5c3AmplifierTest(te::Engine& engine)
     }
     return true;
 }
+
+bool runWf5c5ModulationTest(te::Engine& engine)
+{
+    using namespace libraryFx;
+    const ju::TemporaryFile project(".tracktionedit");
+    auto edit = te::createEmptyEdit(engine, project.getFile());
+    edit->ensureNumberOfAudioTracks(1);
+    auto& track = *te::getAudioTracks(*edit).getFirst();
+    std::array<te::Plugin::Ptr, count> plugins;
+    forEachType([&]<typename Effect> {
+        if constexpr (Effect::effectKind < boost || Effect::effectKind >= flanger)
+            plugins[Effect::effectKind] = add<Effect>(track, static_cast<int>(Effect::effectKind));
+    });
+    const auto set = [&](Kind kind, const char* id, float value) {
+        plugins[kind]->getAutomatableParameterByID(id)->setParameter(value, ju::sendNotification);
+    };
+    const std::array effects { flanger, phaser, tremolo, vibrato, doubler, wah };
+    for (const auto kind : effects)
+    {
+        if (!check(plugins[kind] != nullptr, "modulation insert registered"))
+            return false;
+        for (const auto rate : { 44100, 48000, 96000 })
+            for (int frames : { 64, 128, 512 })
+                for (int channels : { 1, 2 })
+                {
+                    for (const auto& parameter : definitions[kind].parameters)
+                        set(kind, parameter.id, parameter.initial);
+                    const auto source = signal(channels, 4096, rate);
+                    const auto wet = process(*plugins[kind], source, rate, frames);
+                    if (!check(finite(wet) && !equivalent(source, wet, .00001f),
+                        "every modulation effect processes mono and stereo at all qualified rates"))
+                        return false;
+                    for (const auto& parameter : definitions[kind].parameters)
+                        set(kind, parameter.id, parameter.high);
+                    const auto extreme = process(*plugins[kind], source, rate, frames);
+                    if (!check(finite(extreme) && extreme.getMagnitude(0, extreme.getNumSamples()) < 20,
+                        "maximum controls and feedback remain bounded"))
+                        return false;
+                }
+        for (const auto& parameter : definitions[kind].parameters)
+            set(kind, parameter.id, parameter.initial);
+    }
+
+    constexpr double rate = 48000;
+    constexpr int frames = 128;
+    const auto layout = ju::AudioChannelSet::stereo();
+    const auto bpmAtZero = [&](double bpm) {
+        edit->tempoSequence.getTempoAt(te::TimePosition{}).setBpm(bpm);
+        edit->tempoSequence.getBpmAt({});
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(70);
+    };
+    bpmAtZero(120);
+    set(delay, "sync", 1);
+    set(delay, "division", 10);
+    set(delay, "feedback", 0);
+    set(delay, "mix", 100);
+    auto impulse = Audio(2, 36000);
+    impulse.clear();
+    impulse.setSample(0, 0, 1);
+    const auto dotted = process(*plugins[delay], impulse, rate, frames);
+    bpmAtZero(150);
+    const auto faster = process(*plugins[delay], impulse, rate, frames);
+    if (!check(near(dotted.getSample(0, 18000), 1.f, .001f)
+            && near(faster.getSample(0, 14400), 1.f, .001f)
+            && near(syncedPeriod(120, 8), 1.f / 3, 1e-6f) && near(syncedPeriod(20, 1), 18.f, 1e-6f),
+            "tempo updates reach delay and yield exact dotted/triplet arithmetic"))
+        return false;
+    // Keep the same prepared delay alive while moving into a new tempo region.
+    edit->tempoSequence.insertTempo(te::BeatPosition::fromBeats(8), 200, 0);
+    edit->tempoSequence.getBpmAt(te::TimePosition::fromSeconds(10));
+    ju::MessageManager::getInstance()->runDispatchLoopUntil(70);
+    {
+        auto& running = *plugins[delay];
+        running.baseClassInitialise({ {}, rate, frames });
+        const ju::ScopeGuard stop { [&] { running.baseClassDeinitialise(); } };
+        Audio movement(2, 48000);
+        movement.clear();
+        const auto positionAt = [](int frame) {
+            return te::TimePosition::fromSeconds((frame < 4096 ? 0.0 : 10.0) + frame / 48000.0);
+        };
+        movement.setSample(0, 8192, 1.f);
+        for (int frame = 0; frame < movement.getNumSamples(); frame += frames)
+        {
+            const auto start = positionAt(frame);
+            running.applyToBuffer({ &movement, layout, frame, std::min(frames, movement.getNumSamples() - frame),
+                nullptr, 0, { start, start + te::TimeDuration::fromSeconds(frames / rate) }, true, false, false, false });
+        }
+        if (!check(near(movement.getSample(0, 8192 + 10800), 1.f, .001f)
+            && near(movement.getSample(0, 8192 + 14400), 0.f, .001f),
+            "a prepared delay follows tempo at a different render position"))
+            return false;
+    }
+    set(chorus, "sync", 1);
+    set(chorus, "division", 17);
+    const auto chorusBefore = process(*plugins[chorus], signal(2, 8192, rate), rate, frames);
+    bpmAtZero(220);
+    const auto chorusAfter = process(*plugins[chorus], signal(2, 8192, rate), rate, frames);
+    if (!check(!equivalent(chorusBefore, chorusAfter, .0001f), "Chorus follows project tempo"))
+        return false;
+    set(tremolo, "sync", 1);
+    set(tremolo, "division", 6);
+    set(tremolo, "depth", 100);
+    set(tremolo, "spread", 0);
+    auto dc = Audio(2, 48000);
+    for (int channel = 0; channel < 2; ++channel)
+        std::fill_n(dc.getWritePointer(channel), dc.getNumSamples(), .5f);
+    bpmAtZero(120);
+    const auto pulsed = process(*plugins[tremolo], dc, rate, frames);
+    if (!check(near(pulsed.getSample(0, 0), .5f, .001f)
+        && near(pulsed.getSample(0, 12000), 0.f, .01f), "quarter-note tremolo phase speed"))
+        return false;
+    set(vibrato, "pitchDepth", 0);
+    const auto centred = process(*plugins[vibrato], impulse, rate, frames);
+    if (!check(near(centred.getSample(0, 864), 1.f, .001f), "zero-pitch vibrato matches fixed latency"))
+        return false;
+    const auto source = signal(1, 8192, rate);
+    Audio doubledInput(2, source.getNumSamples());
+    for (int channel = 0; channel < 2; ++channel)
+        doubledInput.copyFrom(channel, 0, source, 0, 0, source.getNumSamples());
+    const auto doubled = process(*plugins[doubler], doubledInput, rate, frames);
+    Audio fold(1, source.getNumSamples());
+    fold.copyFrom(0, 0, doubled, 0, 0, source.getNumSamples());
+    fold.addFrom(0, 0, doubled, 1, 0, source.getNumSamples());
+    fold.applyGain(.5f);
+    const auto foldRatio = fold.getRMSLevel(0, 2048, 6144) / source.getRMSLevel(0, 2048, 6144);
+    if (!check(foldRatio > .45f && foldRatio < 1.4f, "Doubler default mono fold retains usable level"))
+        return false;
+    auto low = source;
+    low.applyGain(.08f);
+    auto soft = process(*plugins[wah], low, rate, frames);
+    soft.applyGain(12.5f);
+    const auto hard = process(*plugins[wah], source, rate, frames);
+    if (!check(!equivalent(soft, hard, .008f, 4096), "Auto Wah sweep responds to input level"))
+        return false;
+    std::fprintf(stderr, "WF5C5 MONO doubler fold RMS ratio %.4f\n", foldRatio);
+
+    const ju::TemporaryFile input(".wav"), exported(".wav"), dryExport(".wav");
+    for (auto& plugin : plugins)
+        if (plugin)
+            plugin->setEnabled(plugin == plugins[phaser]);
+    if (!check(writeFixture(input.getFile()) && insertFixture(track, input.getFile()), "modulation render fixture"))
+        return false;
+    const auto fxRender = render(track, exported.getFile());
+    plugins[phaser]->setEnabled(false);
+    const auto dry = render(track, dryExport.getFile());
+    if (!check(finite(dry) && finite(fxRender) && !equivalent(dry, fxRender, .0001f), "insert renders through Tracktion export"))
+        return false;
+
+#if JUCE_LINUX
+    const auto auditBegin = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT, "wf5c_begin"));
+    const auto auditEnd = reinterpret_cast<void(*)(uint64_t*)>(dlsym(RTLD_DEFAULT, "wf5c_end"));
+    std::array<uint64_t, 3> total {};
+#endif
+    Audio work(2, frames);
+    work.clear();
+    const auto material = signal(2, frames, rate);
+    for (const auto kind : { delay, chorus, flanger, phaser, tremolo, vibrato, doubler, wah })
+    {
+        const auto& plug = plugins[kind];
+        plug->baseClassInitialise({ {}, rate, frames });
+        for (int i = 0; i < 96; ++i)
+        {
+            const auto& spec = definitions[kind].parameters.front();
+            set(kind, spec.id, i % 2 ? spec.low : spec.high);
+#if JUCE_LINUX
+            if (auditBegin && auditEnd) auditBegin();
+#endif
+            plug->applyToBuffer({ &work, layout, 0, frames, nullptr, 0, {}, true, false, false, false });
+#if JUCE_LINUX
+            if (auditBegin && auditEnd)
+            {
+                std::array<uint64_t, 3> observed {};
+                auditEnd(observed.data());
+                for (size_t n = 0; n < observed.size(); ++n)
+                    total[n] += observed[n];
+            }
+#endif
+            if (!check(finite(work), "live parameter changes remain finite"))
+                return false;
+            for (int channel = 0; channel < 2; ++channel)
+                work.copyFrom(channel, 0, material, channel, 0, frames);
+        }
+        plug->baseClassDeinitialise();
+    }
+#if JUCE_LINUX
+    if (auditBegin && auditEnd)
+    {
+        std::fprintf(stderr, "WF5C5 RT allocations/free/locks %llu/%llu/%llu\n",
+            static_cast<unsigned long long>(total[0]), static_cast<unsigned long long>(total[1]),
+            static_cast<unsigned long long>(total[2]));
+        if (!check(total == std::array<uint64_t, 3>{}, "steady-state callback avoids wrapped operations"))
+            return false;
+    }
+#endif
+
+    for (int tracks : { 8, 16, 24 })
+    {
+        std::vector<std::array<te::Plugin::Ptr, 2>> chains(static_cast<size_t>(tracks));
+        for (int i = 0; i < tracks; ++i)
+        {
+            forEachType([&]<typename Effect> {
+                if (effects[static_cast<size_t>(i) % effects.size()] == Effect::effectKind)
+                    chains[static_cast<size_t>(i)][0] = edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
+                        te::PluginManager::createBuiltInPluginDescription<Effect>());
+            });
+            if (i % 4 == 0)
+                chains[static_cast<size_t>(i)][1] = edit->getPluginCache().createNewPlugin(americanClean::BritishPlexi::xmlTypeName,
+                    te::PluginManager::createBuiltInPluginDescription<americanClean::BritishPlexi>());
+            else
+                chains[static_cast<size_t>(i)][1] = edit->getPluginCache().createNewPlugin(batch2::Equaliser::xmlTypeName,
+                    te::PluginManager::createBuiltInPluginDescription<batch2::Equaliser>());
+        }
+        for (auto& chain : chains)
+            for (auto& plugin : chain)
+                plugin->baseClassInitialise({ {}, rate, frames });
+        std::array<double, 256> times {};
+        for (auto& time : times)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            for (auto& chain : chains)
+            {
+                for (int ch = 0; ch < 2; ++ch)
+                    work.copyFrom(ch, 0, material, ch, 0, frames);
+                for (auto& plugin : chain)
+                    plugin->applyToBuffer({ &work, layout, 0, frames, nullptr, 0, {}, true, false, false, false });
+            }
+            time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
+        for (auto& chain : chains)
+            for (auto& plugin : chain)
+                plugin->baseClassDeinitialise();
+        std::sort(times.begin(), times.end());
+        std::fprintf(stderr, "WF5C5 TIME %d P95 %.3f ms P99 %.3f ms max %.3f ms\n", tracks, times[243], times[253], times.back());
+    }
+    return true;
+}

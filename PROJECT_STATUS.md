@@ -1,9 +1,13 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5C5 native modulation and sync
+
+Six native modulation effects and Free/Sync tempo control share the accepted insert infrastructure. All five native amps carry forward from the accepted WF5C3 baseline. Application `47641b9516a3550e0e7bed20e159a62391f55534` passed all 23 Linux tests, packaged X11 and software ALSA output and duplex. Live owner acceptance is pending. WF5C6A/B are deferred to separate authorization. [Effect report and acceptance](docs/testing/wf5c5-modulation.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip)
+
 ## v0.26.4 — WF5C4 NAM A2 research
 
-WF5C3 remains the accepted application baseline. WF5C4 evaluates the official NAM C++ core in an isolated Linux harness and records model rights, sound and performance evidence and a proposed offline NAM Player for owner review. [Feasibility report](docs/research/wf5c4-nam-a2.md)
+The owner accepted the WF5C4 feasibility research and deferred NAM Player and parametric neural modeling indefinitely. Preserve the complete research and favor continuously adjustable effects. [Feasibility report](docs/research/wf5c4-nam-a2.md)
 
 ## v0.26.4 — WF5C3 amplifier completion
 

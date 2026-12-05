@@ -2260,6 +2260,88 @@ public:
         return true;
     }
 
+    static bool testWf5c5(te::Engine& engine)
+    {
+        const auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-WF5C5", {});
+        if (folder.createDirectory().failed())
+            return false;
+        const ju::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
+        const auto fail = [](const char* message) {
+            std::fprintf(stderr, "WF5C5 editor: %s\n", message);
+            return false;
+        };
+        const auto file = folder.getChildFile("sync.tracktionedit");
+        MainGui gui(engine, folder.getChildFile("settings.xml"));
+        gui.setProject(te::createEmptyEdit(engine, file), file);
+        gui.addTrack(false);
+        auto* track = gui.actionTrack();
+        const auto trackID = track->itemID;
+        for (auto choice : { libraryFx::delay, libraryFx::chorus, libraryFx::flanger, libraryFx::phaser,
+            libraryFx::tremolo, libraryFx::vibrato, libraryFx::doubler, libraryFx::wah })
+            gui.editInspectorEffect(0, firstLibraryEffectChoice + choice);
+        auto inserts = audioInserts(track);
+        if (inserts.size() != 8)
+            return fail("eight effects inserted");
+        for (auto* plugin : inserts)
+        {
+            auto& editor = gui.effectsEditor;
+            const auto* definition = libraryFx::find(plugin->getPluginType());
+            if (!definition || !editor.open(trackID, plugin->itemID) || editor.controls.size() != definition->parameters.size()
+                || editor.presets.size() != 3)
+                return fail("shared controls and three factory presets");
+            for (const auto& control : editor.controls)
+            {
+                const auto parameter = plugin->getAutomatableParameterByID(control->definition.id);
+                const auto val = parameter->getCurrentExplicitValue();
+                const auto parsed = control->parse(control->format(*parameter, val));
+                if (!parsed || std::abs(*parsed - val) > .001f)
+                    return fail("readout and typed natural value round-trip");
+            }
+            if (!editor.applyPreset(editor.presets.back()) || !editor.saveCurrentPreset("User motion"))
+                return fail("factory and user presets");
+            editor.close();
+        }
+        gui.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::wah);
+        if (audioInserts(track).size() != 8)
+            return fail("ninth insert rejected");
+        auto& editor = gui.effectsEditor;
+        auto* delay = inserts.front();
+        if (!editor.open(trackID, delay->itemID))
+            return fail("open Delay with Sync preset");
+        auto legacy = editor.presets.front().createCopy();
+        legacy.removeChild(legacy.getChildWithProperty("parameter", "sync"), nullptr);
+        legacy.removeChild(legacy.getChildWithProperty("parameter", "division"), nullptr);
+        if (!editor.applyPreset(legacy) || delay->getAutomatableParameterByID("sync")->getCurrentExplicitValue() != 0
+            || !EffectsEditor::applyHistory(*gui.edit, false)
+            || delay->getAutomatableParameterByID("sync")->getCurrentExplicitValue() != 1)
+            return fail("legacy preset restores Free and Undo restores Sync");
+        editor.close();
+        gui.inspectorEffectID = delay->itemID;
+        gui.editInspectorEffect(4);
+        if (audioInserts(track)[1] != delay)
+            return fail("reorder synchronized delay");
+        gui.editInspectorEffect(2);
+        if (delay->isEnabled())
+            return fail("bypass");
+        gui.editInspectorEffect(5);
+        gui.inspectorEffectID = inserts.back()->itemID;
+        gui.editInspectorEffect(1);
+        gui.editInspectorEffect(0, 8);
+        if (!gui.save())
+            return fail("save copied insert");
+        auto reopened = te::loadEditFromFile(engine, file);
+        if (!reopened)
+            return fail("reopen");
+        inserts = audioInserts(te::findAudioTrackForID(*reopened, trackID));
+        if (inserts.size() != 8 || inserts[1]->isEnabled()
+            || inserts.back()->getPluginType() != libraryFx::definitions[libraryFx::delay].id
+            || inserts.back()->getAutomatableParameterByID("sync")->getCurrentExplicitValue() != 1
+            || inserts.back()->getAutomatableParameterByID("division")->getCurrentExplicitValue() != 10)
+            return fail("reopened bypass, effect ordering, and synced copy");
+        return true;
+    }
+
     static bool testWf5c3(te::Engine& engine)
     {
         const auto directory = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -2433,11 +2515,11 @@ public:
         auto* track = gui.actionTrack();
         if (!track || !insertBuiltIn<te::FourOscPlugin>(*track, true))
             return fail("create instrument track");
-        for (int i = 0; i < libraryFx::count; ++i)
+        for (int i = 0; i < libraryFx::flanger; ++i)
             gui.editInspectorEffect(0, firstLibraryEffectChoice + i);
         const auto trackID = track->itemID;
         const auto effects = audioInserts(track);
-        if (effects.size() != libraryFx::count)
+        if (effects.size() != libraryFx::flanger)
             return fail("insert all seven library effects");
         for (size_t i = 0; i < effects.size(); ++i)
         {
@@ -2445,7 +2527,7 @@ public:
             const auto& definition = libraryFx::definitions[i];
             auto* effect = effects[i];
             if (effect->getPluginType() != definition.id || !editor.open(trackID, effect->itemID)
-                || editor.controls.size() != definition.parameters.size() || editor.presets.size() != 2)
+                || editor.controls.size() != definition.parameters.size() || editor.presets.size() != (i < 2 ? 3 : 2))
                 return fail("resolve matching slider and presets for each library type");
             for (size_t parameterIndex = 0; parameterIndex < definition.parameters.size(); ++parameterIndex)
             {
@@ -2486,8 +2568,8 @@ public:
         portable.editInspectorEffect(0, firstLibraryEffectChoice);
         const auto secondEffects = audioInserts(secondTrack);
         if (secondEffects.size() != 1 || !portable.effectsEditor.open(secondTrack->itemID, secondEffects.front()->itemID)
-            || portable.effectsEditor.presets.size() != 3
-            || !portable.effectsEditor.applyPreset(portable.effectsEditor.presets[2])
+            || portable.effectsEditor.presets.size() != 4
+            || !portable.effectsEditor.applyPreset(portable.effectsEditor.presets[3])
             || secondEffects.front()->getAutomatableParameterByID("time")->getCurrentExplicitValue() != 95)
             return fail("restore backed-up app-wide preset in another project and settings instance");
 
@@ -2499,7 +2581,7 @@ public:
         const auto restored = audioInserts(te::findAudioTrackForID(*withoutPresets.edit, trackID));
         if (restored.size() != 8 || restored[0]->itemID != effects[0]->itemID
             || !withoutPresets.effectsEditor.open(trackID, restored[0]->itemID)
-            || withoutPresets.effectsEditor.presets.size() != 2
+            || withoutPresets.effectsEditor.presets.size() != 3
             || restored[0]->getAutomatableParameterByID("time")->getCurrentExplicitValue() != 95)
             return fail("project keeps actual values with no preset library");
         return true;

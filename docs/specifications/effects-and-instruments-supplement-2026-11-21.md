@@ -134,3 +134,8 @@ The owner accepted native American Clean and British Plexi, approved native JUCE
 ### WF5C3 owner baseline and WF5C4 research boundary
 
 The owner accepted AC01–AC10 on `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881`. All five native amplifiers remain the production library. Standalone gain pedal voicing remains deferred. WF5C4 authorizes only research and an isolated headless NAM benchmark. Any future NAM insert or factory capture requires separate authorization and a model-specific redistribution audit. [Owner record](../testing/wf5c3-amplifiers.md#final-owner-acceptance--1010-pass) · [Feasibility report](../research/wf5c4-nam-a2.md)
+
+
+### WF5C5 native modulation
+
+The owner accepted WF5C4 research, deferred NAM Player and parametric neural modeling indefinitely, and prefers continuously adjustable effects. WF5C5 adds six native modulation effects and optional Free/Sync for Delay, Chorus and LFO modulation. Keep legacy Free values, stable state identifiers, existing editor and meter conventions, the native amp/cabinet system and accepted track and insert limits. The later WF5C6A/B sequence separates circuit-based research and owner-approved production implementation. [Specifications and verification](../testing/wf5c5-modulation.md) · [Development plan](README.md#deferred-circuit-informed-stomp-box-modeling)
