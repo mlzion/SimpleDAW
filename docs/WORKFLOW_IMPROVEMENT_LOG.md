@@ -55,3 +55,16 @@ The owner accepted `e7ec4ca` with W22–W32 passing. W26 passed and the secondar
 ## WF5B TC1 transport correction
 
 CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. TC1 passed 11/11 on Linux, closing W21, W24 and REG03 and completing CB1 acceptance. WF3 and other outstanding work carry forward. [CB1 acceptance](testing/wf5b-batch1-cb1.md) · [TC1](testing/wf5b-tc1.md)
+
+## WF3B workflow register
+
+| Workflow | Decision |
+| --- | --- |
+| SoundFont Player and hybrid MIDI routing | Owner approved. Production work depends on recovery and verification of the accepted WF5C6B1 commit. |
+| MIDI performance recording and playback | Preserve supported events with the clip. Separate message retention tests from patch response tests. |
+| Performance editing | Defer controller overdub, independent re-recording, Piano Roll performance lanes and manual controller editing. |
+| Parameter automation | Future DAW automation is track-owned. MIDI performance is clip-owned. |
+| ChordMidi | Defer the musical logic port to an instrument-independent Piano Roll tool. Its generated notes are standard editable MIDI. The browser audio engine stays outside the port. |
+| DAW-wide MIDI Learn and VST3 | Deferred. |
+
+[Approved WF3B design](specifications/wf3-soundfont-player.md#wf3b-approved-production-design)

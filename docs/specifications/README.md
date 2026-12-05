@@ -76,7 +76,7 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF2 W08–W16 | Accepted by the owner on Linux CB1 build `55e2c9d`. The original `f2cd4da` run recorded 33/35 PASS; CB1 closed W11 and W15. [Verification and owner acceptance](../testing/wf2.md). |
 | WF2 scope amendments | WF2-RP01 and configurable default folders, including a user drum library, passed owner acceptance on `f2cd4da` and passed packaged regression in CB1. Automatic project folder creation and media management remain in WF4. [Specification](wf2-interface-cleanup.md#wf2-rp01-recent-projects) |
 | WF3A | Current priority. Headless SoundFont engine qualification and owner audition. [Results](../../research/wf3a/README.md) |
-| WF3B | Proposed SoundFont Player production implementation, gated on owner review and separate authorization. [Design and staging](wf3-soundfont-player.md) |
+| WF3B | Owner-authorized SoundFont Player. Recover and verify the accepted RAT commit before production integration, then qualify the renderer, routing, editor, persistence and Linux delivery. [Design and staging](wf3-soundfont-player.md#wf3b-approved-production-design) |
 | WF5D | External VST3 development deferred behind WF3. |
 | WF4 | Owner acceptance closed on `e7ec4ca`. W22–W32 passed. W21 correction deferred with owner approval. [Acceptance record](../testing/wf4.md) |
 | WF5A | Owner accepted the research. Preserve the report, harness and measurements. Draft PR #34 remains unmerged. |
