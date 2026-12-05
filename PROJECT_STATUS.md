@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5C2 amplifier and drive comparison
 
-American Clean is accepted on `794870ed749937c59afdf34ae2e526e44067d694`. All live-tested functions passed. Owner acceptance uses Codex verification for user IR loading and offline export. WF5C2 compares native British Plexi and Airwindows LeadAmp preamp through the same cabinet and adds temporary B paths for three drive effects. [Acceptance and scope](docs/testing/wf5c2-comparison.md)
+American Clean is accepted on `794870ed749937c59afdf34ae2e526e44067d694`. All live-tested functions passed. Owner acceptance uses Codex verification for user IR loading and offline export. WF5C2 compares native British Plexi and Airwindows LeadAmp preamp through the same cabinet and adds temporary B paths for three drive effects. Linux candidate `e6d6189cb945f9aa07c813da2b92a71cd4a30873` passed 22 automated checks, packaged X11 and software ALSA verification. Live A/B acceptance is pending. [Acceptance, DSP and scope](docs/testing/wf5c2-comparison.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/11c5829f3e92148b68e34f7984dd5b5bd8e3307d/SimpleDAW-v0.26.4-Linux-x86_64-WF5C2-DSP-Comparison.zip)
 
 ## v0.26.4 — WF5C American Clean and cabinet pilot
 
