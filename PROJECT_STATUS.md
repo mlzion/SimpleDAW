@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5C6A classic stomp box research
 
-WF5C6A is a separate research branch while WF5C5 remains in live acceptance. The circuit, licensing and extraction audit proposes adjustable TS808- and RAT-inspired first candidates and independent plans for the other seven targets. The Linux harness and CC0 auditions are available for owner review. Production changes require separate WF5C6B authorization. [Research report and proposal](docs/research/wf5c6a-classic-stomp-boxes.md)
+WF5C6A is a separate research branch while WF5C5 remains in live acceptance. The circuit, licensing and extraction audit proposes adjustable TS808- and RAT-inspired first candidates and independent plans for the other seven targets. The Linux harness and CC0 auditions are available for owner review. Production changes require separate WF5C6B authorization. [Research report and proposal](docs/research/wf5c6a-classic-stomp-boxes.md) · [Verified GitHub ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip)
 
 ## v0.26.4 — WF5C5 native modulation and sync
 

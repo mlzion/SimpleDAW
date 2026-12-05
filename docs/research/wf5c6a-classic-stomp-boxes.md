@@ -1,5 +1,9 @@
 # SimpleDAW WF5C6A · Classic stomp box research
 
+## Verified research download
+
+The ZIP contains 24 level-matched audition WAVs, two dry fixtures, results, source and reproducibility instructions. It passed SHA-256 verification after downloading from GitHub. [Download research and audio](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip.sha256) · [Draft PR #46](https://github.com/mlzion/SimpleDAW/pull/46)
+
 ## Recommendation
 
 Prototype a **TS808-style feedback overdrive and RAT-style distortion first**, using BYOD's circuit cores in a small isolated adapter. These already ran side by side with the accepted native DSP and showed distinct level-dependent behavior. Retain the existing insert IDs and keep the five accepted native amplifiers as audition references. Build DS-1 and Big Muff as distinct additions if their extracts qualify. Treat BD-2, Fuzz Face, Dyna Comp and CS-3 as separate engineering decisions because their nonlinear stages or detector loops are materially different. A Micro Amp-style boost is a lightweight original design and need not enter the oversampled distortion framework.
