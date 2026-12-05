@@ -81,7 +81,7 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF5B Batch 2 | Native Parametric EQ, Limiter and Noise Gate passed 14/14 owner checks on `cf1933a`. [Batch 2 acceptance](../testing/wf5b-batch2.md) |
 | WF5B TC1 | Correct W21, W24 and CB1 REG03. The owner passed all 11 Linux checks on `8acd05e`. The owner authorized Batch 2 native EQ, Limiter and Noise Gate. [Transport verification](../testing/wf5b-tc1.md) |
 | WF5C5 | Native Flanger, Phaser, Tremolo, Vibrato, Stereo Doubler and Auto Wah, plus optional tempo sync for Delay, Chorus and the LFO effects. [Tests and checklist](../testing/wf5c5-modulation.md) |
-| WF5C6A | Future stomp box research. Investigate adjustable Guitarix, ChowDSP/BYOD, Airwindows, Rakarrack, Faust and other candidates against circuit behavior, licensing, dependencies and real-time constraints before recommending reuse. |
+| WF5C6A | Separate owner review of circuit topology, licenses and headless comparisons. Initial WF5C6B candidates are adjustable TS808-style and RAT-style pedals. [Research](../research/wf5c6a-classic-stomp-boxes.md) |
 | WF5C6B | Future implementation of approved stomp box DSP after owner review of WF5C6A. |
 | WF5C4 | Owner accepted NAM A2 feasibility. NAM Player and parametric modeling are deferred indefinitely. [Research report](../research/wf5c4-nam-a2.md) |
 | WF5C3 | Owner accepted all ten Linux checks on `8f4e785`. Retain the five native amps and captured cabinet expansion. [Qualification and checklist](../testing/wf5c3-amplifiers.md) |
