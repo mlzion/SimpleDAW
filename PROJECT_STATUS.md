@@ -3,7 +3,7 @@
 
 ## v0.26.4 — WF5C3 amplifier completion
 
-Five native amps share one cabinet system. The production build retires the temporary B processing and explicitly handles old B projects and presets. New Plexi inserts default to the captured Marshall 1960AX. The remaining amp models use behaviorally distinct DSP. Live owner acceptance is pending. [Amp report and checklist](docs/testing/wf5c3-amplifiers.md)
+Five native amps share one cabinet system. The production build retires the temporary B processing and explicitly handles old B projects and presets. New Plexi inserts default to the captured Marshall 1960AX. The remaining amp models use behaviorally distinct DSP. Application `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881` passed 22 Linux tests, packaged X11 and software ALSA. Live owner acceptance is pending. [Amp report and checklist](docs/testing/wf5c3-amplifiers.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/1ee5f568016a616c76fe1971f94d3081c2186e4a/SimpleDAW-v0.26.4-Linux-x86_64-WF5C3-Amplifier-Completion.zip)
 
 ## v0.26.4 — WF5C2 amplifier and drive comparison
 

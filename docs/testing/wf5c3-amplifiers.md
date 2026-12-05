@@ -1,5 +1,9 @@
 # SimpleDAW v0.26.4 · WF5C3 amplifier completion
 
+## Linux acceptance build
+
+Application commit `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881`. All 22 Linux automated tests and the packaged X11 and software ALSA output and duplex checks passed. The AppImage and source archive contain the same commit. The GitHub bundle and its two artifacts were checksum-verified after downloading. [Acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/1ee5f568016a616c76fe1971f94d3081c2186e4a/SimpleDAW-v0.26.4-Linux-x86_64-WF5C3-Amplifier-Completion.zip) · [Bundle SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/1ee5f568016a616c76fe1971f94d3081c2186e4a/SimpleDAW-v0.26.4-Linux-x86_64-WF5C3-Amplifier-Completion.zip.sha256) · [Draft PR #43](https://github.com/mlzion/SimpleDAW/pull/43)
+
 ## WF5C2 owner closeout
 
 The owner accepted application commit `e6d6189cb945f9aa07c813da2b92a71cd4a30873` with 10/10 live checks passing. They preferred the native British Plexi, described the extracted LeadAmp as thin and tinny, and found no compelling improvement in the alternative pedal DSP. Captured cabinets sounded significantly better to the owner, particularly the Marshall 1960AX. Native JUCE DSP is the approved production direction. [Accepted WF5C2 report, artifacts and measurements](wf5c2-comparison.md)
@@ -34,6 +38,43 @@ WF5C3 retains all previously bundled cabinets and adds the original Emerald 04 G
 | Class A 2×12 Alnico Blue | No exact capture qualified for redistribution. The Origin Effects library identifies an AC30 Silver Alnico capture with download terms that do not grant redistribution. Keep the modeled 2×12 Alnico default. [Origin Effects cab library](https://origineffects.com/product/ir-cab-library/) |
 | British 4×12 Greenback and modern 4×12 Vintage 30 | The original Jester Dyne handbooks explicitly grant CC0. Both factory defaults point to already qualified WAVs. [Emerald](https://www.jester-dyne-productions.com/emerald-ir-pack/) · [Brutal](https://www.jester-dyne-productions.com/brutal-ir-pack/) |
 | Bass 1×15 or 8×10 | No exact rights-cleared capture qualified. Science Amplification offers documented captured bass cabs with different configurations and no explicit redistribution grant on the download page. Modeled 1×15 and 8×10 stay available. Users can load their own WAVs through **Load IR**. [Science Amplification](https://www.scienceamps.com/irs.html) |
+
+## Linux verification and measurements
+
+Hosted Intel Xeon Platinum 8573C with the Ubuntu 22.04 x86-64 GCC 12 Release build, `-O1 -DNDEBUG -march=x86-64 -mtune=generic`. Results below use 48 kHz stereo, preallocated 128-frame buffers, steady-clock timing and 256 blocks per timing row. Mono at 44.1 kHz, parameter changes, maximum gain, cabinet bypass and offline renders were also checked. The accepted shared cabinet suite exercises resampling, switching and missing asset handling. Packaged X11 and separate software ALSA output and duplex checks passed. Physical interface latency, audible switching, actual host scheduling and subjective amp response await live acceptance.
+
+Core steady-state measurements bypass the cabinet. The 375 Hz sine increases from 0.045 to 0.18 peak for a 12.04 dB input step. H2/H3 are relative to the fundamental at the loud level. The low and high columns use 46.875 Hz and 4.5 kHz separately at 0.095 peak.
+
+| Model | RMS dBFS | Output change dB | H2 dBc | H3 dBc | Low dBFS | High dBFS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ClassA | -19.24 | 10.34 | -46.58 | -32.12 | -30.36 | -19.84 |
+| Modern | -11.29 | 3.21 | -34.23 | -12.02 | -21.04 | -11.05 |
+| Bass | -19.93 | 10.85 | -41.39 | -36.01 | -25.33 | -32.99 |
+
+Modern compresses the input step most strongly and produced the strongest third harmonic on this fixture. Vintage Bass has the strongest low-to-high balance, and the Class A Cut control materially attenuated 4.5 kHz with other controls fixed. Those are signal-fixture findings.
+
+The folded metric is the 21 kHz bin relative to the fundamental from a 9 kHz, 0.45-peak maximum-gain sine. It is a selected alias indicator and does not characterize all input signals. For Class A and Modern, 4× materially lowered this bin versus 2× at two more samples of reported latency. Vintage Bass uses 2×, which reduced the bin substantially versus base rate. The extra 4× mitigation was weighed against CPU and monitoring with a bass-focused input. American Clean and native Plexi retain 2×. Cabinet convolution adds no algorithmic latency.
+
+| Workload | P95 ms | P99 ms | Max ms | Amp latency in samples | Folded bin dBc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| ClassA-1x | 0.005 | 0.006 | 0.024 | 0 | -10.72 |
+| ClassA-2x | 0.015 | 0.033 | 0.135 | 4 | -28.25 |
+| ClassA-4x | 0.043 | 0.048 | 0.063 | 6 | -36.32 |
+| Modern-1x | 0.022 | 0.036 | 0.039 | 0 | -15.42 |
+| Modern-2x | 0.061 | 0.072 | 0.362 | 4 | -21.24 |
+| Modern-4x | 0.113 | 0.125 | 0.134 | 6 | -30.53 |
+| Bass-1x | 0.005 | 0.020 | 0.057 | 0 | -16.19 |
+| Bass-2x | 0.014 | 0.044 | 0.057 | 4 | -34.50 |
+| Bass-4x | 0.029 | 0.053 | 0.071 | 6 | -45.21 |
+| Plexi-native | 0.060 | 0.071 | 0.073 | 4 | — |
+| 1-mixed-tracks | 0.109 | 0.413 | 1.030 | — | — |
+| 8-mixed-tracks | 0.389 | 0.595 | 0.873 | — | — |
+| 24-mixed-tracks | 0.914 | 1.030 | 7.626 | — | — |
+| 24-amp-stress | 2.510 | 2.722 | 3.851 | — | — |
+
+Each mixed track runs EQ and Soft Overdrive. One in three also runs an amplifier and its default cabinet. The stress row runs 24 amplifiers and their cabinets in 24 such chains. Chains run in serial in an offline loop. A 48 kHz/128-frame buffer is 2.667 ms. The 24-amplifier case is an engineering stress measurement. The track limit remains 24 excluding Drum Master. Core Plexi timings now reflect only the native path, with the shared convolution outside the measurement. The prior A+B calibration is archived with its original methodology.
+
+Wrapped callback allocation, deallocation and blocking lock instrumentation recorded 0/0/0 across the five amp callbacks during the tested parameter moves. The focused tests also exercised distinct nonzero offline renders, latency-aligned dry playback of legacy B inserts, retained legacy cabinet selection, refused B preset application, explicit conversion with Undo/Redo, five shared editors, and preset and project save/reopen. The known hosted count-in discrepancy remains a monitored qualification item.
 
 ## Live owner checklist
 
