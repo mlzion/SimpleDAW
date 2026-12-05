@@ -1,5 +1,9 @@
 # SimpleDAW v0.26.4 · WF5C5 modulation and tempo synchronization
 
+## Verified Linux build
+
+Application commit `47641b9516a3550e0e7bed20e159a62391f55534`. The AppImage and source archive embed this same commit. Both artifacts and the parent ZIP passed checksum verification after downloading from GitHub. [Acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip) · [Bundle SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip.sha256) · [Draft PR #45](https://github.com/mlzion/SimpleDAW/pull/45)
+
 ## Baseline
 
 WF5C4 NAM A2 feasibility is owner-accepted. NAM Player integration and parametric neural modeling are deferred indefinitely. Retain all five native amplifiers. The owner prefers continuously adjustable effects over fixed hardware snapshots. The WF5C4 research, benchmark data, sources and reproducer are preserved. [Research](../research/wf5c4-nam-a2.md)
@@ -24,6 +28,20 @@ Factory presets give three intensity/voicing choices per new effect. Delay adds 
 Delay, Chorus, Flanger, Phaser, Tremolo and Vibrato support Free/Sync with straight, dotted (D), and triplet (T) whole through thirty-second notes. Free is the default, with a stored quarter-note sync choice. Sync follows local quarter-note BPM from the engine render position. A tempo snapshot is prepared off the callback and published atomically. Phase advances continuously during rate changes. Delay crossfades fixed taps over 20 ms to change time with a bounded feedback path. The maximum supported sync tap is 18 seconds at 20 BPM for a dotted whole note. Stereo float storage at 96 kHz is approximately 13.2 MiB per Delay, with one preallocated line. Free Delay still exposes 1–2000 ms. Stereo Doubler uses short milliseconds because beat-long doubling becomes discrete echo. Auto Wah follows the signal envelope.
 
 Vibrato reports fixed 18 ms latency and aligns its internal dry and nominal wet taps. The other new effects report zero added track latency. Their short wet offsets or phase response are the intended audible effect. Tracktion retains its existing bypass and latency-compensation paths. Real-time rendering uses bounded samples, no file access and preallocated storage. Per-track and insert limits remain 24 user tracks excluding Drum Master and eight user audio inserts.
+
+## Linux automated and hosted verification
+
+Ubuntu 22.04 x86-64, GCC 12 Release (-O1), hosted Intel Xeon Platinum 8573C. All 23 Linux tests, packaged X11 regression and software ALSA output and duplex passed. The focused DSP suite uses mono and stereo at 44.1/48/96 kHz and 64/128/512 frames, measures the dotted Delay impulse before and after a tempo change and checks a new tempo region on an already prepared instance. It verifies Chorus rate changes, synced Tremolo phase, Vibrato's 18 ms reference latency, level-responsive Wah and Tracktion offline export. The project test verifies legacy preset migration, parameter entry, Undo, save/reopen, the eight-insert limit, copy/paste, reorder and bypass persistence. The full regression includes accepted transport, MIDI, Drum Master, amplifiers and effects. Monitoring was via software ALSA. Physical audio input, buffer deadlines, perceived mono fold and audible switching remain live owner checks.
+
+Hosted serial offline timing on stereo 48 kHz/128 frames (2.667 ms nominal period). Each track has one of the six new effects, one in four adds native Plexi with cabinet, and the rest add EQ. Includes input copies and each chain, excludes graph scheduling and hardware I/O.
+
+| Tracks | P95 ms | P99 ms | Max ms |
+| --- | ---: | ---: | ---: |
+| 8 | 0.298 | 0.373 | 0.573 |
+| 16 | 0.614 | 0.693 | 0.731 |
+| 24 | 0.851 | 0.962 | 1.080 |
+
+The callback probe recorded zero wrapped allocation, free or blocking lock calls in the measured processing window. The default Stereo Doubler's dual-mono fold measured 0.6813× the dry RMS (-3.33 dB) on the two-tone fixture. The dry anchor retained useful level on this fixture. Other musical material can show frequency-dependent cancellation. The prior hosted count-in discrepancy remains recorded for monitoring.
 
 ## Owner acceptance checklist
 
