@@ -92,3 +92,8 @@ Wrapped callback allocation, deallocation and blocking lock instrumentation reco
 | AC10 | Use a representative multi-track session on physical audio hardware and note CPU, buffer setting, underruns and subjective feel. |
 
 The future circuit-informed stomp box work is a separate development phase. Live acceptance of WF5C3 precedes any further scope.
+
+
+## Final owner acceptance · 10/10 PASS
+
+The owner accepted application `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881`. AC01–AC10 all passed. British Class A, Modern High Gain and Vintage Bass each sounded good. The owner especially liked the captured cabinets and the range of classic tones. Amp gain was preferred to the standalone gain pedals, which remain candidates for the deferred tonal improvement phase. All five native amplifiers are accepted. The original source, AppImage and checksums remain linked above.

@@ -1,0 +1,7 @@
+full: SHA-256 7c3c47ff713573d0d45c84676f9a9574df73085c5b3b50d3b0092b7174119da1; cabinet active RMS -15.36 dBFS; trim to -20 dBFS -4.64 dB; peak after trim -7.96 dBFS
+lite: SHA-256 49aa6fc49e5e760772ad1b6f45a5d216e0eecf4d7d5187c9fc771750d9e11014; cabinet active RMS -15.06 dBFS; trim to -20 dBFS -4.94 dB; peak after trim -8.90 dBFS
+a1: SHA-256 edb3eeb928cafaa74550236cd0a51893cc7856252f23ab450c4f62538ec6dc05; cabinet active RMS -10.12 dBFS; trim to -20 dBFS -9.88 dB; peak after trim -13.00 dBFS
+plexi: SHA-256 b8b9cab856b9631992a88f74fb3d5a1fd71c6fcd054a877cc2a459025998461d; cabinet active RMS -4.85 dBFS; trim to -20 dBFS -15.15 dB; peak after trim -12.50 dBFS
+switch: SHA-256 36a2a0c8eb0ed26778e22fd5a2c166b0fed9bbf35109f9be63050343755bedb4; cabinet active RMS -15.13 dBFS; trim to -20 dBFS -4.87 dB; peak after trim -8.19 dBFS
+active switch maximum error versus expected 35 ms blend 1.14242236e-08
+active switch maximum adjacent-sample change including input waveform slope 0.0339548439
