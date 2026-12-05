@@ -80,7 +80,8 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF5B Combined Batch 3/4 | Owner accepted all twelve native effects, with 12/12 PASS on `0b45951`. [Combined acceptance](../testing/wf5b-combined-3-4.md) |
 | WF5B Batch 2 | Native Parametric EQ, Limiter and Noise Gate passed 14/14 owner checks on `cf1933a`. [Batch 2 acceptance](../testing/wf5b-batch2.md) |
 | WF5B TC1 | Correct W21, W24 and CB1 REG03. The owner passed all 11 Linux checks on `8acd05e`. The owner authorized Batch 2 native EQ, Limiter and Noise Gate. [Transport verification](../testing/wf5b-tc1.md) |
-| WF5C | The owner accepted the research and authorized the American Clean and shared cabinet pilot for Linux. The other four targets await a separate gate. External VST3 remains the next major priority after WF5C. [Pilot](../testing/wf5c-pilot.md) |
+| WF5C2 | British Plexi and selected drive A/B comparison authorized. The other three models await a separate gate. [Owner checklist](../testing/wf5c2-comparison.md) |
+| WF5C | The owner accepted American Clean and shared cabinet on Linux at `794870e`. External VST3 remains the next major priority after WF5C. [Pilot](../testing/wf5c-pilot.md) |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
 - **Baseline:** The next WF phase starts from the accepted WF4 application build `e7ec4ca`. Historical WF2 and WF1B baselines and artifacts remain recorded. [WF4 accepted build](../testing/wf4.md#accepted-linux-x86-64-build) · [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)

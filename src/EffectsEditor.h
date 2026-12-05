@@ -76,6 +76,18 @@ public:
             }
         };
         cabinetLoad.onClick = [this] { chooseCabinetFile(); };
+        addChildComponent(compare);
+        compare.onClick = [this] {
+            if (auto* plugin = target ? resolve(*target).second : nullptr; plugin && hasComparison(*plugin) && !plugin->edit.getTransport().isRecording())
+            {
+                auto& undo = plugin->edit.getUndoManager();
+                undo.beginNewTransaction("Select comparison engine");
+                plugin->state.setProperty(dspComparison::variant,
+                    !static_cast<bool>(plugin->state.getProperty(dspComparison::variant, false)), &undo);
+                undo.beginNewTransaction();
+                refresh();
+            }
+        };
         cabinetStatus.setMinimumHorizontalScale(.65f);
         setTitle("Effects Editor");
     }
@@ -95,6 +107,7 @@ public:
 
         close();
         target = requested;
+        compare.setVisible(hasComparison(*plugin));
         for (auto* component : std::array<ju::Component*, 5>{ &cabinetCaption, &cabinetChoice, &cabinetLoad, &cabinetBypass, &cabinetStatus })
             component->setVisible(selectedAmp() != nullptr);
         for (const auto& definition : *definitions)
@@ -285,6 +298,12 @@ public:
                 control->update(*parameter);
             }
         refreshPreset(*plugin);
+        if (compare.isVisible())
+        {
+            const auto useB = static_cast<bool>(plugin->state.getProperty(dspComparison::variant, false));
+            compare.setButtonText(useB ? "B · Airwindows" : "A · Native");
+            compare.setEnabled(!plugin->edit.getTransport().isRecording());
+        }
         if (auto* amp = selectedAmp())
             refreshCabinet(*amp);
         return true;
@@ -330,6 +349,11 @@ public:
         title.setBounds(header.withRight(presets.getX() - 8));
         savePresetButton.setBounds(presets.removeFromRight(ju::jmin(94, presets.getWidth() / 2)));
         presetBox.setBounds(presets.withTrimmedRight(4));
+        if (compare.isVisible())
+        {
+            auto row = area.removeFromBottom(28);
+            compare.setBounds(row.removeFromLeft(132).reduced(2, 1));
+        }
         if (cabinetChoice.isVisible())
         {
             auto row = area.removeFromBottom(29);
@@ -433,6 +457,15 @@ private:
                     parameter.high == 1 ? Display::toggle : Display::dial });
             return result;
         }();
+        static const auto plexi = [] {
+            std::vector<Definition> result;
+            for (const auto& parameter : americanClean::plexiParameters)
+                result.push_back({ parameter.id, ju::Identifier(parameter.id),
+                    parameter.units == libraryFx::Units::db ? Display::decibels : Display::dial });
+            return result;
+        }();
+        if (dynamic_cast<americanClean::BritishPlexi*>(&plugin))
+            return &plexi;
         if (dynamic_cast<americanClean::Insert*>(&plugin))
             return &clean;
         if (const auto* definition = libraryFx::find(plugin.getPluginType()))
@@ -628,7 +661,12 @@ private:
         const auto factory = [&](const char* id, const char* name, std::initializer_list<float> values) {
             presets.push_back(makePreset(type, id, name, definitions, { values.begin(), values.size() }));
         };
-        if (dynamic_cast<americanClean::Insert*>(&plugin))
+        if (dynamic_cast<americanClean::BritishPlexi*>(&plugin))
+        {
+            factory("factory.plexi.v1", "Classic Crunch", { 0, 12, 5, 6, 5, 5, -6 });
+            factory("factory.plexi-soft.v1", "Edge of Breakup", { 0, 6, 5, 5, 6, 4, -4 });
+        }
+        else if (dynamic_cast<americanClean::Insert*>(&plugin))
         {
             factory("factory.clean.v1", "American Clean", { 0, 4, 5, 4, 6, 0, -6 });
             factory("factory.sparkle.v1", "Sparkle", { -2, 2, 4, 3, 6, 1, -5 });
@@ -723,7 +761,7 @@ private:
                 parameter->setParameter(value, ju::sendNotification);
         if (auto* amp = dynamic_cast<americanClean::Insert*>(plugin))
         {
-            const auto id = cabinetIR::selected(preset);
+            const auto id = preset.getProperty(cabinetIR::selection, amp->defaultCabinetId()).toString();
             if (cabinetIR::isUser(id) && !cabinetIR::fileFor(amp->edit, id).existsAsFile())
             {
                 bool truncated = false;
@@ -733,6 +771,8 @@ private:
             setCabinetState(*amp, id, preset.getProperty(cabinetIR::name).toString(), &undo);
             amp->state.setProperty(cabinetIR::bypass, preset.getProperty(cabinetIR::bypass, false), &undo);
         }
+        if (hasComparison(*plugin) && preset.hasProperty(dspComparison::variant))
+            plugin->state.setProperty(dspComparison::variant, preset.getProperty(dspComparison::variant), &undo);
         plugin->state.setProperty("simpleDawSelectedPreset", preset.toXmlString(), &undo);
         undo.beginNewTransaction();
         refresh();
@@ -754,10 +794,13 @@ private:
                 presetBox.setText({}, ju::dontSendNotification);
             return;
         }
-        const auto cabinetModified = dynamic_cast<americanClean::Insert*>(&plugin)
-            && (cabinetIR::selected(plugin.state) != cabinetIR::selected(currentPreset)
+        const auto* amp = dynamic_cast<americanClean::Insert*>(&plugin);
+        const auto cabinetModified = amp
+            && (amp->cabinetId() != currentPreset.getProperty(cabinetIR::selection, amp->defaultCabinetId()).toString()
                 || plugin.state.getProperty(cabinetIR::bypass, false) != currentPreset.getProperty(cabinetIR::bypass, false));
-        const auto modified = cabinetModified || std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
+        const auto comparisonModified = hasComparison(plugin) && currentPreset.hasProperty(dspComparison::variant)
+            && plugin.state.getProperty(dspComparison::variant, false) != currentPreset.getProperty(dspComparison::variant);
+        const auto modified = cabinetModified || comparisonModified || std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
             [](const auto& entry) { return std::abs(entry.first->getCurrentExplicitValue() - entry.second) > 0.000001f; });
         const auto name = currentPreset["name"].toString() + (modified ? " *" : "");
         if (presetBox.getText() != name)
@@ -779,7 +822,7 @@ private:
                 preset.appendChild(ParameterPresetStore::value(control->definition.id, parameter->getCurrentExplicitValue()), nullptr);
         if (auto* amp = dynamic_cast<americanClean::Insert*>(plugin))
         {
-            const auto id = cabinetIR::selected(amp->state);
+            const auto id = amp->cabinetId();
             if (cabinetIR::isUser(id))
             {
                 const auto source = cabinetIR::fileFor(amp->edit, id);
@@ -791,6 +834,8 @@ private:
             preset.setProperty(cabinetIR::name, amp->state.getProperty(cabinetIR::name), nullptr);
             preset.setProperty(cabinetIR::bypass, amp->state.getProperty(cabinetIR::bypass, false), nullptr);
         }
+        if (hasComparison(*plugin))
+            preset.setProperty(dspComparison::variant, plugin->state.getProperty(dspComparison::variant, false), nullptr);
         if (!presetValues(*plugin, preset) || !presetStore.saveNew(preset))
             return false;
         loadPresets(*plugin);
@@ -876,6 +921,13 @@ private:
                 + ju::String(reductionDisplay, 1) + " dB", ju::dontSendNotification);
     }
 
+    static bool hasComparison(te::Plugin& plugin)
+    {
+        const auto type = plugin.getPluginType();
+        return type == americanClean::BritishPlexi::xmlTypeName || type == libraryFx::Insert<libraryFx::soft>::xmlTypeName
+            || type == libraryFx::Insert<libraryFx::hard>::xmlTypeName || type == libraryFx::Insert<libraryFx::fuzz>::xmlTypeName;
+    }
+
     americanClean::Insert* selectedAmp() const
     {
         return target ? dynamic_cast<americanClean::Insert*>(resolve(*target).second) : nullptr;
@@ -888,7 +940,7 @@ private:
             amp.state.removeProperty(cabinetIR::name, undo);
         else
             amp.state.setProperty(cabinetIR::name, fileName, undo);
-        if (cabinetIR::selected(amp.state) == id)
+        if (amp.cabinetId() == id)
         {
             if (amp.missingCabinet() && cabinetIR::isUser(id))
                 amp.reloadCabinet();
@@ -947,7 +999,7 @@ private:
 
     void refreshCabinet(americanClean::Insert& amp)
     {
-        const auto id = cabinetIR::selected(amp.state);
+        const auto id = amp.cabinetId();
         const auto label = amp.state.getProperty(cabinetIR::name, "User IR").toString();
         if (id != cabinetShownId || label != cabinetShownName || cabinetChoice.getNumItems() == 0)
         {
@@ -1003,7 +1055,7 @@ private:
     ju::File presetDirectory;
     ju::ComboBox cabinetChoice;
     ju::Label cabinetCaption { {}, "Cabinet" }, cabinetStatus;
-    ju::TextButton cabinetLoad { "LOAD IR" }, cabinetBypass { "CAB BYPASS" };
+    ju::TextButton cabinetLoad { "LOAD IR" }, cabinetBypass { "CAB BYPASS" }, compare;
     ju::String cabinetShownId, cabinetShownName;
     std::unique_ptr<ju::FileChooser> cabinetChooser;
     EffectParameterStyle parameterStyle;

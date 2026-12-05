@@ -2260,6 +2260,66 @@ public:
         return true;
     }
 
+    static bool testWf5c2(te::Engine& engine)
+    {
+        const auto directory = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-WF5C2", {});
+        if (directory.createDirectory().failed())
+            return false;
+        const ju::ScopeGuard remove { [&] { directory.deleteRecursively(); } };
+        const auto project = directory.getChildFile("comparison.tracktionedit");
+        const auto settings = directory.getChildFile("settings.xml");
+        MainGui gui(engine, settings);
+        gui.setProject(te::createEmptyEdit(engine, project), project);
+        gui.addTrack(false);
+        auto* track = gui.actionTrack();
+        const auto trackID = track->itemID;
+        gui.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::count + 1);
+        for (const auto kind : { libraryFx::soft, libraryFx::hard, libraryFx::fuzz, libraryFx::boost, libraryFx::mid })
+            gui.editInspectorEffect(0, firstLibraryEffectChoice + kind);
+        auto effects = audioInserts(track);
+        if (effects.size() != 6)
+            return false;
+        auto* plexi = dynamic_cast<americanClean::BritishPlexi*>(effects.front());
+        if (!plexi || plexi->cabinetId() != americanClean::plexiCabinet)
+            return false;
+        for (size_t i = 0; i < effects.size(); ++i)
+        {
+            auto* effect = effects[i];
+            if (!gui.effectsEditor.open(trackID, effect->itemID) || gui.effectsEditor.compare.isVisible() != (i < 4))
+                return false;
+            if (i >= 4)
+                continue;
+            gui.effectsEditor.compare.onClick();
+            if (!static_cast<bool>(effect->state.getProperty(dspComparison::variant, false))
+                || !EffectsEditor::applyHistory(*gui.edit, false)
+                || static_cast<bool>(effect->state.getProperty(dspComparison::variant, false))
+                || !EffectsEditor::applyHistory(*gui.edit, true)
+                || !gui.effectsEditor.saveCurrentPreset("Airwindows comparison"))
+                return false;
+        }
+        if (!gui.save())
+            return false;
+        auto restored = te::loadEditFromFile(engine, project);
+        if (!restored)
+            return false;
+        const auto saved = audioInserts(te::findAudioTrackForID(*restored, trackID));
+        if (saved.size() != effects.size())
+            return false;
+        for (size_t i = 0; i < saved.size(); ++i)
+            if (saved[i]->getPluginType() != effects[i]->getPluginType()
+                || static_cast<bool>(saved[i]->state.getProperty(dspComparison::variant, false)) != (i < 4))
+                return false;
+        gui.setProject(std::move(restored), project);
+        if (!gui.effectsEditor.open(trackID, saved[0]->itemID)
+            || !gui.effectsEditor.compare.getButtonText().startsWith("B")
+            || gui.effectsEditor.cabinetChoice.getNumItems() != 12)
+            return false;
+        gui.effectsEditor.compare.onClick();
+        return gui.effectsEditor.applyPreset(gui.effectsEditor.presets.back())
+            && static_cast<bool>(saved[0]->state.getProperty(dspComparison::variant, false));
+    }
+
     static bool testWf5cPilot(te::Engine& engine)
     {
         const auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -5494,6 +5554,7 @@ private:
         for (size_t i = 0; i < libraryFx::definitions.size(); ++i)
             menu.addItem(firstLibraryEffectChoice + static_cast<int>(i), libraryFx::definitions[i].name, hasRoom);
         menu.addItem(firstLibraryEffectChoice + libraryFx::count, "American Clean", hasRoom);
+        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 1, "British Plexi A/B", hasRoom);
         menu.addItem(8, "Paste Effect", hasRoom && hasCopiedEffect);
         menu.addItem(4, "Load VST3", hasRoom || canAddInstrument);
         return menu;
@@ -5575,6 +5636,8 @@ private:
                     case 7: return insert.template operator()<batch2::NoiseGate>(batch2::NoiseGate::getPluginName());
                     case firstLibraryEffectChoice + libraryFx::count:
                         return insert.template operator()<americanClean::Insert>(americanClean::Insert::getPluginName());
+                    case firstLibraryEffectChoice + libraryFx::count + 1:
+                        return insert.template operator()<americanClean::BritishPlexi>(americanClean::BritishPlexi::getPluginName());
                     default:
                     {
                         bool inserted = false;

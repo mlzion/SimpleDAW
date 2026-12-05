@@ -83,3 +83,7 @@ A Linux glibc interposer observed zero wrapped allocations, frees or blocking mu
 | A10 | Check TC1 loop/punch/count-in, existing effects, Inspector and timeline. Verify playing response on a physical audio device at 64 and 128 frames. |
 
 The other four amplifier models, standalone cabinet insert, Airwindows extraction and stomp box comparison, Delay Sync, Gate Hold, WF3, optional effects, Windows qualification and production ySFX remain deferred. The hosted TC1 count-in discrepancy remains monitored. External VST3 development follows WF5C.
+
+## Owner acceptance
+
+The owner accepted application commit `794870ed749937c59afdf34ae2e526e44067d694`. All live-tested functions passed. A05 user IR loading and the offline export portion of A09 were accepted using Codex verification. The owner found American Clean reasonably good, its playing response and monitoring latency satisfactory, and some factory-cabinet tones useful. Existing drive pedals were functional and tonally underwhelming in the owner's initial evaluation. Subjective evaluation continues. No corrective build is required. The accepted package and its checksums above remain available.

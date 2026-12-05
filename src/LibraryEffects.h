@@ -4,6 +4,11 @@
 
 #include <span>
 
+namespace dspComparison
+{
+inline const ju::Identifier variant { "simpleDawComparisonB" };
+}
+
 namespace libraryFx
 {
 enum Kind { delay, chorus, boost, soft, mid, hard, fuzz, count };
@@ -255,6 +260,8 @@ public:
             smoother->reset(rate, .02);
         level.reset(baseRate, .02);
         mix.reset(baseRate, .02);
+        comparison.reset(rate, .035);
+        comparison.setCurrentAndTargetValue(0);
         dry.setSize(static_cast<int>(spec.numChannels), static_cast<int>(spec.maximumBlockSize));
         if constexpr (oversampled)
         {
@@ -285,6 +292,8 @@ public:
         }
     }
 
+    void setInitialComparison(bool useB) { comparison.setCurrentAndTargetValue(useB ? 1.0f : 0.0f); }
+
     float latency() const noexcept
     {
         if constexpr (oversampled)
@@ -292,9 +301,10 @@ public:
         return 0;
     }
 
-    void process(Block block, const Values& values)
+    void process(Block block, const Values& values, bool comparisonB = false)
     {
         update(values);
+        comparison.setTargetValue(comparisonB ? 1.0f : 0.0f);
         const auto frames = static_cast<int>(block.getNumSamples());
         for (size_t ch = 0; ch < block.getNumChannels(); ++ch)
         {
@@ -352,6 +362,22 @@ private:
         }
     }
 
+    // MIT-derived gain stages from Airwindows Density, Drive and Fracture.
+    // See airwindows/LICENSE and the WF5C2 provenance record.
+    static float alternativeShape(float x, float offset) noexcept
+    {
+        if constexpr (kind == soft)
+            return .78f * std::sin(std::clamp(x * 1.28f, -1.5707963f, 1.5707963f));
+        if constexpr (kind == hard)
+        {
+            const auto t = std::clamp(x * 1.6f, -1.0f, 1.0f);
+            return .72f * t * (1.0f - .22f * t * t);
+        }
+        const auto shifted = (x + offset) * .65f;
+        constexpr auto fracture = 3.89f;
+        return .86f * (shifted >= 0 ? 1.0f : -1.0f) * std::sin(std::min(fracture * std::abs(shifted), fracture));
+    }
+
     void processWet(Block block)
     {
         for (size_t i = 0; i < block.getNumSamples(); ++i)
@@ -360,6 +386,8 @@ private:
             const auto offset = bias.getNextValue();
             const auto zero = kind == fuzz ? shape(0, offset) : 0.0f;
             const auto coefficient = tone.getNextValue();
+            const auto blend = comparison.getNextValue();
+            const auto alternativeZero = kind == fuzz && blend > 0 ? alternativeShape(0, offset) : 0.0f;
             for (size_t ch = 0; ch < block.getNumChannels(); ++ch)
             {
                 auto& sample = block.getChannelPointer(ch)[i];
@@ -367,6 +395,9 @@ private:
                 if constexpr (kind == mid)
                     input = mids[ch].processSingleSampleRaw(input);
                 auto value = shape(input * inputGain, offset) - zero;
+                if constexpr (kind == soft || kind == hard || kind == fuzz)
+                    if (blend > 0)
+                        value += blend * (alternativeShape(input * inputGain, offset) - alternativeZero - value);
                 if constexpr (kind == fuzz || kind == mid)
                 {
                     const auto high = value - previousInput[ch] + dcPole * previousOutput[ch];
@@ -409,7 +440,7 @@ private:
     Values last {};
     double baseRate = 44100, rate = 44100;
     float dcPole = 0;
-    Smooth drive, bias, tone, level, mix;
+    Smooth drive, bias, tone, level, mix, comparison;
     ju::AudioBuffer<float> dry;
     struct NoOversampling {};
     std::conditional_t<oversampled, ju::dsp::Oversampling<float>, NoOversampling> oversampling = [] {
@@ -456,6 +487,9 @@ public:
         sampleRate = info.sampleRate;
         maxFrames = std::max(1, info.blockSizeSamples);
         processor.prepare({ sampleRate, static_cast<ju::uint32>(maxFrames), 2 }, readValues());
+        comparisonB.store(static_cast<bool>(state.getProperty(dspComparison::variant, false)));
+        if constexpr (kind == soft || kind == hard || kind == fuzz)
+            processor.setInitialComparison(comparisonB.load());
     }
 
     void deinitialise() override {}
@@ -472,6 +506,8 @@ public:
     {
         for (size_t i = 0; i < definitions[kind].parameters.size(); ++i)
             parameters[i].setFromValueTree(saved);
+        if constexpr (kind == soft || kind == hard || kind == fuzz)
+            state.setProperty(dspComparison::variant, saved.getProperty(dspComparison::variant, false), getUndoManager());
     }
 
     void applyToBuffer(const te::PluginRenderContext& context) override
@@ -483,11 +519,24 @@ public:
             static_cast<size_t>(std::min(2, context.destBuffer->getNumChannels())));
         const auto values = readValues();
         for (int offset = 0; offset < context.bufferNumSamples; offset += maxFrames)
-            processor.process(block.getSubBlock(static_cast<size_t>(context.bufferStartSample + offset),
-                static_cast<size_t>(std::min(maxFrames, context.bufferNumSamples - offset))), values);
+        {
+            auto slice = block.getSubBlock(static_cast<size_t>(context.bufferStartSample + offset),
+                static_cast<size_t>(std::min(maxFrames, context.bufferNumSamples - offset)));
+            if constexpr (kind == soft || kind == hard || kind == fuzz)
+                processor.process(slice, values, comparisonB.load(std::memory_order_relaxed));
+            else
+                processor.process(slice, values);
+        }
     }
 
 private:
+    void valueTreePropertyChanged(ju::ValueTree& tree, const ju::Identifier& property) override
+    {
+        if (tree == state && property == dspComparison::variant)
+            comparisonB.store(static_cast<bool>(state.getProperty(property, false)), std::memory_order_relaxed);
+        Plugin::valueTreePropertyChanged(tree, property);
+    }
+
     Values readValues() const
     {
         Values values {};
@@ -503,6 +552,7 @@ private:
     std::array<te::ParameterWithStateValue, 6> parameters;
     std::conditional_t<kind == delay, DelayProcessor, std::conditional_t<kind == chorus, ChorusProcessor,
         std::conditional_t<kind == boost, BoostProcessor, DriveProcessor<kind>>>> processor;
+    std::atomic<bool> comparisonB { false };
     double sampleRate = 44100;
     int maxFrames = 1;
 };

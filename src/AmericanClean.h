@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 #include "CabinetIR.h"
+#include "PlexiComparison.h"
 
 namespace americanClean
 {
@@ -17,6 +18,16 @@ inline constexpr std::array parameters {
     Parameter { "output", "Output", Units::db, -24, 12, -6 }
 };
 using Values = std::array<float, parameters.size()>;
+inline constexpr std::array plexiParameters {
+    Parameter { "input", "Input", Units::db, -24, 12, 0 },
+    Parameter { "drive", "Gain", Units::db, 0, 30, 12 },
+    Parameter { "bass", "Bass", Units::percent, 0, 10, 5 },
+    Parameter { "mid", "Mid", Units::percent, 0, 10, 6 },
+    Parameter { "treble", "Treble", Units::percent, 0, 10, 5 },
+    Parameter { "presence", "Presence", Units::percent, 0, 10, 5 },
+    Parameter { "output", "Output", Units::db, -24, 12, -6 }
+};
+inline constexpr auto plexiCabinet = "modelled_4x12_ceramic_cone";
 
 class Core
 {
@@ -131,21 +142,24 @@ private:
     float inputHP{}, bassCorner{}, trebleCorner{}, brightCorner{}, dcCorner{}, attack{}, recovery{};
 };
 
-class Insert final : public te::Plugin
+class Insert : public te::Plugin
 {
 public:
     static constexpr auto xmlTypeName = "simpleDawAmericanClean";
     static constexpr int stages = 1; // Fixed 2x, validated by the pilot probe.
     static const char* getPluginName() { return "American Clean"; }
 
-    explicit Insert(te::PluginCreationInfo info) : Plugin(info)
+    explicit Insert(te::PluginCreationInfo info, bool usePlexi = false) : Plugin(info)
     {
-        for (size_t i = 0; i < parameters.size(); ++i)
+        if (usePlexi)
+            plexi = std::make_unique<dspComparison::Plexi>();
+        for (size_t i = 0; i < knobDefinitions().size(); ++i)
         {
-            const auto& p = parameters[i];
+            const auto& p = knobDefinitions()[i];
             values[i] = { *this, p.id, ju::Identifier(p.id), p.name, p.initial, { p.low, p.high } };
         }
         cabinetBypassed.store(static_cast<bool>(state.getProperty(cabinetIR::bypass, false)));
+        useB.store(static_cast<bool>(state.getProperty(dspComparison::variant, false)));
     }
 
     ~Insert() override
@@ -154,6 +168,11 @@ public:
         for (auto& value : values)
             value.reset();
     }
+
+    const std::array<Parameter, parameters.size()>& knobDefinitions() const { return plexi ? plexiParameters : parameters; }
+    const char* defaultCabinetId() const { return plexi ? plexiCabinet : cabinetIR::defaultCabinet; }
+    ju::String cabinetId() const { return state.getProperty(cabinetIR::selection, defaultCabinetId()).toString(); }
+    bool canCompare() const { return plexi != nullptr; }
 
     ju::String getName() const override { return getPluginName(); }
     ju::String getPluginType() override { return xmlTypeName; }
@@ -165,19 +184,22 @@ public:
         sampleRate = info.sampleRate;
         maxFrames = std::max(1, info.blockSizeSamples);
         const ju::dsp::ProcessSpec spec { sampleRate, static_cast<ju::uint32>(maxFrames), 2 };
-        core.prepare(spec, stages, currentValues());
-        const auto id = cabinetIR::selected(state);
+        if (plexi)
+            plexi->prepare(spec, currentValues(), useB.load());
+        else
+            core.prepare(spec, stages, currentValues());
+        const auto id = cabinetId();
         cabinet.prepare(spec, id, cabinetIR::fileFor(edit, id), cabinetBypassed.load());
     }
 
     void deinitialise() override {}
-    double getLatencySeconds() override { return core.latency() / sampleRate; }
+    double getLatencySeconds() override { return (plexi ? plexi->latency() : core.latency()) / sampleRate; }
 
     void restorePluginStateFromValueTree(const ju::ValueTree& saved) override
     {
         for (auto& value : values)
             value.setFromValueTree(saved);
-        for (const auto& property : { cabinetIR::selection, cabinetIR::name, cabinetIR::bypass })
+        for (const auto& property : { cabinetIR::selection, cabinetIR::name, cabinetIR::bypass, dspComparison::variant })
         {
             if (saved.hasProperty(property))
                 state.setProperty(property, saved.getProperty(property), getUndoManager());
@@ -197,14 +219,17 @@ public:
         {
             auto block = view.getSubBlock(static_cast<size_t>(context.bufferStartSample + offset),
                 static_cast<size_t>(std::min(maxFrames, context.bufferNumSamples - offset)));
-            core.process(block, current);
+            if (plexi)
+                plexi->process(block, current, useB.load(std::memory_order_relaxed));
+            else
+                core.process(block, current);
             cabinet.process(block, cabinetBypassed.load(std::memory_order_relaxed));
         }
     }
 
     void reloadCabinet()
     {
-        const auto id = cabinetIR::selected(state);
+        const auto id = cabinetId();
         cabinet.request(id, cabinetIR::fileFor(edit, id));
     }
 
@@ -218,6 +243,8 @@ private:
         {
             if (property == cabinetIR::selection)
                 reloadCabinet();
+            if (property == dspComparison::variant)
+                useB.store(static_cast<bool>(state.getProperty(property, false)), std::memory_order_relaxed);
             if (property == cabinetIR::bypass)
                 cabinetBypassed.store(static_cast<bool>(state.getProperty(cabinetIR::bypass, false)));
         }
@@ -230,16 +257,29 @@ private:
         for (size_t i = 0; i < result.size(); ++i)
         {
             const auto v = values[i].getCurrentValue();
-            result[i] = std::isfinite(v) ? ju::jlimit(parameters[i].low, parameters[i].high, v) : parameters[i].initial;
+            const auto& knob = knobDefinitions()[i];
+            result[i] = std::isfinite(v) ? ju::jlimit(knob.low, knob.high, v) : knob.initial;
         }
         return result;
     }
 
     std::array<te::ParameterWithStateValue, parameters.size()> values;
     Core core;
+    std::unique_ptr<dspComparison::Plexi> plexi;
+    std::atomic<bool> useB { false };
     cabinetIR::Processor cabinet;
     std::atomic<bool> cabinetBypassed { false };
     double sampleRate = 44100;
     int maxFrames = 1;
+};
+class BritishPlexi final : public Insert
+{
+public:
+    static constexpr auto xmlTypeName = "simpleDawBritishPlexiComparison";
+    static const char* getPluginName() { return "British Plexi"; }
+
+    explicit BritishPlexi(te::PluginCreationInfo info) : Insert(info, true) {}
+    ju::String getName() const override { return getPluginName(); }
+    ju::String getPluginType() override { return xmlTypeName; }
 };
 }

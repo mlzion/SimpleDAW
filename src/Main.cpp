@@ -25,6 +25,7 @@ bool runEffectsFoundationTest(te::Engine&);
 bool runBatch2DspTest(te::Engine&);
 bool runCombinedEffectsDspTest(te::Engine&);
 bool runWf5cDspTest(te::Engine&);
+bool runWf5c2ComparisonTest(te::Engine&);
 
 namespace
 {
@@ -1124,6 +1125,7 @@ public:
             || command == "--batch2-effects-test"
             || command == "--combined-effects-test"
             || command == "--wf5c-pilot-test"
+            || command == "--wf5c2-test"
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
@@ -1149,6 +1151,7 @@ public:
         engine->getPluginManager().createBuiltInType<batch2::NoiseGate>();
         libraryFx::forEachType([&]<typename Effect> { engine->getPluginManager().createBuiltInType<Effect>(); });
         engine->getPluginManager().createBuiltInType<americanClean::Insert>();
+        engine->getPluginManager().createBuiltInType<americanClean::BritishPlexi>();
         if (testing)
         {
             bool passed = false;
@@ -1179,6 +1182,8 @@ public:
                 passed = MainGui::testMidiInspector(*engine);
             else if (command == "--midi-import-test")
                 passed = MainGui::testMidiImport(*engine);
+            else if (command == "--wf5c2-test")
+                passed = runWf5c2ComparisonTest(*engine) && MainGui::testWf5c2(*engine);
             else if (command == "--wf5c-pilot-test")
                 passed = runWf5cDspTest(*engine) && MainGui::testWf5cPilot(*engine);
             else if (command == "--combined-effects-test")

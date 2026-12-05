@@ -119,3 +119,8 @@ WF5B closed on `0b459513e44e72f372efd93b1191e6000560cf3b` with 12/12 PASS and al
 ### WF5C American Clean pilot
 
 The owner approved American Clean and shared cabinet infrastructure for production qualification. One amplifier with its cabinet is one insert. The accepted Effects Editor provides the seven amp controls and a dedicated cabinet control row. Modelled 1×12 is the default. User WAVs remain project-managed for offline operation, with cabinet-only bypass and explicit relink. The other four amplifier models await a separate gate. [Pilot specification and acceptance](../testing/wf5c-pilot.md)
+
+
+### WF5C2 comparison
+
+The owner accepted American Clean and authorized a British Plexi A/B and qualified pedal alternatives. The shared cabinet remains one insert with the amp and retains independent selection and bypass. Native A remains available. CC0 captured cabinets are identified separately from modelled cabinets. The 24-track limit remains, and 24 concurrent amplifiers are a stress case. [DSP, provenance and acceptance](../testing/wf5c2-comparison.md)

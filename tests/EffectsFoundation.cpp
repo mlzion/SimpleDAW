@@ -995,7 +995,7 @@ bool runWf5cDspTest(te::Engine& engine)
     {
         const auto impulse = cabinetIR::read(factory.id, {});
         const auto frames = impulse.audio.getNumSamples();
-        if (!check(frames > 0 && frames <= 8192 && impulse.rate == 48000, "all nine verified factory IRs embedded"))
+        if (!check(frames > 0 && frames <= 8192 && impulse.rate == 48000, "all licensed factory IRs embedded"))
             return false;
         cabinetIR::Processor cabinet;
         cabinet.prepare({ 48000.0, 128, 2 }, factory.id, {}, false);
@@ -1162,4 +1162,229 @@ bool runWf5cDspTest(te::Engine& engine)
             return false;
     }
     return qualified == 12;
+}
+
+bool runWf5c2ComparisonTest(te::Engine& engine)
+{
+    using Block = ju::dsp::AudioBlock<float>;
+    const ju::TemporaryFile project(".tracktionedit");
+    auto edit = te::createEmptyEdit(engine, project.getFile());
+    edit->ensureNumberOfAudioTracks(1);
+    auto& track = *te::getAudioTracks(*edit).getFirst();
+    const std::array<te::Plugin::Ptr, 4> effects {
+        add<americanClean::BritishPlexi>(track, 0), add<libraryFx::Insert<libraryFx::soft>>(track, 1),
+        add<libraryFx::Insert<libraryFx::hard>>(track, 2), add<libraryFx::Insert<libraryFx::fuzz>>(track, 3)
+    };
+    if (!check(std::all_of(effects.begin(), effects.end(), [](const auto& effect) { return effect != nullptr; }),
+        "register all comparison effects"))
+        return false;
+    constexpr int frames = 16384;
+    const auto sine = [](double frequency, float amplitude) {
+        Audio result(2, frames);
+        for (int i = 0; i < frames; ++i)
+            for (int channel = 0; channel < 2; ++channel)
+                result.setSample(channel, i, amplitude * std::sin(2 * std::numbers::pi_v<double> * frequency * i));
+        return result;
+    };
+    const auto spectral = [](const Audio& samples, double frequency) {
+        double real = 0, imaginary = 0;
+        for (int i = frames / 2; i < frames; ++i)
+        {
+            const auto angle = 2 * std::numbers::pi_v<double> * frequency * i;
+            real += samples.getSample(0, i) * std::cos(angle);
+            imaginary += samples.getSample(0, i) * std::sin(angle);
+        }
+        return std::max(1.0e-12, 4 * std::hypot(real, imaginary) / frames);
+    };
+    const auto decibels = [](double ratio) { return 20 * std::log10(std::max(1.0e-12, ratio)); };
+    const auto tone = sine(1.0 / 128, .14f);
+    const auto low = sine(1.0 / 128, .035f);
+    const auto high = sine(3.0 / 16, .4f);
+    const auto responseRms = [](const Audio& x) { return x.getRMSLevel(0, frames / 2, frames / 2); };
+
+    for (auto rate : { 44100.0, 48000.0, 96000.0 })
+    {
+        auto input = tone;
+        auto extracted = input;
+        airwindows::LeadPreamp lead;
+        auto* l = extracted.getWritePointer(0);
+        auto* r = extracted.getWritePointer(1);
+        lead.process(l, r, frames, rate * 2, .78, .5);
+        if (!check(finite(extracted) && extracted.getMagnitude(0, frames) < 4
+            && responseRms(extracted) > .001f, "standalone LeadAmp pre-speaker stage is bounded and audible"))
+            return false;
+        for (const auto& effect : effects)
+        {
+            std::array<double, 2> referenceRms {}, latency {};
+            for (int variant = 0; variant < 2; ++variant)
+            {
+                effect->state.setProperty(dspComparison::variant, variant != 0, nullptr);
+                effect->baseClassInitialise({ {}, rate, 128 });
+                latency[variant] = effect->getLatencySeconds() * rate;
+                effect->baseClassDeinitialise();
+                const auto reference = process(*effect, tone, rate, 128);
+                const auto quiet = process(*effect, low, rate, 128);
+                const auto folded = process(*effect, high, rate, 128);
+                if (!check(finite(reference) && finite(quiet) && finite(folded), "both A/B processors stay finite"))
+                    return false;
+                referenceRms[variant] = responseRms(reference);
+                const auto fundamental = spectral(reference, 1.0 / 128);
+                std::fprintf(stderr, "WF5C2 DSP %s %.0f %c rms %.2f dBFS step %.2f dB H2 %.2f dBc H3 %.2f dBc fold %.2f dBc latency %.0f\n",
+                    effect->getName().toRawUTF8(), rate, variant == 0 ? 'A' : 'B', decibels(referenceRms[variant]),
+                    decibels(referenceRms[variant] / responseRms(quiet)), decibels(spectral(reference, 2.0 / 128) / fundamental),
+                    decibels(spectral(reference, 3.0 / 128) / fundamental),
+                    decibels(spectral(folded, 7.0 / 16) / spectral(folded, 3.0 / 16)), latency[variant]);
+            }
+            const auto match = std::abs(decibels(referenceRms[1] / referenceRms[0]));
+            if (!check(latency[0] == latency[1] && match < .65, "A/B shares sample latency and matches reference RMS within 0.65 dB"))
+                return false;
+        }
+    }
+
+    const auto timeCore = [&]<dspComparison::Plexi::Paths paths>(const char* name) {
+        dspComparison::Plexi amp;
+        dspComparison::Knobs knobs {};
+        for (size_t i = 0; i < knobs.size(); ++i)
+            knobs[i] = americanClean::plexiParameters[i].initial;
+        amp.prepare({ 48000.0, 128, 2 }, knobs, false);
+        Audio buffer(2, 128);
+        const auto fixture = signal(2, 128, 48000);
+        std::array<double, 240> timing {};
+        for (auto& elapsed : timing)
+        {
+            for (int channel = 0; channel < 2; ++channel)
+                buffer.copyFrom(channel, 0, fixture, channel, 0, 128);
+            const auto start = std::chrono::steady_clock::now();
+            amp.process<paths>(Block(buffer), knobs, false);
+            elapsed = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start).count();
+        }
+        std::sort(timing.begin(), timing.end());
+        std::fprintf(stderr, "WF5C2 CORE %s P95 %.2f us P99 %.2f us max %.2f us\n",
+            name, timing[227], timing[237], timing.back());
+    };
+    timeCore.template operator()<dspComparison::Plexi::Paths::nativeOnly>("A");
+    timeCore.template operator()<dspComparison::Plexi::Paths::airwindowsOnly>("B");
+    timeCore.template operator()<dspComparison::Plexi::Paths::both>("A+B");
+
+    auto& plexi = *effects.front();
+    plexi.state.setProperty(dspComparison::variant, false, nullptr);
+    plexi.baseClassInitialise({ {}, 48000, 128 });
+    auto switched = tone;
+#if JUCE_LINUX
+    const auto beginAudit = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT, "wf5c_begin"));
+    const auto finishAudit = reinterpret_cast<void(*)(uint64_t*)>(dlsym(RTLD_DEFAULT, "wf5c_end"));
+    std::array<uint64_t, 3> total {};
+#endif
+    const auto layout = ju::AudioChannelSet::stereo();
+    for (int offset = 0; offset < frames; offset += 128)
+    {
+        if (offset % 4096 == 0)
+            plexi.state.setProperty(dspComparison::variant, offset % 8192 != 0, nullptr);
+#if JUCE_LINUX
+        if (beginAudit && finishAudit)
+            beginAudit();
+#endif
+        plexi.applyToBuffer({ &switched, layout, offset, 128, nullptr, 0, {}, true, false, false, false });
+#if JUCE_LINUX
+        if (beginAudit && finishAudit)
+        {
+            std::array<uint64_t, 3> current {};
+            finishAudit(current.data());
+            for (size_t i = 0; i < current.size(); ++i)
+                total[i] += current[i];
+        }
+#endif
+    }
+    plexi.baseClassDeinitialise();
+    float maxStep = 0;
+    for (int i = 1; i < frames; ++i)
+        maxStep = std::max(maxStep, std::abs(switched.getSample(0, i) - switched.getSample(0, i - 1)));
+    std::fprintf(stderr, "WF5C2 SWITCH peak sample step %.6f\n", maxStep);
+    if (!check(finite(switched) && maxStep < .12f, "live Plexi A/B has bounded sample increments"))
+        return false;
+#if JUCE_LINUX
+    if (beginAudit && finishAudit)
+    {
+        std::fprintf(stderr, "WF5C2 RT allocations/free/blocking-lock %llu/%llu/%llu\n",
+            static_cast<unsigned long long>(total[0]), static_cast<unsigned long long>(total[1]),
+            static_cast<unsigned long long>(total[2]));
+        if (!check(total == std::array<uint64_t, 3>{}, "measured Plexi A/B callback is allocation and blocking-lock free"))
+            return false;
+    }
+#endif
+
+    for (size_t i = 1; i < effects.size(); ++i)
+    {
+        auto& effect = *effects[i];
+        effect.state.setProperty(dspComparison::variant, false, nullptr);
+        effect.baseClassInitialise({ {}, 48000, 128 });
+        auto swept = tone;
+        for (int offset = 0; offset < frames; offset += 128)
+        {
+            if (offset % 4096 == 0)
+                effect.state.setProperty(dspComparison::variant, offset % 8192 != 0, nullptr);
+            effect.applyToBuffer({ &swept, layout, offset, 128, nullptr, 0, {}, true, false, false, false });
+        }
+        effect.baseClassDeinitialise();
+        float peak = 0;
+        for (int sample = 1; sample < frames; ++sample)
+            peak = std::max(peak, std::abs(swept.getSample(0, sample) - swept.getSample(0, sample - 1)));
+        std::fprintf(stderr, "WF5C2 PEDAL SWITCH %s peak sample step %.6f\n", effect.getName().toRawUTF8(), peak);
+        if (!check(finite(swept) && peak < .5f, "pedal A/B stays bounded during repeated switch"))
+            return false;
+        effect.setEnabled(false);
+    }
+
+    const ju::TemporaryFile input(".wav"), exportedA(".wav"), exportedB(".wav");
+    if (!check(writeFixture(input.getFile()) && insertFixture(track, input.getFile()), "comparison export fixture"))
+        return false;
+    plexi.state.setProperty(cabinetIR::selection, "emerald_01", nullptr);
+    plexi.state.setProperty(dspComparison::variant, false, nullptr);
+    const auto aExport = render(track, exportedA.getFile());
+    plexi.state.setProperty(dspComparison::variant, true, nullptr);
+    const auto bExport = render(track, exportedB.getFile());
+    if (!check(finite(aExport) && finite(bExport) && !equivalent(aExport, bExport, .0002f, 4096),
+        "offline renders of both voicings through the same captured cabinet differ"))
+        return false;
+
+    const auto source = signal(2, 128, 48000);
+    for (int count : { 1, 8, 24 })
+    {
+        std::vector<te::Plugin::Ptr> tracks;
+        for (int i = 0; i < count; ++i)
+        {
+            const auto push = [&]<typename Effect> {
+                auto effect = edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
+                    te::PluginManager::createBuiltInPluginDescription<Effect>());
+                effect->state.setProperty(dspComparison::variant, true, nullptr);
+                effect->baseClassInitialise({ {}, 48000, 128 });
+                tracks.push_back(std::move(effect));
+            };
+            push.template operator()<americanClean::BritishPlexi>();
+            push.template operator()<batch2::Equaliser>();
+            push.template operator()<libraryFx::Insert<libraryFx::soft>>();
+        }
+        Audio block(2, 128);
+        std::array<double, 144> timing {};
+        for (auto& elapsed : timing)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            for (size_t i = 0; i < tracks.size(); ++i)
+            {
+                if (i % 3 == 0)
+                    for (int channel = 0; channel < 2; ++channel)
+                        block.copyFrom(channel, 0, source, channel, 0, 128);
+                tracks[i]->applyToBuffer({ &block, layout, 0, 128, nullptr, 0, {}, true, false, false, false });
+            }
+            elapsed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+        }
+        for (const auto& item : tracks)
+            item->baseClassDeinitialise();
+        std::sort(timing.begin(), timing.end());
+        std::fprintf(stderr, "WF5C2 MIX %d P95 %.3f ms P99 %.3f ms max %.3f ms\n",
+            count, timing[136], timing[141], timing.back());
+        if (!check(finite(block), "mixed comparison workload remains finite"))
+            return false;
+    }
+    return true;
 }

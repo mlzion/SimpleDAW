@@ -113,7 +113,9 @@
                 return false;
             if (node.hasType(drumMaster::laneType) && !copyReference(node, drumMaster::sampleProperty, true))
                 return false;
-            if (node.hasType(te::IDs::PLUGIN) && node.getProperty(te::IDs::type).toString() == americanClean::Insert::xmlTypeName)
+            const auto type = node.getProperty(te::IDs::type).toString();
+            if (node.hasType(te::IDs::PLUGIN)
+                && (type == americanClean::Insert::xmlTypeName || type == americanClean::BritishPlexi::xmlTypeName))
             {
                 const auto id = cabinetIR::selected(node);
                 const auto source = cabinetIR::fileFor(*edit, id);
