@@ -1,0 +1,4 @@
+PASS: cross-bank program select leaves held piano capture sample-identical.
+PASS: pedal release retires voices, old bank unloads, second bank remains playable.
+PASS: the 8-voice limit retires a held low note, plays the latest note and clears.
+PASS: independent dry contexts match for 64- and 512-frame blocks at shared event boundaries.

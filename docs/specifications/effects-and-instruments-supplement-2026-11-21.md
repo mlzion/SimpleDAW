@@ -139,3 +139,7 @@ The owner accepted AC01–AC10 on `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881`. Al
 ### WF5C5 native modulation
 
 The owner accepted WF5C4 research, deferred NAM Player and parametric neural modeling indefinitely, and prefers continuously adjustable effects. WF5C5 adds six native modulation effects and optional Free/Sync for Delay, Chorus and LFO modulation. Keep legacy Free values, stable state identifiers, existing editor and meter conventions, the native amp/cabinet system and accepted track and insert limits. The later WF5C6A/B sequence separates circuit-based research and owner-approved production implementation. [Specifications and verification](../testing/wf5c5-modulation.md) · [Development plan](README.md#deferred-circuit-informed-stomp-box-modeling)
+
+## WF5C6B1 closeout and WF3 priority
+
+Retain RAT-Style Distortion on the owner-accepted build. Defer all other classic stomp-box development. WF3 moves ahead of WF5D, and VST3 development remains deferred. [Acceptance](../testing/wf5c6b1-rat-pilot.md#final-owner-acceptance--r01r10-pass) · [WF3 Master Design](wf3-soundfont-player.md)

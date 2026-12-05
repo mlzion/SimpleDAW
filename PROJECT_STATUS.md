@@ -1,13 +1,21 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF3A SoundFont qualification
+
+The owner moved WF3 ahead of WF5D. WF3A covers engine and library qualification, a headless prototype and auditions for owner review. Production SoundFont integration awaits WF3B authorization. External VST3, NAM, remaining stomp boxes and the Four Oscillator editor revision are deferred. [WF3A results](research/wf3a/README.md) · [Approved design](docs/specifications/wf3-soundfont-player.md)
+
+## v0.26.4 — WF5C6B1 accepted
+
+The owner passed R01–R10 on `95f3420c7c0ac55c043f542da295f6d71fbba132`. Retain RAT-Style Distortion. The owner heard no significant tonal improvement over the existing effects and deferred the remaining classic stomp boxes. The original application, corresponding source, test logs and hashes are preserved. The hosted count-in callback discrepancy remains monitored. [Acceptance and artifacts](docs/testing/wf5c6b1-rat-pilot.md#final-owner-acceptance--r01r10-pass)
+
 
 ## v0.26.4 — WF5C6A classic stomp box research
 
-WF5C6A is a separate research branch while WF5C5 remains in live acceptance. The circuit, licensing and extraction audit proposes adjustable TS808- and RAT-inspired first candidates and independent plans for the other seven targets. The Linux harness and CC0 auditions are available for owner review. Production changes require separate WF5C6B authorization. [Research report and proposal](docs/research/wf5c6a-classic-stomp-boxes.md) · [Verified GitHub ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip)
+WF5C6A qualified classic stomp box models on a separate research branch. The owner selected RAT for the WF5C6B1 pilot after finding the tonal differences subtle. The circuit, licensing and extraction audit proposes adjustable TS808- and RAT-inspired first candidates and independent plans for the other seven targets. The Linux harness and CC0 auditions are available for owner review. Production changes require separate WF5C6B authorization. [Research report and proposal](docs/research/wf5c6a-classic-stomp-boxes.md) · [Verified GitHub ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip)
 
 ## v0.26.4 — WF5C5 native modulation and sync
 
-Six native modulation effects and Free/Sync tempo control share the accepted insert infrastructure. All five native amps carry forward from the accepted WF5C3 baseline. Application `47641b9516a3550e0e7bed20e159a62391f55534` passed all 23 Linux tests, packaged X11 and software ALSA output and duplex. Live owner acceptance is pending. WF5C6A proceeds as separately authorized research. WF5C6B remains deferred. [Effect report and acceptance](docs/testing/wf5c5-modulation.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip)
+Six native modulation effects and Free/Sync tempo control share the accepted insert infrastructure. All five native amps carry forward from the accepted WF5C3 baseline. Application `47641b9516a3550e0e7bed20e159a62391f55534` passed all 23 Linux tests, packaged X11 and software ALSA output and duplex. The owner passed M01–M10 and rated all six effects Good and useful. [Effect report and acceptance](docs/testing/wf5c5-modulation.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip)
 
 ## v0.26.4 — WF5C4 NAM A2 research
 
