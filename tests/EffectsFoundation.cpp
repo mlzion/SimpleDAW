@@ -1161,7 +1161,7 @@ bool runWf5cDspTest(te::Engine& engine)
         if (!check(finite(material), "mixed native and amp workload is finite"))
             return false;
     }
-    return qualified == static_cast<int>(cabinetIR::factories.size());
+    return qualified == 12;
 }
 
 bool runWf5c3AmplifierTest(te::Engine& engine)

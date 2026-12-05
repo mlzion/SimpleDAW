@@ -2345,7 +2345,7 @@ public:
             || gui.effectsEditor.controls.size() != americanClean::parameters.size()
             || gui.effectsEditor.cabinetChoice.getNumItems() != static_cast<int>(cabinetIR::factories.size())
             || cabinetIR::selected(amp->state) != cabinetIR::defaultCabinet)
-            return fail("American Clean parameters, nine cabs and default");
+            return fail("American Clean parameters, factory cabs and default");
         const auto original = folder.getChildFile("portable.wav");
         if (!writeTestWave(original) || !gui.effectsEditor.importCabinet(*amp, original))
             return fail("import WAV");
