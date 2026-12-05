@@ -129,3 +129,8 @@ The owner accepted American Clean and authorized a British Plexi A/B and qualifi
 ### WF5C3 production amplifier completion
 
 The owner accepted native American Clean and British Plexi, approved native JUCE for the remaining amps, and deferred circuit-informed stomp box modeling. The five amp types share the accepted Effects Editor, cabinet processing, project media and preset behavior and each occupies one insert slot. Preserve the 24 user-track limit excluding Drum Master and eight user audio inserts per track. New Plexi instances select the captured Marshall 1960AX. Saved cabinet selections and the historical implicit modeled Plexi choice remain stable. Existing WF5C2 B markers are preserved with labeled latency-aligned dry playback and explicit undoable conversion. B presets stay available to the archived comparison build while the production editor labels them unavailable. [WF5C3 controls, behavior and checks](../testing/wf5c3-amplifiers.md) · [Development plan](README.md#deferred-circuit-informed-stomp-box-modeling)
+
+
+### WF5C3 owner baseline and WF5C4 research boundary
+
+The owner accepted AC01–AC10 on `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881`. All five native amplifiers remain the production library. Standalone gain pedal voicing remains deferred. WF5C4 authorizes only research and an isolated headless NAM benchmark. Any future NAM insert or factory capture requires separate authorization and a model-specific redistribution audit. [Owner record](../testing/wf5c3-amplifiers.md#final-owner-acceptance--1010-pass) · [Feasibility report](../research/wf5c4-nam-a2.md)

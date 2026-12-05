@@ -1,9 +1,13 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5C4 NAM A2 research
+
+WF5C3 remains the accepted application baseline. WF5C4 evaluates the official NAM C++ core in an isolated Linux harness and records model rights, sound and performance evidence and a proposed offline NAM Player for owner review. [Feasibility report](docs/research/wf5c4-nam-a2.md)
+
 ## v0.26.4 — WF5C3 amplifier completion
 
-Five native amps share one cabinet system. The production build retires the temporary B processing and explicitly handles old B projects and presets. New Plexi inserts default to the captured Marshall 1960AX. The remaining amp models use behaviorally distinct DSP. Application `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881` passed 22 Linux tests, packaged X11 and software ALSA. Live owner acceptance is pending. [Amp report and checklist](docs/testing/wf5c3-amplifiers.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/1ee5f568016a616c76fe1971f94d3081c2186e4a/SimpleDAW-v0.26.4-Linux-x86_64-WF5C3-Amplifier-Completion.zip)
+Five native amps share one cabinet system. The production build retires the temporary B processing and explicitly handles old B projects and presets. New Plexi inserts default to the captured Marshall 1960AX. The remaining amp models use behaviorally distinct DSP. Application `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881` passed 22 Linux tests, packaged X11 and software ALSA. The owner accepted AC01–AC10, with all five native amplifiers retained. [Amp report and checklist](docs/testing/wf5c3-amplifiers.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/1ee5f568016a616c76fe1971f94d3081c2186e4a/SimpleDAW-v0.26.4-Linux-x86_64-WF5C3-Amplifier-Completion.zip)
 
 ## v0.26.4 — WF5C2 amplifier and drive comparison
 

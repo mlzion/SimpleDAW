@@ -1,0 +1,19 @@
+rows=105842, users=1184, tones=37
+raw: participants=1184
+  Full minus a2-lite: +4.61 points (1184 participants, 12981 paired items)
+  Full minus a1-standard: +3.80 points (1184 participants, 12981 paired items)
+  Full minus qc-v2: +7.70 points (1137 participants, 12229 paired items)
+  Full minus tonex: +15.09 points (1149 participants, 12432 paired items)
+  Full minus proxy: +20.42 points (558 participants, 3295 paired items)
+README code (<15%): participants=262
+  Full minus a2-lite: +4.52 points (262 participants, 3059 paired items)
+  Full minus a1-standard: +5.82 points (262 participants, 3059 paired items)
+  Full minus qc-v2: +8.90 points (245 participants, 2837 paired items)
+  Full minus tonex: +20.51 points (250 participants, 2912 paired items)
+  Full minus proxy: +25.73 points (101 participants, 737 paired items)
+README prose (<=15%): participants=262
+  Full minus a2-lite: +4.52 points (262 participants, 3059 paired items)
+  Full minus a1-standard: +5.82 points (262 participants, 3059 paired items)
+  Full minus qc-v2: +8.90 points (245 participants, 2837 paired items)
+  Full minus tonex: +20.51 points (250 participants, 2912 paired items)
+  Full minus proxy: +25.73 points (101 participants, 737 paired items)
