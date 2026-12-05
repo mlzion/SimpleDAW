@@ -124,3 +124,8 @@ The owner approved American Clean and shared cabinet infrastructure for producti
 ### WF5C2 comparison
 
 The owner accepted American Clean and authorized a British Plexi A/B and qualified pedal alternatives. The shared cabinet remains one insert with the amp and retains independent selection and bypass. Native A remains available. CC0 captured cabinets are identified separately from modelled cabinets. The 24-track limit remains, and 24 concurrent amplifiers are a stress case. [DSP, provenance and acceptance](../testing/wf5c2-comparison.md)
+
+
+### WF5C3 production amplifier completion
+
+The owner accepted native American Clean and British Plexi, approved native JUCE for the remaining amps, and deferred circuit-informed stomp box modeling. The five amp types share the accepted Effects Editor, cabinet processing, project media and preset behavior and each occupies one insert slot. Preserve the 24 user-track limit excluding Drum Master and eight user audio inserts per track. New Plexi instances select the captured Marshall 1960AX. Saved cabinet selections and the historical implicit modeled Plexi choice remain stable. Existing WF5C2 B markers are preserved with labeled latency-aligned dry playback and explicit undoable conversion. B presets stay available to the archived comparison build while the production editor labels them unavailable. [WF5C3 controls, behavior and checks](../testing/wf5c3-amplifiers.md) · [Development plan](README.md#deferred-circuit-informed-stomp-box-modeling)

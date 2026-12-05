@@ -74,3 +74,8 @@ Project reopen, B user-preset persistence, selection Undo and both Plexi paths i
 | AB08 | Verify a realistic mixed chain and export, then check previously accepted effects, Inspector, timeline and TC1 transport. |
 
 Remaining amplifier models, Windows qualification and any permanent replacement of accepted pedals await separate authorization.
+
+
+## Owner acceptance · 10/10 PASS
+
+The owner accepted `e6d6189cb945f9aa07c813da2b92a71cd4a30873`. Native British Plexi was preferred and sounded satisfactory. Extracted Airwindows LeadAmp sounded thin and tinny, and its derived drive alternatives offered no compelling improvement. Captured IRs significantly improved the amplifier sound, especially the Marshall 1960AX. The owner approved native JUCE for production and the remaining three amplifiers. [WF5C3 production transition](wf5c3-amplifiers.md)

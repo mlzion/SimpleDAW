@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 #include "CabinetIR.h"
-#include "PlexiComparison.h"
+#include "NativePlexi.h"
+#include "AmplifierVoices.h"
 
 namespace americanClean
 {
@@ -27,7 +28,8 @@ inline constexpr std::array plexiParameters {
     Parameter { "presence", "Presence", Units::percent, 0, 10, 5 },
     Parameter { "output", "Output", Units::db, -24, 12, -6 }
 };
-inline constexpr auto plexiCabinet = "modelled_4x12_ceramic_cone";
+inline constexpr auto legacyPlexiCabinet = "modelled_4x12_ceramic_cone";
+inline constexpr auto plexiCabinet = "emerald_01";
 
 class Core
 {
@@ -149,30 +151,65 @@ public:
     static constexpr int stages = 1; // Fixed 2x, validated by the pilot probe.
     static const char* getPluginName() { return "American Clean"; }
 
-    explicit Insert(te::PluginCreationInfo info, bool usePlexi = false) : Plugin(info)
+    explicit Insert(te::PluginCreationInfo info, Model voice = Model::american) : Plugin(info), model(voice), ampVoice(voice)
     {
-        if (usePlexi)
-            plexi = std::make_unique<dspComparison::Plexi>();
+        if (model == Model::plexi)
+        {
+            plexi = std::make_unique<NativePlexi>();
+            if (info.isNewPlugin)
+                state.setProperty(cabinetIR::selection, plexiCabinet, nullptr);
+        }
         for (size_t i = 0; i < knobDefinitions().size(); ++i)
         {
             const auto& p = knobDefinitions()[i];
             values[i] = { *this, p.id, ju::Identifier(p.id), p.name, p.initial, { p.low, p.high } };
         }
         cabinetBypassed.store(static_cast<bool>(state.getProperty(cabinetIR::bypass, false)));
-        useB.store(static_cast<bool>(state.getProperty(dspComparison::variant, false)));
+        retired.update(state);
     }
 
     ~Insert() override
     {
         notifyListenersOfDeletion();
-        for (auto& value : values)
-            value.reset();
+        for (size_t i = 0; i < knobDefinitions().size(); ++i)
+            values[i].reset();
     }
 
-    const std::array<Parameter, parameters.size()>& knobDefinitions() const { return plexi ? plexiParameters : parameters; }
-    const char* defaultCabinetId() const { return plexi ? plexiCabinet : cabinetIR::defaultCabinet; }
-    ju::String cabinetId() const { return state.getProperty(cabinetIR::selection, defaultCabinetId()).toString(); }
-    bool canCompare() const { return plexi != nullptr; }
+    std::span<const Parameter> knobDefinitions() const { return definitionsFor(model); }
+    static std::span<const Parameter> definitionsFor(Model voice)
+    {
+        switch (voice)
+        {
+            case Model::plexi: return plexiParameters;
+            case Model::classA: return classAParameters;
+            case Model::modern: return modernParameters;
+            case Model::bass: return bassParameters;
+            default: return parameters;
+        }
+    }
+
+    Model amplifierModel() const { return model; }
+    const char* defaultCabinetId() const
+    {
+        switch (model)
+        {
+            case Model::plexi: return plexiCabinet;
+            case Model::classA: return "modelled_2x12_alnico_cone";
+            case Model::modern: return "brutal_01";
+            case Model::bass: return "modelled_1x15_vintage";
+            default: return cabinetIR::defaultCabinet;
+        }
+    }
+
+    ju::String cabinetId() const
+    {
+        return cabinetIdFrom(state);
+    }
+
+    ju::String cabinetIdFrom(const ju::ValueTree& saved) const
+    {
+        return saved.getProperty(cabinetIR::selection, model == Model::plexi ? legacyPlexiCabinet : defaultCabinetId()).toString();
+    }
 
     ju::String getName() const override { return getPluginName(); }
     ju::String getPluginType() override { return xmlTypeName; }
@@ -185,21 +222,29 @@ public:
         maxFrames = std::max(1, info.blockSizeSamples);
         const ju::dsp::ProcessSpec spec { sampleRate, static_cast<ju::uint32>(maxFrames), 2 };
         if (plexi)
-            plexi->prepare(spec, currentValues(), useB.load());
+            plexi->prepare(spec, previousVoiceValues());
+        else if (model == Model::american)
+            core.prepare(spec, stages, previousVoiceValues());
         else
-            core.prepare(spec, stages, currentValues());
+            ampVoice.prepare(spec, currentValues(), knobDefinitions().size(), AmplifierVoice::productionStages(model));
+        retired.prepare(ju::roundToInt(getLatencySeconds() * sampleRate));
         const auto id = cabinetId();
         cabinet.prepare(spec, id, cabinetIR::fileFor(edit, id), cabinetBypassed.load());
     }
 
     void deinitialise() override {}
-    double getLatencySeconds() override { return (plexi ? plexi->latency() : core.latency()) / sampleRate; }
+    void reset() override
+    {
+        if (plexi)
+            retired.reset();
+    }
+    double getLatencySeconds() override { return (plexi ? plexi->latency() : model == Model::american ? core.latency() : ampVoice.latency()) / sampleRate; }
 
     void restorePluginStateFromValueTree(const ju::ValueTree& saved) override
     {
-        for (auto& value : values)
-            value.setFromValueTree(saved);
-        for (const auto& property : { cabinetIR::selection, cabinetIR::name, cabinetIR::bypass, dspComparison::variant })
+        for (size_t i = 0; i < knobDefinitions().size(); ++i)
+            values[i].setFromValueTree(saved);
+        for (const auto& property : { cabinetIR::selection, cabinetIR::name, cabinetIR::bypass, retiredComparison::variant })
         {
             if (saved.hasProperty(property))
                 state.setProperty(property, saved.getProperty(property), getUndoManager());
@@ -215,14 +260,21 @@ public:
         const ju::ScopedNoDenormals guard;
         auto view = Block(*context.destBuffer).getSubsetChannelBlock(0, std::min(2, context.destBuffer->getNumChannels()));
         const auto current = currentValues();
+        const Values legacyValues { current[0], current[1], current[2], current[3], current[4], current[5], current[6] };
         for (int offset = 0; offset < context.bufferNumSamples; offset += maxFrames)
         {
             auto block = view.getSubBlock(static_cast<size_t>(context.bufferStartSample + offset),
                 static_cast<size_t>(std::min(maxFrames, context.bufferNumSamples - offset)));
             if (plexi)
-                plexi->process(block, current, useB.load(std::memory_order_relaxed));
+            {
+                if (retired.passDry(block))
+                    continue;
+                plexi->process(block, legacyValues);
+            }
+            else if (model == Model::american)
+                core.process(block, legacyValues);
             else
-                core.process(block, current);
+                ampVoice.process(block, current);
             cabinet.process(block, cabinetBypassed.load(std::memory_order_relaxed));
         }
     }
@@ -243,30 +295,39 @@ private:
         {
             if (property == cabinetIR::selection)
                 reloadCabinet();
-            if (property == dspComparison::variant)
-                useB.store(static_cast<bool>(state.getProperty(property, false)), std::memory_order_relaxed);
+            if (property == retiredComparison::variant)
+                retired.update(state);
             if (property == cabinetIR::bypass)
                 cabinetBypassed.store(static_cast<bool>(state.getProperty(cabinetIR::bypass, false)));
         }
         Plugin::valueTreePropertyChanged(tree, property);
     }
 
-    Values currentValues() const
+    Values previousVoiceValues() const
     {
-        Values result {};
-        for (size_t i = 0; i < result.size(); ++i)
+        const auto current = currentValues();
+        return { current[0], current[1], current[2], current[3], current[4], current[5], current[6] };
+    }
+
+    Knobs currentValues() const
+    {
+        Knobs result {};
+        const auto definitions = knobDefinitions();
+        for (size_t i = 0; i < definitions.size(); ++i)
         {
             const auto v = values[i].getCurrentValue();
-            const auto& knob = knobDefinitions()[i];
+            const auto& knob = definitions[i];
             result[i] = std::isfinite(v) ? ju::jlimit(knob.low, knob.high, v) : knob.initial;
         }
         return result;
     }
 
-    std::array<te::ParameterWithStateValue, parameters.size()> values;
+    std::array<te::ParameterWithStateValue, Knobs{}.size()> values;
+    Model model;
     Core core;
-    std::unique_ptr<dspComparison::Plexi> plexi;
-    std::atomic<bool> useB { false };
+    std::unique_ptr<NativePlexi> plexi;
+    AmplifierVoice ampVoice;
+    retiredComparison::PassThrough retired;
     cabinetIR::Processor cabinet;
     std::atomic<bool> cabinetBypassed { false };
     double sampleRate = 44100;
@@ -278,8 +339,31 @@ public:
     static constexpr auto xmlTypeName = "simpleDawBritishPlexiComparison";
     static const char* getPluginName() { return "British Plexi"; }
 
-    explicit BritishPlexi(te::PluginCreationInfo info) : Insert(info, true) {}
+    explicit BritishPlexi(te::PluginCreationInfo info) : Insert(info, Model::plexi) {}
     ju::String getName() const override { return getPluginName(); }
     ju::String getPluginType() override { return xmlTypeName; }
 };
+
+template<Model voice>
+class AdditionalAmp final : public Insert
+{
+public:
+    static constexpr auto xmlTypeName = voice == Model::classA ? "simpleDawBritishClassA"
+        : voice == Model::modern ? "simpleDawModernHighGain" : "simpleDawVintageBass";
+    static const char* getPluginName() { return voice == Model::classA ? "British Class A"
+        : voice == Model::modern ? "Modern High Gain" : "Vintage Bass"; }
+
+    explicit AdditionalAmp(te::PluginCreationInfo info) : Insert(info, voice) {}
+    ju::String getName() const override { return getPluginName(); }
+    ju::String getPluginType() override { return xmlTypeName; }
+};
+using BritishClassA = AdditionalAmp<Model::classA>;
+using ModernHighGain = AdditionalAmp<Model::modern>;
+using VintageBass = AdditionalAmp<Model::bass>;
+
+inline bool isAmpType(const ju::String& type)
+{
+    return type == Insert::xmlTypeName || type == BritishPlexi::xmlTypeName || type == BritishClassA::xmlTypeName
+        || type == ModernHighGain::xmlTypeName || type == VintageBass::xmlTypeName;
+}
 }

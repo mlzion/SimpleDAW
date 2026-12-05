@@ -62,6 +62,8 @@ juce_add_binary_data(SimpleDawCabinetAssets HEADER_NAME CabinetAssets.h NAMESPAC
     assets/CabinetIR/captured/emerald_01.wav
     assets/CabinetIR/captured/brutal_01.wav
     assets/CabinetIR/captured/brutal_03.wav
+    assets/CabinetIR/captured/emerald_04.wav
+    assets/CabinetIR/captured/brutal_02.wav
     assets/CabinetIR/modelled_1x12_combo_cone.wav
     assets/CabinetIR/modelled_1x15_vintage.wav
     assets/CabinetIR/modelled_2x12_alnico_cone.wav
@@ -130,7 +132,7 @@ if(BUILD_TESTING)
     add_test(NAME batch2_effects COMMAND SimpleDAW --batch2-effects-test)
     add_test(NAME combined_effects COMMAND SimpleDAW --combined-effects-test)
     add_test(NAME wf5c_pilot COMMAND SimpleDAW --wf5c-pilot-test)
-    add_test(NAME wf5c2_comparison COMMAND SimpleDAW --wf5c2-test)
+    add_test(NAME wf5c3_amplifiers COMMAND SimpleDAW --wf5c3-test)
     add_test(NAME drum_grid COMMAND SimpleDAW --drum-grid-test)
     add_test(NAME drum_master COMMAND SimpleDAW --drum-master-test)
     add_test(NAME device_setup COMMAND SimpleDAW --device-setup-test)

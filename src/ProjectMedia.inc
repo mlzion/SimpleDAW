@@ -115,7 +115,7 @@
                 return false;
             const auto type = node.getProperty(te::IDs::type).toString();
             if (node.hasType(te::IDs::PLUGIN)
-                && (type == americanClean::Insert::xmlTypeName || type == americanClean::BritishPlexi::xmlTypeName))
+                && americanClean::isAmpType(type))
             {
                 const auto id = cabinetIR::selected(node);
                 const auto source = cabinetIR::fileFor(*edit, id);
