@@ -2,7 +2,7 @@
 
 ## v0.26.4 — WF3B Corrective Build 1
 
-The owner demonstrated initial SoundFont operation and suspended formal acceptance pending corrections. WF3B is unaccepted. CB1 covers the Instrument selector, working live adjustments and stereo meters, automatic patch selection, Stop behavior, compact editor views and titlebar. The intermittent hosted count-in discrepancy and physical hardware qualification remain open. [CB1 owner retest](docs/testing/wf3b-cb1.md) · [Initial WF3B evidence](docs/testing/wf3b-soundfont-player.md)
+The owner suspended initial WF3B acceptance. CB1 application revision `f137a1091475300acc994b015e2aa78109833e89` passed R01–R07 in the hosted GUI-to-engine test and all 26 Ubuntu 22.04 regressions. The packaged AppImage passed SoundFont and RAT checks. WF3B awaits owner retest. Physical device qualification and the intermittent hosted count-in discrepancy remain open. [CB1 acceptance record](docs/testing/wf3b-cb1.md) · [GitHub acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB1.zip) · [Initial WF3B evidence](docs/testing/wf3b-soundfont-player.md)
 
 ## WF3C MIDI Performance and Expression Editing
 

@@ -27,3 +27,10 @@ WF3B remains unaccepted. Record PASS, FAIL or BLOCKED for each item. Keep the co
 11. **SF11** — Check accepted RAT, Four Oscillator, Drum Master and existing project workflows.
 
 The intermittent hosted count-in discrepancy and physical-device timing and MIDI qualification remain open.
+
+
+## Published Linux verification
+
+The Ubuntu 22.04 x86-64 build at `f137a1091475300acc994b015e2aa78109833e89` passed 26/26 regression checks. The AppImage passed its SoundFont and RAT checks in extract-and-run mode and the executable's highest glibc import is `GLIBC_2.35`. The source archive matched all 298 application entries by content or symlink target and executable bit. [GitHub acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB1.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB1.zip.sha256) · [Exact source](https://github.com/mlzion/SimpleDAW/commit/f137a1091475300acc994b015e2aa78109833e89)
+
+R01–R07 passed using hosted Tracktion audio at 48 kHz and 128 frames and an X11 GUI fixture. Widget input produced measurable audio changes for all seven adjustments. The fixture measured both displayed meter channels for clip playback, simulated live MIDI and keyboard audition, drove the overload indicator with a clipping chord, and reset it by clicking the meter. It exercised immediate selection and navigation, the shared editor area and titlebar, same-bank switching during playback, and silence followed by audible replay after Stop. Cross-library listening and physical hardware qualification remain owner and device checks. [Corrective verification](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/Corrective-Verification.txt) · [Owner checklist](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/Owner-Acceptance.md)
