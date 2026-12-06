@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## Owner-approved build publication standard
+
+Effective 6 December 2026 for every subsequent SimpleDAW phase, corrective build and platform delivery. The original WF5C6B1 source commit remains unavailable from GitHub. The recovered source commit is independently retrievable via the recovery branch and retains its role as the WF3B development baseline. The original delivery remains **BLOCKED — NOT READY FOR OWNER ACCEPTANCE** under the new publication gate. Its historical owner acceptance is recorded separately. [Publication standard](docs/specifications/build-publication-standard.md) · [WF5C6B1 recovery](https://github.com/mlzion/SimpleDAW/pull/49)
+
 ## v0.25.1 — Master Drum Track MD0 — ACCEPTED
 
 The owner passed all scheduled Windows live tests and corrective retests, including D63-R9 through R12. The integrated audio render verified D44. All 17 Linux x64 Release and all 17 Windows x64 Release `/MD` CTests passed on accepted commit `25ff152ffbd918ef9eba710939a4cf40730efff8`. Windows verification covered executable version, runtime imports, isolated startup and shutdown, and ZIP contents including matching source and all ten drum WAVs. [Windows run](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785) · [Accepted ZIP](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785/artifacts/15063758284)

@@ -10,6 +10,8 @@ The dated PDFs are historical reference documents. The index records subsequent 
 
 ## Current Master Specification amendment
 
+- [Mandatory Build Publication Standard](build-publication-standard.md) — owner-approved Master Design and development procedure amendment, effective 6 December 2026 for all build deliveries.
+
 - [MIDI track routing](midi-track-routing.md) — approved amendment to Master Specification sections 8 and 14. Governs Setup, both Inspectors, Piano Roll audition, MIDI import and saved-project compatibility.
 
 ## Implementation status and historical handoffs
