@@ -232,6 +232,9 @@
         gui.edit->restartPlayback();
         gui.edit->dispatchPendingUpdatesSynchronously();
         gui.settings.setValue("countInEnabled", false);
+        auto& transport = gui.edit->getTransport();
+        transport.setLoopRange({te::TimePosition{}, te::TimePosition::fromSeconds(0.5)});
+        transport.looping = true;
         press(*meter, {8, 8}, true);
         gui.play();
         click("sf-sustain");
@@ -256,9 +259,10 @@
         if (!check(energy(playing) > 0.0001 && energy(stopped) < 0.000001 && energy(replay) > 0.0001,
                    "R05 held note and sustain stop; replay is audible"))
             return false;
-        auto& transport = gui.edit->getTransport();
-        transport.setLoopRange({te::TimePosition{}, te::TimePosition::fromSeconds(0.5)});
-        transport.looping = true;
+        render(20);
+        if (!check(other->soundFontDisplay->peak[0].exchange(0.0f) > 0.000001f,
+                   "CB3 unrelated track is sounding before the switch"))
+            return false;
         unrelated = other->soundFontDisplay;
         if (!selectProgram(81) || !selectProgram(82) || !selectProgram(80) || !waitForPatch())
             return false;
@@ -268,6 +272,7 @@
                    && int(track->state.getProperty("simpleDawSoundFontProgram")) == 80 && energy(afterSwitch) > 0.000001,
                    "CB3 newest patch activates during looped playback and held notes continue"))
             return false;
+        std::fprintf(stderr, "CB3 unrelated track silence: %d/%d blocks\n", unrelatedSilent, unrelatedBlocks);
         if (!check(unrelatedBlocks > 0 && unrelatedSilent == 0,
                    "CB3 unrelated track remains audible throughout switch"))
             return false;
