@@ -25,7 +25,7 @@ simpledaw_patch_midi("${hybrid_graph}" [=[
                 const bool ordinaryMidi = track.state.getProperty ("simpleDawTrackType").toString() == "MIDI"
                                           && ! bool (track.state.getProperty ("simpleDawDrumMaster", false));
                 auto& device = in->getInputDevice();
-                const auto* midiDevice = dynamic_cast<MidiInputDevice*> (&device);
+                auto* midiDevice = dynamic_cast<MidiInputDevice*> (&device);
                 const bool hybrid = ordinaryMidi && midiDevice && device.isEnabled()
                                     && (device.getDeviceType() == InputDevice::physicalMidiDevice
                                         || HostedAudioDeviceInterface::isHostedMidiInputDevice (*midiDevice));
