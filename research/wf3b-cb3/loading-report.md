@@ -8,7 +8,7 @@ The FluidSynth default loader caches matching sample regions by file, modificati
 
 ## Hosted measurements
 
-Each row in the CSV is a fresh Debian x86-64 process using FluidSynth 2.4.4 at 48 kHz and 128 frames. The CB2 path uses one whole-bank context. The CB3 path uses the production dynamic renderer per patch with 64 voices per track. Numbers below compare selected presets from the same exact three banks tested in CB2. The 24-track varied case cycles through eight programs. File caches were uncontrolled and MuseScore was staged in RAM. Figures are rounded and represent observed results, with no physical device or app GUI involved.
+Each row in the CSV is a fresh Debian x86-64 process using FluidSynth 2.4.4 at 48 kHz and 128 frames. The CB2 path uses one whole-bank context. The CB3 path uses the production dynamic renderer per patch with 64 voices per track. Numbers below compare selected presets from the same exact three banks tested in CB2. The 24-track varied case cycles through eight programs. File caches were uncontrolled and MuseScore was staged in RAM. Figures are rounded and represent observed results, with no physical device or app GUI involved. Preparation timings exclude the worker’s first full-file content verification and the wait for the next audio block.
 
 | Bank | First instrument ready, CB2 → CB3 | First-track RSS, CB2 → CB3 | 24-track varied RSS, CB2 → CB3 | 24-track varied ready, CB2 → CB3 | CB3 new-patch preparation |
 | --- | ---: | ---: | ---: | ---: | ---: |

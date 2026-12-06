@@ -96,4 +96,3 @@ simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;]=] [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=])
-
