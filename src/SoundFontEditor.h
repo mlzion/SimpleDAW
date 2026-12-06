@@ -113,13 +113,15 @@ public:
     using Adjust = std::function<void(const std::array<double, 7>&)>;
     using Send = std::function<void(const juce::MidiMessage&)>;
 
+    static constexpr int dockHeight = 410;
+
     SoundFontEditor(juce::File folder, juce::File settingsFile, juce::File selected, int bank, int program,
                     std::array<double, 7> initial, std::shared_ptr<te::AudioTrack::SoundFontDisplay> telemetry, bool unavailable,
                     Change change, Adjust adjust, Send send, std::function<void()> closeEditor)
         : root(std::move(folder)), userSettings(std::move(settingsFile)), onSelect(std::move(change)), onAdjust(std::move(adjust)), sendMidi(std::move(send)),
           display(std::move(telemetry)), keyboard(keys, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
-        setSize(760, 365);
+        setSize(760, dockHeight);
         setOpaque(true);
         for (auto* control : std::initializer_list<juce::Component*>{
                 &libraries, &categories, &presets, &savedPresets, &favorites, &favorite, &savePreset,
@@ -128,7 +130,11 @@ public:
             addAndMakeVisible(*control);
         meter.setComponentID("sf-meter");
         keyboard.setComponentID("sf-keyboard");
+        libraries.setComponentID("sf-library");
+        categories.setComponentID("sf-category");
         presets.setComponentID("sf-program");
+        savedPresets.setComponentID("sf-presets");
+        favorites.setComponentID("sf-favorites");
         previous.setComponentID("sf-previous");
         next.setComponentID("sf-next");
         previous.setTooltip("Previous instrument");
@@ -304,19 +310,23 @@ public:
         title.setBounds(row.removeFromLeft(178));
         auditionView.setBounds(row.removeFromLeft(90).reduced(2));
         adjustmentView.setBounds(row.removeFromLeft(112).reduced(2));
-        row = area.removeFromTop(32);
-        libraries.setBounds(row.removeFromLeft(juce::jmin(170, row.getWidth() / 4)).reduced(2));
-        browse.setBounds(row.removeFromLeft(76).reduced(2));
-        categories.setBounds(row.removeFromLeft(118).reduced(2));
-        previous.setBounds(row.removeFromLeft(32).reduced(2));
-        next.setBounds(row.removeFromLeft(32).reduced(2));
-        presets.setBounds(row.removeFromLeft(260).reduced(2));
-        row = area.removeFromTop(32);
-        savedPresets.setBounds(row.removeFromLeft(155).reduced(2));
-        savePreset.setBounds(row.removeFromLeft(92).reduced(2));
-        favorites.setBounds(row.removeFromLeft(154).reduced(2));
-        favorite.setBounds(row.removeFromLeft(72).reduced(2));
-        status.setBounds(row.reduced(2));
+        auto selections = area.removeFromTop(90);
+        const int columnWidth = juce::jmin(420, (selections.getWidth() - 12) / 2);
+        auto left = selections.removeFromLeft(columnWidth);
+        auto right = selections.removeFromRight(columnWidth);
+        const auto selectionRow = [](juce::Rectangle<int>& column, juce::ComboBox& box) {
+            auto line = column.removeFromTop(30).reduced(0, 2);
+            box.setBounds(line.removeFromLeft(line.getWidth() - 110));
+            return line.withTrimmedLeft(4);
+        };
+        browse.setBounds(selectionRow(left, libraries));
+        selectionRow(left, categories);
+        auto navigation = selectionRow(left, presets);
+        previous.setBounds(navigation.removeFromLeft(navigation.getWidth() / 2).withTrimmedRight(2));
+        next.setBounds(navigation.withTrimmedLeft(2));
+        savePreset.setBounds(selectionRow(right, savedPresets));
+        favorite.setBounds(selectionRow(right, favorites));
+        status.setBounds(right.removeFromTop(30));
         auto performance = area.removeFromBottom(35);
         const int performanceWidth = (performance.getWidth() - 148) / 3;
         bend.setBounds(performance.removeFromLeft(performanceWidth).reduced(2));
@@ -612,8 +622,8 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::ComboBox libraries, categories, presets, savedPresets, favorites;
     juce::Label status, title {{}, "SoundFont Player"};
-    juce::TextButton favorite{"Favorite"}, savePreset{"Save Preset"}, browse{"Browse…"}, previous{"‹"}, next{"›"},
-        reset{"Reset to Instrument Defaults"}, close{"×"}, octaveDown{"Octave −"}, octaveUp{"Octave +"}, panic{"Panic"};
+    juce::TextButton favorite{"Favorite"}, savePreset{"Save Preset"}, browse{"Browse..."}, previous{"Prev"}, next{"Next"},
+        reset{"Reset to Instrument Defaults"}, close{"X"}, octaveDown{"Octave -"}, octaveUp{"Octave +"}, panic{"Panic"};
     juce::ToggleButton sustain{"Sustain"};
     juce::TextButton auditionView{"Audition"}, adjustmentView{"Adjustments"};
     juce::Slider velocity, bend, modulation, expression;

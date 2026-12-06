@@ -476,8 +476,9 @@ public:
                     return;
                 }
 #endif
-                if (auto* synth = trackSynth(*track))
-                    openFourOscEditor(*track, *synth);
+                if (instrumentKind(*track) == InstrumentKind::external)
+                    if (auto* synth = trackSynth(*track))
+                        synth->showWindowExplicitly();
             }
         };
         drumEditor.addChildComponent(drumPopup);
@@ -974,7 +975,7 @@ public:
         if (soundFontPanel)
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
-            const auto height = ju::jmin(365, ju::roundToInt(0.8 * timeline.getHeight()));
+            const auto height = ju::jmin(simpleDaw::SoundFontEditor::dockHeight, ju::roundToInt(0.8 * timeline.getHeight()));
             editingPanelArea.setBounds(timeline.removeFromBottom(height));
             soundFontPanel->setBounds(editingPanelArea.getLocalBounds());
             if (auto* editor = soundFontPanel->getViewedComponent())
@@ -6051,14 +6052,6 @@ private:
         updateControls();
     }
 
-    void openFourOscEditor(te::AudioTrack& track, te::Plugin& synth)
-    {
-        if (dynamic_cast<te::FourOscPlugin*>(&synth))
-            openEffectsEditor(track.itemID, synth.itemID);
-        else
-            synth.showWindowExplicitly();
-    }
-
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     void openSoundFontEditor(te::AudioTrack& track)
     {
@@ -8816,7 +8809,13 @@ private:
                 instrumentChoice.setText(trackSynth(*inspectorTrack)->getName(), ju::dontSendNotification);
             else
                 instrumentChoice.setSelectedId(int(kind), ju::dontSendNotification);
-            instrumentEdit.setEnabled(kind != InstrumentKind::none);
+            instrumentEdit.setEnabled(kind == InstrumentKind::external
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+                || kind == InstrumentKind::soundFont
+#endif
+            );
+            instrumentEdit.setTooltip(kind == InstrumentKind::fourOsc
+                ? "The dedicated Four Oscillator editor is planned" : "Open instrument editor");
         }
         if (instrumentLayoutChanged)
             resized();

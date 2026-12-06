@@ -66,7 +66,7 @@ The SoundFont Player applies selected patches and previous/next requests immedia
 
 ## WF3C MIDI Performance and Expression Editing
 
-WF3C is approved as a design direction. Schedule it after WF3B owner acceptance and before VST3 hosting. CB1 does not implement WF3C.
+WF3C is approved as a design direction. Schedule it after the dedicated Four Oscillator work and before VST3 hosting. CB1 does not implement WF3C.
 
 The Piano Roll remains the primary MIDI editor. Its Notes view retains note placement, note editing and velocity editing. Its interchangeable Expression view occupies the full note workspace and lets the user choose a performance data type. It supports drawing, including freehand drawing, selecting, moving, modifying and deleting controller events using existing SimpleDAW interaction conventions.
 
@@ -84,3 +84,21 @@ The following require design approval before implementation.
 - On-screen controller recording integration
 
 [Development plan](../tasks/wf3-development-plan.md)
+
+## WF3B CB2 refinement
+
+The SoundFont dock is 410 pixels high at the target resolution, about 12% taller than CB1. Library, Category and Instrument share aligned widths on the left. Preset and Favorite share aligned widths on the right. Audition and Adjustments share the central workspace. Performance controls and stereo metering remain accessible in both views. The Inspector keeps Four Oscillator selectable, with its editor control unavailable until the dedicated editor is implemented. [Owner CB1 results](../testing/wf3b-cb1.md#owner-results-on-f137a10) · [CB2 retest](../testing/wf3b-cb2.md)
+
+The loading study retains whole-bank playback for CB2. A future worker-based preparation design and audited bank-variation categories require owner approval for substantial changes. Existing SF2s and bank/program identities are preserved. [Loading report](../../research/wf3b-cb2/loading-report.md)
+
+## Dedicated Four Oscillator instrument development
+
+Schedule after WF3B acceptance. The aim is a useful self-contained simple synth, with a dedicated editor, intuitive synthesis controls and existing SimpleDAW conventions. Provide instrument preset save/load, stereo metering and clipping indication, and standard MIDI performance support. The initial target is 40–60 quality factory presets for bass, leads, pads, strings, brass, plucked sounds, bells, keys, vintage analog and experimental sounds. Avoid unnecessary duplication of the DAW's effects. The final specification and preset target require owner approval following the capability review. [Tracktion capability report](../../research/wf3b-cb2/four-oscillator.md)
+
+## Deferred percussion collection refinement
+
+After instrument development and VST3 integration, inventory the three libraries' percussion and retain the widest practical variety of distinct acoustic, orchestral, Latin, ethnic, electronic and special sounds. Render individual stereo WAVs in the workspace with FluidSynth and global reverb/chorus off. Preserve natural decay and appropriate level consistency and dynamics. Retain Soft, Mid and Hard variants where strike intensity changes timbre. Remove duplicates and variants that only change level. Use Master Drum filename-based categories and record library, bank, kit, MIDI note and strike intensity. Verify licensing and redistribution before delivery. Do not set an arbitrary sample-count cap. Preserve the extraction script and deliver a separate resource package. A GUI utility and Master Drum engine changes are outside this refinement. No extraction occurs during CB2.
+
+## Updated development sequence
+
+WF3B CB2 and acceptance → dedicated Four Oscillator instrument development → WF3C MIDI performance and expression editing → VST3 instrument/effect hosting and editor integration → SoundFont percussion collection. Existing deferred features and timing and physical-device qualification stay tracked. [Development plan](../tasks/wf3-development-plan.md)

@@ -6,7 +6,7 @@
             return condition;
         };
         const auto pump = [](int ms = 45) { ju::MessageManager::getInstance()->runDispatchLoopUntil(ms); };
-        gui.setBounds(20, 20, 1200, 840);
+        gui.setBounds(0, 0, 1920, 1080);
         gui.addToDesktop(0);
         const ju::ScopeGuard removePeer { [&] { gui.removeFromDesktop(); } };
         gui.setVisible(true);
@@ -24,8 +24,9 @@
             return false;
         gui.instrumentEdit.triggerClick();
         pump();
-        if (!check(gui.effectsEditor.isOpen() && change(InstrumentKind::none)
-                   && !trackSynth(*track) && change(InstrumentKind::soundFont), "R01 edit, remove and replace instrument"))
+        if (!check(!gui.instrumentEdit.isEnabled() && !gui.effectsEditor.isOpen()
+                   && change(InstrumentKind::none) && !trackSynth(*track) && change(InstrumentKind::soundFont),
+                   "R01 Four Oscillator stays playable without a generic effects editor; remove and replace instrument"))
             return false;
         gui.instrumentEdit.triggerClick();
         pump();
@@ -33,6 +34,26 @@
         if (!check(editor && !trackSynth(*track), "R01 SoundFont editor from Instrument section"))
             return false;
         const auto control = [&](const char* id) { return editor->findChildWithID(id); };
+        const auto column = [&](std::initializer_list<const char*> ids) {
+            const ju::Component* previous = nullptr;
+            for (const auto* id : ids)
+            {
+                const auto* box = control(id);
+                if (!box || box->getWidth() <= 0 || !editor->getLocalBounds().contains(box->getBounds())
+                    || (previous && (box->getX() != previous->getX() || box->getWidth() != previous->getWidth()
+                                     || box->getY() < previous->getBottom())))
+                    return false;
+                previous = box;
+            }
+            return true;
+        };
+        if (!check(gui.getWidth() == 1920 && gui.getHeight() == 1080
+                   && editor->getHeight() == simpleDaw::SoundFontEditor::dockHeight
+                   && column({"sf-library", "sf-category", "sf-program"})
+                   && column({"sf-presets", "sf-favorites"})
+                   && control("sf-library")->getRight() < control("sf-presets")->getX(),
+                   "R06 1920x1080 dock height and two aligned selector columns"))
+            return false;
         const auto click = [&](const char* id) {
             if (auto* button = dynamic_cast<ju::Button*>(control(id)))
                 button->triggerClick();

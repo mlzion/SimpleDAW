@@ -425,14 +425,6 @@ private:
 
     static const std::vector<Definition>* parameterDefinitions(te::Plugin& plugin)
     {
-        static const std::vector<Definition> fourOsc {
-            { "ampAttack", "ampAttack" }, { "ampDecay", "ampDecay" },
-            { "ampSustain", "ampSustain" }, { "ampRelease", "ampRelease" },
-            { "ampVelocity", "ampVelocity" }, { "filterFreq", "filterFreq" },
-            { "filterResonance", "filterResonance" }
-        };
-        if (dynamic_cast<te::FourOscPlugin*>(&plugin))
-            return &fourOsc;
         static const std::vector<Definition> reverb {
             { "room size", te::IDs::roomSize, Display::percent }, { "damping", te::IDs::damp, Display::percent },
             { "width", te::IDs::width, Display::percent }, { "wet level", te::IDs::wet },
@@ -770,7 +762,7 @@ private:
             factory("factory.tight-drums.v1", "Tight Drums", { -35, 12, 1, 85 });
             factory("factory.guitar-pauses.v1", "Guitar Pauses", { -46, 10, 2, 175 });
         }
-        else
+        else if (dynamic_cast<te::ReverbPlugin*>(&plugin))
         {
             factory("factory.small-room.v1", "Small Room", { 0.25f, 0.6f, 0.7f, 0.11f, 0.5f, 0 });
             factory("factory.large-room.v1", "Large Room", { 0.65f, 0.45f, 0.9f, 0.16f, 0.5f, 0 });

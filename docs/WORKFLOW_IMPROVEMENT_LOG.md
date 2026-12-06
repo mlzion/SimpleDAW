@@ -77,3 +77,14 @@ CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. 
 | WF3C MIDI Performance and Expression Editing | Design direction approved. Schedule after WF3B acceptance and before VST3 hosting. Recording and aftertouch details require further approval. |
 
 [CB1 owner retest](testing/wf3b-cb1.md) · [Development plan](tasks/wf3-development-plan.md)
+
+## WF3B CB2 and subsequent refinement
+
+| Work package | Decision |
+| --- | --- |
+| WF3B CB2 | CB1 owner accepted R02–R05 and R07, with R01 and R06 partial. Retest the corrected layout and editor routing and complete SF01–SF11. |
+| Four Oscillator | Dedicated synth development follows WF3B acceptance. Owner approval gates the final specification and preset target. |
+| WF3C and VST3 | Schedule Expression editing after the synth, followed by instrument and effect hosting with plugin editor integration. |
+| SoundFont percussion collection | Approved future workspace extraction and separate resource package after instrument development and VST3 integration. |
+
+[CB2](testing/wf3b-cb2.md) · [Master Design](specifications/wf3-soundfont-player.md#updated-development-sequence)

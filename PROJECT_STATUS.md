@@ -1,12 +1,16 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF3B Corrective Build 2
+
+The owner passed CB1 R02–R05 and R07 on f137a10. R01 and R06 were partial. CB2 refines the SoundFont layout and removes the misleading Four Oscillator Effects Editor route. WF3B remains open for CB2 and SF01–SF11. Whole-bank loading remains in use. The count-in investigation and physical-device qualification remain open. [CB1 owner results](docs/testing/wf3b-cb1.md#owner-results-on-f137a10) · [CB2 retest](docs/testing/wf3b-cb2.md)
+
 ## v0.26.4 — WF3B Corrective Build 1
 
 The owner suspended initial WF3B acceptance. CB1 application revision `f137a1091475300acc994b015e2aa78109833e89` passed R01–R07 in the hosted GUI-to-engine test and all 26 Ubuntu 22.04 regressions. The packaged AppImage passed SoundFont and RAT checks. WF3B awaits owner retest. Physical device qualification and the intermittent hosted count-in discrepancy remain open. [CB1 acceptance record](docs/testing/wf3b-cb1.md) · [GitHub acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB1.zip) · [Initial WF3B evidence](docs/testing/wf3b-soundfont-player.md)
 
 ## WF3C MIDI Performance and Expression Editing
 
-The owner approved the design direction for Piano Roll Notes and Expression views and controller recording while notes play. Schedule WF3C after WF3B acceptance and before VST3 hosting. Detailed recording and editing rules require further approval. [Master Design](docs/specifications/wf3-soundfont-player.md#wf3c-midi-performance-and-expression-editing) · [Development plan](docs/tasks/wf3-development-plan.md)
+The owner approved the design direction for Piano Roll Notes and Expression views and controller recording while notes play. Schedule WF3C after dedicated Four Oscillator development and before VST3 hosting. Detailed recording and editing rules require further approval. [Master Design](docs/specifications/wf3-soundfont-player.md#wf3c-midi-performance-and-expression-editing) · [Development plan](docs/tasks/wf3-development-plan.md)
 
 ## v0.26.4 — WF3A SoundFont qualification
 

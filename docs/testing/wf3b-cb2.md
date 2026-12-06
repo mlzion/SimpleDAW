@@ -1,0 +1,12 @@
+# WF3B CB2 Linux owner retest
+
+Use the same SoundFonts folder and existing SF2s. Record PASS, FAIL or BLOCKED. Give the patch/library and audio configuration for any issue.
+
+1. **CB2-01 / R01** — Switch among None, Four Oscillator and SoundFont Player in the Inspector. Verify Four Oscillator still plays and saves, and its Edit control is disabled. Verify the SoundFont Edit button opens its own editor and the Effects section still opens real effect editors.
+2. **CB2-02 / R06** — At 1920×1080, check the taller dock, equal-width Library, Category and Instrument boxes on the left, and equal-width Preset and Favorite boxes on the right. Check Browse, Prev, Next, Save Preset, Favorite and Linux button text.
+3. **CB2-03 / R02–R05, R07** — Alternate Audition and Adjustments. Confirm controls and stereo/clipping meters still work, patch selection is immediate, Stop clears sustain and active notes, and X closes the editor.
+4. **CB2-04** — Try the existing three libraries. Note observed startup and patch-switching times, paths, and any interruption. The loading report describes the hosted comparison and future recommendation.
+
+Complete [SF01–SF11](wf3b-cb1.md#original-acceptance-checklist) after the corrections. WF3B remains unaccepted pending owner verification. Physical-device qualification and intermittent hosted count-in timing remain open.
+
+[SoundFont loading benchmark](../../research/wf3b-cb2/loading-report.md) · [Four Oscillator capability report](../../research/wf3b-cb2/four-oscillator.md)

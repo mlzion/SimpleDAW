@@ -34,3 +34,17 @@ The intermittent hosted count-in discrepancy and physical-device timing and MIDI
 The Ubuntu 22.04 x86-64 build at `f137a1091475300acc994b015e2aa78109833e89` passed 26/26 regression checks. The AppImage passed its SoundFont and RAT checks in extract-and-run mode and the executable's highest glibc import is `GLIBC_2.35`. The source archive matched all 298 application entries by content or symlink target and executable bit. [GitHub acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB1.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB1.zip.sha256) · [Exact source](https://github.com/mlzion/SimpleDAW/commit/f137a1091475300acc994b015e2aa78109833e89)
 
 R01–R07 passed using hosted Tracktion audio at 48 kHz and 128 frames and an X11 GUI fixture. Widget input produced measurable audio changes for all seven adjustments. The fixture measured both displayed meter channels for clip playback, simulated live MIDI and keyboard audition, drove the overload indicator with a clipping chord, and reset it by clicking the meter. It exercised immediate selection and navigation, the shared editor area and titlebar, same-bank switching during playback, and silence followed by audible replay after Stop. Cross-library listening and physical hardware qualification remain owner and device checks. [Corrective verification](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/Corrective-Verification.txt) · [Owner checklist](https://raw.githubusercontent.com/mlzion/SimpleDAW/907b8fcc66a49ef891997857ba289f123394e908/Owner-Acceptance.md)
+
+## Owner results on f137a10
+
+| ID | Result | Owner finding |
+| --- | --- | --- |
+| R01 | PARTIAL | Instrument selection works. The Four Oscillator editor is inappropriate for the synth. |
+| R02 | PASS | Instrument adjustment sliders. |
+| R03 | PASS | Metering and clipping. |
+| R04 | PASS | Immediate instrument selection. |
+| R05 | PASS | Stuck notes resolved. |
+| R06 | PARTIAL | Improved layout requires further refinement. |
+| R07 | PASS | Editor closing. |
+
+WF3B remains open for CB2 and SF01–SF11. [CB2 retest](wf3b-cb2.md)
