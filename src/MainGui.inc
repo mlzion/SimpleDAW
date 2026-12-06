@@ -2340,6 +2340,8 @@ public:
         if (!otherClip)
             return false;
         otherClip->getSequence().addNote(72, te::BeatPosition{}, te::BeatDuration::fromBeats(1), 100, 0, nullptr);
+        clip = nullptr;
+        otherClip = nullptr;
         gui.edit->markAsChanged();
         if (!gui.save())
             return false;
