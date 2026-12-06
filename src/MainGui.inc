@@ -2433,8 +2433,8 @@ public:
             return gui.edit->simpleDawLiveMidiTarget.load(std::memory_order_relaxed);
         };
         if (!input || liveTarget() != unarmedTrack.getRawID()
-            || input->setTarget(recordingTrack, false, nullptr, 0).failed()
-            || input->setTarget(unarmedTrack, false, nullptr, 0).failed())
+            || !input->setTarget(recordingTrack, false, nullptr, 0)
+            || !input->setTarget(unarmedTrack, false, nullptr, 0))
         {
             std::fprintf(stderr, "WF3B: selected MIDI target or hosted input assignment failed\n");
             return false;
