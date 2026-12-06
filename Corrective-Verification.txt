@@ -1,0 +1,45 @@
+Ubuntu 22.04 x86-64, Xvfb 1920×1080, hosted audio and simulated live MIDI.
+Application revision 13b012fb7c48324479fcf32d120159086369873d
+100% tests passed, 0 tests failed out of 26
+WF3B CB1 R01 select Four Oscillator — PASS
+WF3B CB1 R01 Four Oscillator stays playable without a generic effects editor; remove and replace instrument — PASS
+WF3B CB1 R01 SoundFont editor from Instrument section — PASS
+WF3B CB1 R06 1920x1080 dock height and two aligned selector columns — PASS
+WF3B CB1 R04 combo selection applies — PASS
+WF3B CB1 R04 next and previous apply — PASS
+WF3B CB1 R06 audition keyboard receives pointer input — PASS
+WF3B CB1 R03 virtual keyboard drives both displayed meters — PASS
+WF3B CB1 R06 interchangeable views with persistent performance controls — PASS
+WF3B CB1 R02 gain slider receives pointer input — PASS
+WF3B CB1 R02 gain slider pointer changes its value — PASS
+CB1 adjustment 0: baseline energy 0.587550 adjusted 0.002339 delta 0.515745
+WF3B CB1 R02 slider measurably changes rendered audio — PASS
+CB1 adjustment 1: baseline energy 0.587550 adjusted 0.520072 delta 0.024570
+WF3B CB1 R02 slider measurably changes rendered audio — PASS
+CB1 adjustment 2: baseline energy 0.587550 adjusted 0.786871 delta 0.106462
+WF3B CB1 R02 slider measurably changes rendered audio — PASS
+CB1 adjustment 3: baseline energy 0.587550 adjusted 0.639887 delta 0.508788
+WF3B CB1 R02 slider measurably changes rendered audio — PASS
+CB1 adjustment 4: baseline energy 0.587550 adjusted 0.235848 delta 0.163715
+WF3B CB1 R02 slider measurably changes rendered audio — PASS
+CB1 adjustment 5: baseline energy 0.587550 adjusted 0.047758 delta 0.300285
+WF3B CB1 R02 slider measurably changes rendered audio — PASS
+CB1 adjustment 6: baseline energy 0.591637 adjusted 1.046455 delta 1.584609
+WF3B CB1 R02 slider measurably changes rendered audio — PASS
+WF3B CB1 R03 MIDI clip drives both displayed meters — PASS
+WF3B CB1 R03 overload latches and clears by meter click — PASS
+WF3B CB1 R05 held note and sustain stop; replay is audible — PASS
+WF3B CB1 CB3 unrelated track is sounding before the switch — PASS
+WF3B CB1 CB3 newest patch activates during looped playback and held notes continue — PASS
+CB3 unrelated track silence: 0/39 blocks
+WF3B CB1 CB3 unrelated track stays audible between loop boundaries during switch — PASS
+WF3B CB1 CB3 loop wraps after switching — PASS
+WF3B CB1 R08 category browse queues no sample load — PASS
+WF3B CB1 R07 X closes the docked editor — PASS
+WF3B CB1 R08 reopen retains category and instrument without loading — PASS
+WF3B CB1 R08 another track defaults to All — PASS
+WF3B CB1 R08 independent categories and instrument survive project reopening — PASS
+WF3B CB1 R03 hosted live MIDI displayed stereo meter — PASS
+GLIBC_2.35
+Packaged SoundFont and RAT checks passed.
+13b012fb7c48324479fcf32d120159086369873d: 309 application entries match the Git archive
