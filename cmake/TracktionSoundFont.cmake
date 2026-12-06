@@ -97,26 +97,3 @@ simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=])
 
-# Graph preparation is already outside this lock. Retire the old graph after
-# the swap so a SoundFont worker join or sample reclamation cannot hold it.
-set(soundfont_player "${tracktion_SOURCE_DIR}/modules/tracktion_graph/tracktion_graph/tracktion_MultiThreadedNodePlayer.cpp")
-file(READ "${soundfont_player}" soundfont_player_text)
-set(soundfont_swap_old [=[
-    // Then swap the storage under the lock so the old Node isn't being processed whilst it is deleted
-    const std::lock_guard<RealTimeSpinLock> lock (preparedNodeMutex);
-    preparedNode = std::move (newPreparedNode);]=])
-set(soundfont_swap_new [=[
-    decltype(preparedNode) retired;
-    {
-        const std::lock_guard<RealTimeSpinLock> lock (preparedNodeMutex);
-        retired = std::exchange (preparedNode, std::move (newPreparedNode));
-    }]=])
-string(FIND "${soundfont_player_text}" "${soundfont_swap_new}" soundfont_swap_already)
-if(soundfont_swap_already EQUAL -1)
-    string(FIND "${soundfont_player_text}" "${soundfont_swap_old}" soundfont_swap_anchor)
-    if(soundfont_swap_anchor EQUAL -1)
-        message(FATAL_ERROR "SoundFont graph retirement requires the pinned Tracktion source")
-    endif()
-    string(REPLACE "${soundfont_swap_old}" "${soundfont_swap_new}" soundfont_player_text "${soundfont_player_text}")
-    file(WRITE "${soundfont_player}" "${soundfont_player_text}")
-endif()

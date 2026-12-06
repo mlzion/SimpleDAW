@@ -16,6 +16,11 @@
         auto* track = gui.actionTrack();
         if (!track)
             return false;
+        gui.addTrack(true);
+        auto* other = gui.actionTrack();
+        if (!other || other == track)
+            return false;
+        gui.selectTrack(gui.visibleTracks().indexOf(track));
         const auto change = [&](InstrumentKind kind) {
             gui.instrumentChoice.setSelectedId(int(kind), ju::sendNotificationSync);
             return instrumentKind(*track) == kind;
@@ -214,10 +219,6 @@
             clip->getSequence().addNote(note, te::BeatPosition{}, te::BeatDuration::fromBeats(3), 127, 0, nullptr);
         first->setValue(12, ju::sendNotificationSync);
         clip = nullptr;
-        gui.addTrack(true);
-        auto* other = gui.actionTrack();
-        if (!other || other == track)
-            return false;
         for (const auto* key : {"simpleDawSoundFontFile", "simpleDawSoundFontRelative",
                                 "simpleDawSoundFontSHA256", "simpleDawSoundFontBank"})
             other->state.setProperty(key, track->state.getProperty(key), nullptr);
@@ -272,6 +273,7 @@
             return false;
         unrelated.reset();
         render(220);
+        pump();
         if (!check(transport.isPlaying() && transport.getPosition().inSeconds() < 0.52,
                    "CB3 loop wraps after switching"))
             return false;
@@ -290,9 +292,26 @@
         auto* reopened = gui.soundFontPanel->getViewedComponent();
         auto* reopenedCategories = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-category"));
         auto* reopenedPrograms = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-program"));
-        return check(reopenedCategories && reopenedCategories->getSelectedId() == 2
+        if (!check(reopenedCategories && reopenedCategories->getSelectedId() == 2
             && reopenedPrograms && reopenedPrograms->getText().endsWith("(0/80)")
             && track->soundFontDisplay->request.load() == generation,
-            "R08 reopen retains category and instrument without loading");
+            "R08 reopen retains category and instrument without loading"))
+            return false;
+        gui.openSoundFontEditor(*other);
+        auto* secondCategory = dynamic_cast<ju::ComboBox*>(
+            gui.soundFontPanel->getViewedComponent()->findChildWithID("sf-category"));
+        if (!check(secondCategory && secondCategory->getSelectedId() == 1, "R08 another track defaults to All"))
+            return false;
+        secondCategory->setSelectedId(130, ju::sendNotificationSync);
+        const auto firstID = track->itemID, secondID = other->itemID;
+        if (!gui.save())
+            return false;
+        gui.setProject(te::loadEditFromFile(gui.engine, project), project);
+        const auto* firstTrack = gui.trackForID(firstID);
+        const auto* secondTrack = gui.trackForID(secondID);
+        return check(firstTrack && secondTrack && int(firstTrack->state.getProperty("simpleDawSoundFontCategory")) == 2
+            && int(secondTrack->state.getProperty("simpleDawSoundFontCategory")) == 130
+            && int(firstTrack->state.getProperty("simpleDawSoundFontProgram")) == 80,
+            "R08 independent categories and instrument survive project reopening");
     }
 
