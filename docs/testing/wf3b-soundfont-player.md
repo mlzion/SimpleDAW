@@ -31,3 +31,9 @@ The first hosted application test saved and reopened a project, rendered its Sou
 FluidR3 GM, GeneralUser GS and MuseScore General HQ can be acquired independently using the upstream links in the [WF3A licensing audit](../../research/wf3a/libraries.md). Extract the SF2 into the configured SoundFonts folder. Reuse that folder when updating SimpleDAW.
 
 The intermittent hosted count-in discrepancy remains an open qualification item. Passing a retry does not close it. [Original acceptance record](wf5c6b1-rat-pilot.md)
+
+### Recorded development checks
+
+Application revision `82d91f6480e572da3b724c9483876e270f8560f3` passed 26/26 hosted Linux CTests on Debian 13 x86-64 with GCC 14.2, Xvfb and FluidSynth 2.4.4. The application test reopened a two-instrument project, opened its Inspector editor, exported audible audio, then verified missing-bank silence. It passed five consecutive runs on the preceding revision after correcting test fixture lifetime. An earlier integration run reproduced the count-in discrepancy with 752 callbacks against 751 expected.
+
+The development executable imports glibc 2.38 symbols. The existing Ubuntu 22.04 AppImage target uses glibc 2.35. Production packaging, the remaining interface controls and performance qualification are open.
