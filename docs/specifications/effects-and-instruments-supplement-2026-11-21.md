@@ -75,3 +75,71 @@ Develop E1 in an isolated branch and PR while Windows UAT proceeds separately. D
 ## 10. Open questions / deferred reviews
 PENDING: actual Tracktion effect API inventory; reverb parameter mapping and Plate viability; exact preset parameter values; GUI layout details; LFO+automation arithmetic and bounds; amp and instrument exact DSP/assets/licenses; how user presets are stored; full effect-chain multi-instance behavior.
 DEFERRED: Review 6 EQ and detailed controls for compressor, limiter, and other effects until E1 foundation is tested.
+
+## WF5B and WF5C Master Design amendment
+
+The owner accepts the WF5A research and approves the revised development roadmap. WF5B prioritizes Tracktion native DSP, pinned JUCE and existing bundled dependencies. Clean Boost, Soft Overdrive, Mid-Boost Overdrive, Hard Distortion and Fuzz are part of the effects development inventory. ySFX research is retained for future reference. Production ySFX integration, a custom DSP architecture and independent plugin development are deferred. [WF5A research](../research/wf5a-runtime-qualification.md)
+
+The accepted Effects Editor refinement uses reusable JUCE controls in the existing slide-up workspace and Inspector flow. Use wide bars approximately 24–32 logical pixels tall, outlined hollow rectangular handles initially, colored value fill, centered titles above, direct numerical entry and centered unit-bearing readouts below, double-click reset, consistent typography and spacing, state styling, and common preset and bypass controls. Support logarithmic and bipolar scaling. Apply the design to the existing Compressor and Reverb first and obtain live owner acceptance before expanding the library. Design for reuse by future amp, instrument and mixer surfaces. Use efficient event-driven rendering. Final dimensions, spacing and colors remain subject to live acceptance. [WF5B implementation plan for review](../tasks/wf5b-native-effects-plan.md)
+
+WF5C planning limits the curated amplifier library to four to six models. The five approved sound targets for planning are **American Clean**, **British Plexi**, **British Class A**, **Modern High Gain**, and **Vintage Bass**. Plan one common cabinet IR system independently selectable from the amp model, with cabinet bypass. Model implementation, licensing, IR assets and performance qualification remain WF5C decisions. External VST3 support is the next major priority after amplifier development. This sequence preserves existing VST3 behavior.
+
+Linux leads development and acceptance, with Windows compatibility retained. W21, W24, deferred WF3 and existing carry-forward requirements remain in scope for their assigned work. WF5B production coding starts after review and approval of its implementation plan.
+
+### WF5B Batch 1 production decision
+
+The owner approves vertical sliders, editable readouts, validation, default reset, bypass editing and Undo/Redo in the existing slide-up Effects Editor. Batch 1 covers Compressor and Reverb. Factory and app-wide user presets use a common interface. Factory presets are protected, modified settings are indicated, project values persist independently of preset availability, and applying a preset uses one Undo transaction.
+
+The global meter standard uses vertical input/output meters in the Effects Editor, horizontal meters in the Inspector and existing track meter layouts. Share dBFS scaling and response. Use green, amber and red segments, latched overload with click reset, a 0 dBFS reference, and readable scales and peaks where space permits. Take effect measurements at each side of the selected insert, with dry passthrough reflected in bypass. Display actual compressor attenuation before makeup gain. Future Limiter and Noise Gate use gain-reduction and activity feedback respectively. Publish peaks from audio without calling GUI, blocking or allocating. Poll the visible editor at about 25 Hz.
+
+The owner approves the proposed effect ranges, defaults and initial sample-domain Limiter. Investigate optional Gate Hold and Free/Sync Delay during their respective later batches. Package Batch 1 for Linux live acceptance before expanding the effects library. Windows CI and merges require separate authorization.
+
+### WF5B Batch 1 CB1 refinement
+
+The original Batch 1 application passed 16/16 live owner checks on `002f3db`. CB1 keeps its functional acceptance and adds a slow yellow bypass flash, gray bypassed Inspector rows, and one Effects Editor header row with left title, centered preset controls, and right bypass and Close controls. The Inspector uses standardized horizontal Track and Item sliders and a thicker horizontal track meter. Timeline meter dimensions stay the same. Effects Editor sliders and per-insert meters are vertical. Future amplifier editors use vertical sliders and meters; instrument editors reuse the controls and select metering appropriate to the instrument. Future Mixer meters are vertical. [GUI standards](../architecture.md#wf5b-shared-parameter-and-meter-standards) · [CB1 retest](../testing/wf5b-batch1-cb1.md)
+
+
+### WF5B Batch 2 native inserts
+
+The 11/11 Linux TC1 owner result makes application commit `8acd05e68b3c368893f90d63fecba94d6305ed9d` the accepted baseline. Batch 2 expands the insert menu with Tracktion Parametric EQ and JUCE Limiter and Noise Gate. All three share the accepted editor, app-wide presets and insert metering. The independent Inspector track EQ retains its existing layout and DSP path. Effects copy and paste use separate insert identities and the eight-insert limit.
+
+Parametric EQ exposes two shelves and two bells with logarithmic frequency, bipolar gain and Q. The Limiter is sample-domain with automatic makeup and actual compression-stage reduction. Noise Gate exposes attenuation feedback. The initial Gate has threshold, ratio, attack and release. [Batch 2 parameter and acceptance plan](../tasks/wf5b-native-effects-plan.md#batch-2-implementation)
+
+
+### WF5B Combined Batch 3/4
+
+Batch 2 passed 14/14 owner checks on Linux. The owner approved one combined Batch 3/4 production and acceptance cycle for native Delay, Chorus, Clean Boost, three named overdrive/distortion modes and Fuzz. The seven inserts use the established shared control, preset, metering and project state paths. Individual effect copy and paste remain available. The free-time Delay ships first. The owner will review the combined Linux package before further library work. [Scope and implementation](../tasks/wf5b-native-effects-plan.md#combined-batch-34) · [Combined checks](../testing/wf5b-combined-3-4.md)
+
+
+### WF5B final acceptance and WF5C research
+
+WF5B closed on `0b459513e44e72f372efd93b1191e6000560cf3b` with 12/12 PASS and all twelve native effects accepted. Delay decay follows Feedback and the Chorus Centre Delay control passed. The owner reported no outstanding defects. Individual effect copy and paste remain available pending further evaluation. The five approved WF5C amplifier targets and one independently selectable and bypassable cabinet per amp remain the design scope. WF5C research proposes American Clean as the first reference insert, shared JUCE convolution and a rights-cleared factory audition set. Production remains subject to separate authorization. [Acceptance](../testing/wf5b-combined-3-4.md#final-owner-result--1212-pass) · [Research](../research/wf5c-amplifier-research.md)
+
+
+### WF5C American Clean pilot
+
+The owner approved American Clean and shared cabinet infrastructure for production qualification. One amplifier with its cabinet is one insert. The accepted Effects Editor provides the seven amp controls and a dedicated cabinet control row. Modelled 1×12 is the default. User WAVs remain project-managed for offline operation, with cabinet-only bypass and explicit relink. The other four amplifier models await a separate gate. [Pilot specification and acceptance](../testing/wf5c-pilot.md)
+
+
+### WF5C2 comparison
+
+The owner accepted American Clean and authorized a British Plexi A/B and qualified pedal alternatives. The shared cabinet remains one insert with the amp and retains independent selection and bypass. Native A remains available. CC0 captured cabinets are identified separately from modelled cabinets. The 24-track limit remains, and 24 concurrent amplifiers are a stress case. [DSP, provenance and acceptance](../testing/wf5c2-comparison.md)
+
+
+### WF5C3 production amplifier completion
+
+The owner accepted native American Clean and British Plexi, approved native JUCE for the remaining amps, and deferred circuit-informed stomp box modeling. The five amp types share the accepted Effects Editor, cabinet processing, project media and preset behavior and each occupies one insert slot. Preserve the 24 user-track limit excluding Drum Master and eight user audio inserts per track. New Plexi instances select the captured Marshall 1960AX. Saved cabinet selections and the historical implicit modeled Plexi choice remain stable. Existing WF5C2 B markers are preserved with labeled latency-aligned dry playback and explicit undoable conversion. B presets stay available to the archived comparison build while the production editor labels them unavailable. [WF5C3 controls, behavior and checks](../testing/wf5c3-amplifiers.md) · [Development plan](README.md#deferred-circuit-informed-stomp-box-modeling)
+
+
+### WF5C3 owner baseline and WF5C4 research boundary
+
+The owner accepted AC01–AC10 on `8f4e78546ba4e22ce4b2eba45ad18e05fe22a881`. All five native amplifiers remain the production library. Standalone gain pedal voicing remains deferred. WF5C4 authorizes only research and an isolated headless NAM benchmark. Any future NAM insert or factory capture requires separate authorization and a model-specific redistribution audit. [Owner record](../testing/wf5c3-amplifiers.md#final-owner-acceptance--1010-pass) · [Feasibility report](../research/wf5c4-nam-a2.md)
+
+
+### WF5C5 native modulation
+
+The owner accepted WF5C4 research, deferred NAM Player and parametric neural modeling indefinitely, and prefers continuously adjustable effects. WF5C5 adds six native modulation effects and optional Free/Sync for Delay, Chorus and LFO modulation. Keep legacy Free values, stable state identifiers, existing editor and meter conventions, the native amp/cabinet system and accepted track and insert limits. The later WF5C6A/B sequence separates circuit-based research and owner-approved production implementation. [Specifications and verification](../testing/wf5c5-modulation.md) · [Development plan](README.md#deferred-circuit-informed-stomp-box-modeling)
+
+## WF5C6B1 closeout and WF3 priority
+
+Retain RAT-Style Distortion on the owner-accepted build. Defer all other classic stomp-box development. WF3 moves ahead of WF5D, and VST3 development remains deferred. [Acceptance](../testing/wf5c6b1-rat-pilot.md#final-owner-acceptance--r01r10-pass) · [WF3 Master Design](wf3-soundfont-player.md)

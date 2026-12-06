@@ -5,6 +5,7 @@ SimpleDAW's original code is AGPL-3.0-only. The following notices record the pin
 - JUCE 8.0.6 at `19edd538429c93d277bf95b55aaa7e3eb545f951` is used under [AGPLv3](LICENSE). JUCE module files carry their respective upstream copyright notices.
 - Tracktion Engine v3.2.0 at `0a5f4e6a5f53d09c89b414a44386a12df7fa1ec6` is used under [GPLv3](LICENSES/GPL-3.0-only.txt). Copyright Tracktion Software Corporation and contributors.
 - The pinned Steinberg VST3 SDK uses [GPLv3](LICENSES/GPL-3.0-only.txt) for files covered by its dual-licence grant. Copyright (c) 2024 Steinberg Media Technologies GmbH. The pinned SDK also supplies BSD-style licence texts in base and public.sdk, reproduced below. Individual SDK files can carry other embedded notices.
+- The Linux SoundFont renderer uses FluidSynth 2.4.4 as a shared library under LGPL 2.1 or later. The AppImage includes its upstream LICENSE and AUTHORS and the matching source archive includes its pinned source. The AppImage can be extracted to replace the local shared library. [Pinned FluidSynth source](https://github.com/FluidSynth/fluidsynth/tree/8a76c4f8c1cfa1476bbb3106dbfae5a6fc047fff)
 - SoundTouch is enabled. Copyright Olli Parviainen. Its pinned headers grant [LGPL 2.1 or later](LICENSES/LGPL-2.1-or-later.txt). See the [pinned header](https://github.com/Tracktion/tracktion_engine/blob/0a5f4e6a5f53d09c89b414a44386a12df7fa1ec6/modules/tracktion_engine/3rd_party/soundtouch/include/SoundTouch.h).
 - JUCE's independent JPEG Group library uses the IJG licence. This software is based in part on the work of the Independent JPEG Group.
 - Tracktion's vendor inventory lists rpmalloc (public domain), expected (CC0), NanoRange and crill (BSL-1.0), doctest, magic_enum, farbot and MPMCQueue (MIT), ConcurrentQueue (BSD/BSL), libsamplerate (BSD-2-Clause), and CHOC (ISC). See the [pinned inventory](https://github.com/Tracktion/tracktion_engine/blob/0a5f4e6a5f53d09c89b414a44386a12df7fa1ec6/README.md#license) and the source file notices. The notice collection includes upstream texts for some components present in the source tree that may be disabled in this build.
@@ -1605,3 +1606,19 @@ HarfBuzz includes generated Unicode 16.0.0 and Emoji 16.0 data. Copyright © 202
 ### SheenBidi
 
 Copyright (C) 2014–2018 Muhammad Tayyab Akram. The Apache 2.0 text is reproduced above. [Pinned source notice](https://github.com/juce-framework/JUCE/blob/19edd538429c93d277bf95b55aaa7e3eb545f951/modules/juce_graphics/unicode/sheenbidi/Headers/SheenBidi.h)
+
+
+## Embedded factory cabinet impulse responses
+
+The nine `modelled_*.wav` cabinet IRs are generated assets by Yves Vogl, Basilica Audio, dedicated under CC0 1.0 Universal. They are synthetic cabinet models. The asset-specific grant, exact filenames and SHA-256 hashes are retained in `assets/CabinetIR` and the Linux AppImage documentation. [Pinned Nave asset directory](https://github.com/basilica-audio/Nave/tree/f1d1279d64983e1788b39126bd58ce29b6a67846/resources/irs)
+
+
+The archived WF5C2 build includes the MIT-licensed Airwindows LeadAmp extraction and Density, Drive and Fracture derived stages from revision `3db867bb543dc19a334e77736873a3010e7ffa97`. Its MIT notice remains in the accepted WF5C2 source and AppImage. WF5C3 distributes five captured cabinet WAVs under Jester Dyne Productions' pack-specific CC0 dedication. [Captured assets](assets/CabinetIR/captured/PROVENANCE.md)
+
+## RAT-style distortion circuit
+
+- BYOD MouseDrive circuit and its Wright Omega provider, Chowdhury DSP, commit `1cf22b6ac802b9dc33cfc9f8dd6af5b3c3e40bc9`. The production extraction uses BYOD's GNU GPL v3 grant. The adapted circuit preserves the upstream topology and equations. Its include paths, namespace and ownership declarations are adapted for SimpleDAW. [Upstream source and license](https://github.com/Chowdhury-DSP/BYOD/tree/1cf22b6ac802b9dc33cfc9f8dd6af5b3c3e40bc9)
+- chowdsp_wdf headers, Chowdhury-DSP, commit `7a3c85e47346af7765c23c8855b032f6c0bcdedb`, BSD-3-Clause. The headers retain Stefano D'Angelo's Wright Omega MIT notice. [Upstream source and license](https://github.com/Chowdhury-DSP/chowdsp_wdf/tree/7a3c85e47346af7765c23c8855b032f6c0bcdedb)
+- math_approx headers, jatinchowdhury18, commit `0c68d4d17242d707ba07fa7f1901692b7ed72d58`, BSD-3-Clause. [Upstream source and license](https://github.com/Chowdhury-DSP/math_approx/tree/0c68d4d17242d707ba07fa7f1901692b7ed72d58)
+
+The GNU GPL v3 and GNU AGPL v3 combination is permitted by section 13 of both licenses. The original terms continue to apply to their respective parts. `LICENSES/Rat` contains the retained notices, and the matching corresponding source contains the vendored headers and the production adapter.

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.25.1 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.26.4 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -15,7 +15,16 @@ FetchContent_MakeAvailable(juce tracktion)
 include(cmake/JuceDeviceSelector.cmake)
 include(cmake/RestoreTracktionOverlap.cmake)
 include(cmake/TracktionLiveMidi.cmake)
+include(cmake/TracktionHybridMidi.cmake)
+include(cmake/TracktionSoundFont.cmake)
+include(cmake/TracktionEffectMeter.cmake)
 include(cmake/TracktionDrumMaster.cmake)
+include(cmake/TracktionLinuxAudio.cmake)
+include(cmake/TracktionLoopStart.cmake)
+include(cmake/TracktionProjectMedia.cmake)
+include(cmake/TracktionMetronome.cmake)
+include(cmake/TracktionTransportStart.cmake)
+include(cmake/Batch2Effects.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
 
@@ -51,6 +60,23 @@ if(MSVC)
         set_property(TARGET SimpleDAW PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     endif()
 endif()
+juce_add_binary_data(SimpleDawCabinetAssets HEADER_NAME CabinetAssets.h NAMESPACE CabinetAssets SOURCES
+    assets/CabinetIR/captured/emerald_01.wav
+    assets/CabinetIR/captured/brutal_01.wav
+    assets/CabinetIR/captured/brutal_03.wav
+    assets/CabinetIR/captured/emerald_04.wav
+    assets/CabinetIR/captured/brutal_02.wav
+    assets/CabinetIR/modelled_1x12_combo_cone.wav
+    assets/CabinetIR/modelled_1x15_vintage.wav
+    assets/CabinetIR/modelled_2x12_alnico_cone.wav
+    assets/CabinetIR/modelled_4x10_horn.wav
+    assets/CabinetIR/modelled_4x12_ceramic_cone.wav
+    assets/CabinetIR/modelled_4x12_ceramic_edge.wav
+    assets/CabinetIR/modelled_4x12_ceramic_room.wav
+    assets/CabinetIR/modelled_8x10_cone.wav
+    assets/CabinetIR/modelled_8x10_edge.wav
+)
+target_link_libraries(SimpleDAW PRIVATE SimpleDawCabinetAssets)
 juce_generate_juce_header(SimpleDAW)
 target_sources(SimpleDAW PRIVATE src/Main.cpp src/PianoRoll.h src/PianoRollTest.inc tests/EffectsFoundation.cpp)
 target_compile_features(SimpleDAW PRIVATE cxx_std_20)
@@ -64,6 +90,26 @@ if(MSVC)
 endif()
 target_link_libraries(SimpleDAW PRIVATE tracktion::tracktion_engine juce::juce_audio_utils)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    set(SIMPLEDAW_SOUNDFONT_DEFAULT ON)
+else()
+    set(SIMPLEDAW_SOUNDFONT_DEFAULT OFF)
+endif()
+option(SIMPLEDAW_ENABLE_SOUNDFONT "Enable FluidSynth in the application" ${SIMPLEDAW_SOUNDFONT_DEFAULT})
+if(SIMPLEDAW_ENABLE_SOUNDFONT)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth>=2.3)
+    target_sources(SimpleDAW PRIVATE src/SoundFontRenderContext.cpp)
+    target_compile_definitions(SimpleDAW PRIVATE SIMPLEDAW_ENABLE_SOUNDFONT=1)
+    target_link_libraries(SimpleDAW PRIVATE PkgConfig::FLUIDSYNTH juce::juce_cryptography)
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    option(SIMPLEDAW_LINUX_JACK "Enable the host JACK provider on Linux" ON)
+    if(SIMPLEDAW_LINUX_JACK)
+        find_path(SIMPLEDAW_JACK_INCLUDE_DIR jack/jack.h REQUIRED)
+        target_include_directories(SimpleDAW PRIVATE "${SIMPLEDAW_JACK_INCLUDE_DIR}")
+        target_compile_definitions(SimpleDAW PRIVATE JUCE_JACK=1)
+    endif()
     target_link_libraries(SimpleDAW PRIVATE atomic)
 endif()
 if(SIMPLEDAW_ASIO_SDK)
@@ -80,16 +126,37 @@ add_custom_command(TARGET SimpleDAW POST_BUILD
         "$<TARGET_FILE_DIR:SimpleDAW>/Drum Samples"
     VERBATIM)
 
+# Keep the stand-alone WF3B renderer test opt-in while the Tracktion
+# playback and export graph integration is under development.
+option(SIMPLEDAW_TEST_SOUNDFONT "Build the headless WF3B FluidSynth renderer check" OFF)
 include(CTest)
 if(BUILD_TESTING)
+    if(SIMPLEDAW_TEST_SOUNDFONT)
+        find_package(PkgConfig REQUIRED)
+        if(NOT TARGET PkgConfig::FLUIDSYNTH)
+            pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth>=2.3)
+        endif()
+        add_executable(SimpleDawSoundFontRenderTest
+            src/SoundFontRenderContext.cpp tests/SoundFontRenderContext.cpp)
+        target_include_directories(SimpleDawSoundFontRenderTest PRIVATE src)
+        target_compile_features(SimpleDawSoundFontRenderTest PRIVATE cxx_std_20)
+        target_link_libraries(SimpleDawSoundFontRenderTest PRIVATE PkgConfig::FLUIDSYNTH)
+        add_test(NAME soundfont_renderer COMMAND SimpleDawSoundFontRenderTest)
+        set_tests_properties(soundfont_renderer PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
     add_executable(SimpleDawDrumVoicesTest tests/DrumVoices.cpp)
     target_include_directories(SimpleDawDrumVoicesTest PRIVATE src)
     target_compile_features(SimpleDawDrumVoicesTest PRIVATE cxx_std_20)
+    if(SIMPLEDAW_ENABLE_SOUNDFONT)
+        add_test(NAME soundfont_application COMMAND SimpleDAW --soundfont-test)
+        set_tests_properties(soundfont_application PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+    endif()
     add_test(NAME drum_voices COMMAND SimpleDawDrumVoicesTest)
     add_test(NAME project_round_trip COMMAND SimpleDAW --smoke-test)
     add_test(NAME main_gui COMMAND SimpleDAW --gui-test)
     add_test(NAME gui_corrections COMMAND SimpleDAW --correction-test)
     add_test(NAME universal_actions COMMAND SimpleDAW --uat-test)
+    add_test(NAME direct_editing COMMAND SimpleDAW --direct-editing-test)
     add_test(NAME effects_foundation COMMAND SimpleDAW --effects-foundation-test)
     add_test(NAME midi_import COMMAND SimpleDAW --midi-import-test)
     add_test(NAME midi_inspector COMMAND SimpleDAW --midi-inspector-test)
@@ -98,11 +165,17 @@ if(BUILD_TESTING)
     add_test(NAME inspector_effects COMMAND SimpleDAW --inspector-effects-test)
     add_test(NAME audio_overlap COMMAND SimpleDAW --audio-overlap-test)
     add_test(NAME effects_editor COMMAND SimpleDAW --effects-editor-test)
+    add_test(NAME batch2_effects COMMAND SimpleDAW --batch2-effects-test)
+    add_test(NAME combined_effects COMMAND SimpleDAW --combined-effects-test)
+    add_test(NAME wf5c_pilot COMMAND SimpleDAW --wf5c-pilot-test)
+    add_test(NAME wf5c3_amplifiers COMMAND SimpleDAW --wf5c3-test)
+    add_test(NAME wf5c5_modulation COMMAND SimpleDAW --wf5c5-test)
+    add_test(NAME wf5c6b1_rat COMMAND SimpleDAW --wf5c6b1-test)
     add_test(NAME drum_grid COMMAND SimpleDAW --drum-grid-test)
     add_test(NAME drum_master COMMAND SimpleDAW --drum-master-test)
     add_test(NAME device_setup COMMAND SimpleDAW --device-setup-test)
     add_test(NAME piano_roll COMMAND SimpleDAW --piano-roll-test)
-    set_tests_properties(project_round_trip main_gui gui_corrections universal_actions
+    set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
         effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
         inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll
         PROPERTIES TIMEOUT 60)

@@ -1,0 +1,11 @@
+desc:WF5A gain calibration
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+slider1:gain=0.5<0,2,0.01>Linear gain
+@init
+ext_nodenorm = 1;
+@sample
+spl0 *= gain;
+spl1 *= gain;

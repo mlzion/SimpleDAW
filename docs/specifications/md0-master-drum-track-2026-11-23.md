@@ -1,4 +1,6 @@
 # SimpleDAW — Master Drum Track MD0 specification
+
+The owner-approved [Musical Editor Mouse Interaction Standard](../specifications/musical-editor-mouse-interaction.md) supersedes conflicting mouse gestures in this historical document.
 Date: 2026-11-23
 Status: ACCEPTED DESIGN; NOT IMPLEMENTED; CODING AND WINDOWS CI NOT AUTHORIZED
 Scope: MD0 foundation. This supplement does not silently override existing UAT, Inspector, routing, or MIDI channel specifications.

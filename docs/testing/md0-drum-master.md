@@ -1,5 +1,7 @@
 # SimpleDAW v0.25.1 — Master Drum Track MD0 Integration
 
+The owner-approved [Musical Editor Mouse Interaction Standard](../specifications/musical-editor-mouse-interaction.md) supersedes conflicting mouse gestures in this historical document.
+
 ## Final acceptance
 
 MD0 v0.25.1 was accepted on `25ff152ffbd918ef9eba710939a4cf40730efff8` and merged into `main` at `ba3e4acdd6183a36b7f471d9457cdffc63fde13a`. The owner reported that all scheduled Windows live tests and corrective retests passed, including D63-R9 through R12. D44 passed objective integrated audio verification. [Merged PR #27](https://github.com/mlzion/SimpleDAW/pull/27) · [MD0 implementation issue #26](https://github.com/mlzion/SimpleDAW/issues/26)

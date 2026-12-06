@@ -1,0 +1,46 @@
+desc:WF5A polyphony calibration
+in_pin:Left
+in_pin:Right
+out_pin:Left
+out_pin:Right
+@init
+ext_nodenorm = 1;
+phase = 0;
+step = 128;
+pending = 256;
+velocity = 384;
+start_frame = 512;
+stop_frame = 640;
+memset(step, 0, 640);
+@block
+frame = 0;
+memset(start_frame, -1, 128);
+memset(stop_frame, -1, 128);
+while(midirecv(offset, status, note, strength)) (
+  kind = status & $xF0;
+  (kind == $x90 && strength) ? (
+    start_frame[note] = offset;
+    pending[note] = strength / 127;
+  ) : (kind == $x80 || kind == $x90) ? stop_frame[note] = offset;
+);
+@sample
+mix = 0;
+num_osc = 0;
+note = 32;
+loop(64,
+  start_frame[note] == frame ? (
+    phase[note] = 0;
+    velocity[note] = pending[note];
+    step[note] = 440 * 2^((note - 69)/12) / srate;
+  );
+  stop_frame[note] == frame ? velocity[note] = 0;
+  velocity[note] ? (
+    mix += sin(2*$pi*phase[note]) * velocity[note];
+    phase[note] += step[note];
+    phase[note] >= 1 ? phase[note] -= 1;
+    num_osc += 1;
+  );
+  note += 1;
+);
+spl0 = spl1 = mix / 64;
+frame += 1;

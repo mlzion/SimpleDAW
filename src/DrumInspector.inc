@@ -124,6 +124,19 @@
         lane.setProperty(drumMaster::overlapProperty, !static_cast<bool>(lane[drumMaster::overlapProperty]), &history);
     }
 
+    void refreshDrumLibrary()
+    {
+        if (edit)
+            for (auto* track : te::getAudioTracks(*edit))
+                if (auto* instrument = drumMaster::sampler(*track))
+                    instrument->reloadSample();
+        const auto folder = configuredFolder(DefaultFolder::drums);
+        const auto count = drumMaster::scanLibrary(folder).size();
+        report("Drum library: " + ju::String(count) + " WAV files"
+            + (folder.isDirectory() ? ju::String{} : " (user folder unavailable; bundled samples retained)"));
+        updateControls();
+    }
+
     void showDrumLaneControls(te::AudioTrack& track, drumMaster::Sampler& sampler)
     {
         using namespace drumMaster;
@@ -139,21 +152,25 @@
         menu.addItem(3, "Audition", file.existsAsFile());
         menu.addItem(4, "Locate WAV");
 
-        drumLibrary = scanLibrary();
-        const auto& files = drumLibrary;
+        const auto files = scanLibrary(configuredFolder(DefaultFolder::drums));
         ju::StringArray categories;
         for (const auto& sample : files)
-            categories.addIfNotAlreadyThere(sampleCategory(sample.getFileName()));
+            categories.addIfNotAlreadyThere(sampleCategory(sample.getFileName()), true);
         categories.sort(true);
         for (const auto& category : categories)
         {
             ju::PopupMenu choices;
             for (int i = 0; i < files.size(); ++i)
-                if (sampleCategory(files[i].getFileName()) == category)
-                    choices.addItem(100 + i, files[i].getFileName(), true, file == files[i]);
+                if (sampleCategory(files[i].getFileName()).equalsIgnoreCase(category))
+                {
+                    const auto label = files[i].getFileName() + (files[i].getParentDirectory() == libraryDirectory()
+                        ? ju::String{} : " (user)");
+                    choices.addItem(100 + i, label, true, file == files[i]);
+                }
             menu.addSubMenu(category, choices);
         }
 
+        menu.addItem(5, "Refresh Library");
         const int choice = menu.show();
         if (!choice || !editingStopped())
             return;
@@ -190,17 +207,33 @@
                 auto* instrument = current ? drumMaster::sampler(*current) : nullptr;
                 if (editingStopped() && instrument && lane.getParent() == instrument->state)
                 {
+                    if (!te::AudioFile(engine, selected).isValid())
+                        return report("Choose a readable drum sample");
+                    const auto adopted = adoptProjectMedia(selected, "Samples");
+                    if (adopted == ju::File{})
+                        return;
                     auto& undo = edit->getUndoManager();
                     undo.beginNewTransaction("Locate drum sample");
                     lane.setProperty(drumMaster::sampleProperty,
-                        te::SourceFileReference::findPathFromFile(*edit, selected, true), &undo);
+                        te::SourceFileReference::findPathFromFile(*edit, adopted, true), &undo);
                 }
-            });
+            }, DefaultFolder::drums);
         }
+        else if (choice == 5)
+            refreshDrumLibrary();
         else if (ju::isPositiveAndBelow(choice - 100, files.size()))
         {
+            const auto selected = files[choice - 100];
+            ju::String reference = sampleLibraryReference(selected);
+            if (managedProject() && selected.getParentDirectory() != libraryDirectory())
+            {
+                const auto adopted = adoptProjectMedia(selected, "Samples");
+                if (adopted == ju::File{})
+                    return;
+                reference = te::SourceFileReference::findPathFromFile(*edit, adopted, true);
+            }
             history.beginNewTransaction("Select drum sample");
-            lane.setProperty(sampleProperty, "library:" + files[choice - 100].getFileName(), &history);
+            lane.setProperty(sampleProperty, reference, &history);
         }
         updateControls();
     }

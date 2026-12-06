@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=SimpleDAW
+Comment=Digital audio workstation
+Exec=SimpleDAW
+Icon=simpledaw
+Terminal=false
+Categories=AudioVideo;Audio;AudioVideoEditing;

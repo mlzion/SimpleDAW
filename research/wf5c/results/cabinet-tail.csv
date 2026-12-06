@@ -1,0 +1,10 @@
+model,frames,energy_after_42_67ms_percent
+modelled_8x10_cone,4096,0.00001279
+modelled_8x10_edge,4096,0.00001772
+modelled_1x15_vintage,4096,0.00581956
+modelled_4x10_horn,4096,0.00056035
+modelled_4x12_ceramic_cone,2048,0.00000000
+modelled_4x12_ceramic_edge,2048,0.00000000
+modelled_4x12_ceramic_room,8192,1.50387220
+modelled_2x12_alnico_cone,2048,0.00000000
+modelled_1x12_combo_cone,2048,0.00000000
