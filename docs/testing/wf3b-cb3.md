@@ -8,7 +8,7 @@ Use the existing SoundFonts directory. Save test projects with CB3 and reopen th
 4. **CB3-04** — Reopen a project with more than one SoundFont track, play from the beginning, and compare WAV export. Verify Stop and Panic clear held notes and metering and adjustments still respond.
 5. **CB3-05** — Repeat the live music workflow with amplifiers and effects. Note the bank, patch, driver, sample rate and buffer size for any issue.
 
-Physical-device qualification and the intermittent hosted count-in timing investigation remain open. WF3B and v0.26.4 close only after successful owner acceptance.
+Physical-device qualification and the intermittent hosted count-in timing investigation remain open. The owner subsequently closed WF3B and v0.26.4. See the [formal owner acceptance](../acceptance/v0.26.4-wf3b-cb3.md) for the final A–F results.
 
 
 ## Published Linux verification

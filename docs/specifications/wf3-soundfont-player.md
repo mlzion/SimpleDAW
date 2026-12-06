@@ -99,9 +99,9 @@ Schedule after WF3B acceptance. The aim is a useful self-contained simple synth,
 
 After instrument development and VST3 integration, inventory the three libraries' percussion and retain the widest practical variety of distinct acoustic, orchestral, Latin, ethnic, electronic and special sounds. Render individual stereo WAVs in the workspace with FluidSynth and global reverb/chorus off. Preserve natural decay and appropriate level consistency and dynamics. Retain Soft, Mid and Hard variants where strike intensity changes timbre. Remove duplicates and variants that only change level. Use Master Drum filename-based categories and record library, bank, kit, MIDI note and strike intensity. Verify licensing and redistribution before delivery. Do not set an arbitrary sample-count cap. Preserve the extraction script and deliver a separate resource package. A GUI utility and Master Drum engine changes are outside this refinement. No extraction occurs during CB2.
 
-## Updated development sequence
+## Development sequence
 
-WF3B CB2 and acceptance → dedicated Four Oscillator instrument development → WF3C MIDI performance and expression editing → VST3 instrument/effect hosting and editor integration → SoundFont percussion collection. Existing deferred features and timing and physical-device qualification stay tracked. [Development plan](../tasks/wf3-development-plan.md)
+See the [Master Development Roadmap](../MASTER_DEVELOPMENT_ROADMAP.md) for current phase ordering, and [formal acceptance](../acceptance/v0.26.4-wf3b-cb3.md) for WF3B closure.
 
 ## WF3B CB3 category and dynamic loading
 
@@ -111,4 +111,4 @@ A worker prepares the newest selected patch. Once ready, the audio graph adopts 
 
 ## Pre-v1.0 project compatibility policy
 
-Backward compatibility and migration between pre-v1.0 development builds are not required. Delivery notes identify breaking changes. Current-build project saving, loading and restoration remain mandatory.
+See the [project-wide compatibility policy](../../AGENTS.md#pre-v10-project-compatibility).

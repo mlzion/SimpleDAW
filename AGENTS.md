@@ -2,7 +2,7 @@
 
 ## Start of every task
 
-- Read `AGENTS.md`, `PROJECT_STATUS.md`, and any specifications relevant to the assignment. Use the status document to locate the current implementation branch and its technical documentation.
+- Read `AGENTS.md`, [Project Status](PROJECT_STATUS.md), and the relevant [Master Design](docs/specifications/README.md) sections. Use the status document to locate the current implementation branch and its technical documentation.
 - Review recent commits and relevant pull requests when more context is needed. Check which changes are merged, open for review, or present only on a branch. Use repository evidence and current task instructions as the source of truth.
 
 ## Development and review
@@ -29,4 +29,8 @@
 
 ## Pre-v1.0 project compatibility
 
-Backward compatibility and migration between pre-v1.0 development builds are not required. Identify breaking changes in delivery notes. Verify saving, loading and restoration in the current build.
+Backward compatibility between pre-v1.0 development versions is not required. Obsolete compatibility layers and unnecessary migrations should not constrain development. Current-version saving, loading and restoration remain mandatory. Identify breaking changes in delivery notes. Formal compatibility requirements begin with the published v1.0.
+
+## Phase versioning and closure
+
+Each major development phase advances the application version. Corrections retain that version and receive a CB designation. Record phase scope, dependencies and acceptance criteria in the [Master Development Roadmap](docs/MASTER_DEVELOPMENT_ROADMAP.md). Put proposed features in the backlog and obtain approval before expanding a phase. Close a phase only after the owner accepts the exact delivered build and the status, registers and acceptance record reflect the result. Preserve accepted source, packages, checksums and evidence on GitHub.

@@ -50,7 +50,7 @@ The authorized W21–W32 register assigns work to WF4A through WF4D. It records 
 
 ### WF4 owner acceptance closeout
 
-The owner accepted `e7ec4ca` with W22–W32 passing. W26 passed and the secondary SSD mounting issue is external to SimpleDAW. W21 correction is deferred with owner approval. All new playback begins at the edit cursor, regardless of Loop status or cursor position. W24 passed functionally and its engine-timed count-in handoff improvement carries forward. Windows integration, platform qualification, WF3 scope and the existing deferred features remain open. [Acceptance record](testing/wf4.md) · [Next WF phase](specifications/README.md#next-wf-phase)
+The owner accepted `e7ec4ca` with W22–W32 passing. W26 passed and the secondary SSD mounting issue is external to SimpleDAW. W21 correction is deferred with owner approval. All new playback begins at the edit cursor, regardless of Loop status or cursor position. W24 passed functionally and its engine-timed count-in handoff improvement carries forward. Windows integration, platform qualification, WF3 scope and the existing deferred features remain open. [Acceptance record](testing/wf4.md) · [Next WF phase](https://github.com/mlzion/SimpleDAW/blob/979560c/docs/specifications/README.md#next-wf-phase)
 
 ## WF5B TC1 transport correction
 
@@ -92,3 +92,7 @@ CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. 
 ## WF3B CB3
 
 The owner passed CB2 R01–R07 in functional retest and used the SoundFont Player, amplifiers and effects together in a recording. CB3 tracks R08 category retention and owner-approved dynamic loading. The physical-device and hosted count-in qualification items remain open. [CB3 retest](testing/wf3b-cb3.md)
+
+## Formal closure and register authority
+
+CB3 closed WF3B and v0.26.4 with 65 PASS, 0 FAIL and C10 aftertouch UNVERIFIED. The [formal acceptance](acceptance/v0.26.4-wf3b-cb3.md) holds the binding owner result. This workflow log preserves historical identifiers and phases. Use the [Feature Register](FEATURE_REGISTER.md) for current status and the [Technical Issue Register](TECHNICAL_ISSUE_REGISTER.md) for unresolved qualification and missing WF0 provenance.
