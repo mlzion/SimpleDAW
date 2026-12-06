@@ -10,3 +10,8 @@ Use the same SoundFonts folder and existing SF2s. Record PASS, FAIL or BLOCKED. 
 Complete [SF01–SF11](wf3b-cb1.md#original-acceptance-checklist) after the corrections. WF3B remains unaccepted pending owner verification. Physical-device qualification and intermittent hosted count-in timing remain open.
 
 [SoundFont loading benchmark](../../research/wf3b-cb2/loading-report.md) · [Four Oscillator capability report](../../research/wf3b-cb2/four-oscillator.md)
+
+
+## Published Linux verification
+
+Application revision 8998630bf1545a7438ee9511d7142df32dcc7e4d passed 26/26 regressions in Ubuntu 22.04. The native X11 SoundFont fixture passed at 1920×1080 with both selector columns and the 410-pixel dock. The AppImage passed SoundFont and RAT smoke checks with glibc 2.35. The corresponding-source archive matched 305 Git application entries. The downloaded GitHub ZIP matched its published SHA-256. [Linux CB2 ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB2.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB2.zip.sha256) · [Exact application source](https://github.com/mlzion/SimpleDAW/commit/8998630bf1545a7438ee9511d7142df32dcc7e4d) · [Verification log](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/Corrective-Verification.txt) · [Owner checklist](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/Owner-Acceptance.md)
