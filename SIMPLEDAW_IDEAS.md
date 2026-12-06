@@ -27,6 +27,8 @@ Branch: `design-sandbox`
 | IDEA-005 | Recent Projects | File menu / pre-release application polish | APPROVED | Six recent projects directly in File; promoted as WF2-RP01. |
 | IDEA-006 | Drum Pattern Library | Master Drum Track / workflow enhancement | APPROVED | Independent reusable pattern files; default-kit audition; GM-based mapping. |
 
+| IDEA-007 | Simplified Mixing and Mastering | Dedicated pre-v1.0 development phase after mixer/routing and automation foundations | APPROVED | Core objective: accessible mixing and mastering for non-engineers; detailed features pending design approval. |
+
 ## Implementation phase index
 
 This index groups sandbox ideas by **recommended** phase for future planning. A recommendation is not a release commitment or implementation authorization. Update this index whenever an idea changes status, phase, or promotion state.
@@ -67,6 +69,12 @@ This index groups sandbox ideas by **recommended** phase for future planning. A 
 | --- | --- | --- | --- |
 | [IDEA-006 — Drum Pattern Library](#idea-006--drum-pattern-library-2026-12-02) | APPROVED | Not promoted | Not authorized; exact phase pending |
 
+### Pre-v1.0 — Simplified Mixing and Mastering
+
+| Idea | Sandbox status | Canonical spec | Implementation |
+| --- | --- | --- | --- |
+| [IDEA-007 — Simplified Mixing and Mastering](#idea-007--simplified-mixing-and-mastering-2026-12-06) | APPROVED | Not promoted | Not authorized; research and detailed design pending |
+
 ### Unscheduled / awaiting phase assignment
 
 No ideas currently assigned.
@@ -83,6 +91,8 @@ Use the same idea ID throughout discussion, specification promotion, implementat
 | IDEA-004 | Not promoted | Not authorized | — | — | Proposed; post-core design and reuse review pending |
 | IDEA-005 | [WF2-RP01](https://github.com/mlzion/SimpleDAW/blob/integration/v0.26.4-wf1a/docs/specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects) | Owner-authorized in WF2 | PR #33 | Owner acceptance pending | Promoted and implemented |
 | IDEA-006 | Not promoted | Not authorized | — | — | Sandbox approved; mapping and preview feasibility pending |
+
+| IDEA-007 | Not promoted | Not authorized | — | — | Sandbox approved objective; detailed scope pending |
 
 When an idea progresses, record the canonical spec document and section, promotion PR/commit, explicit implementation authorization, implementation PR/commit, release version, and acceptance result. Never label an idea implemented solely because its sandbox status is APPROVED. Preserve history after delivery rather than removing completed ideas.
 
@@ -225,6 +235,32 @@ Add an entry for each idea with its ID, date, status, scope, behavior, tradeoffs
 **Out of scope:** Saving/loading complete drum kit configurations may be considered separately later; not part of this initial library.
 
 **Authority:** Sandbox approval only. No canonical specification changes, active branch changes, or Codex implementation authorization.
+
+### IDEA-007 — Simplified Mixing and Mastering (2026-12-06)
+
+**Status:** APPROVED high-level objective for future specification promotion; individual features below are proposals, not approved implementation requirements.
+**Subsystem:** Mixer, mix analysis, mastering workspace and export.
+**Recommended phase:** Dedicated core pre-v1.0 development after MX0–MX2 and automation foundations, before final application refinement. Exact phase identifiers and sequencing require approval.
+
+**Owner objective:** Make mixing and mastering less mysterious and more straightforward for musicians without audio engineering expertise. SimpleDAW should be capable yet simple to operate, supporting the complete journey from musical idea to polished recording.
+
+**Candidate mixing assistance:**
+- Gain staging and initial track level balancing.
+- Instrument-specific EQ and compression starting points.
+- Potential frequency masking detection and understandable corrective suggestions.
+- Stereo placement, vocal and lead prominence, clipping and headroom warnings.
+- Reference track comparison and visual mix analysis in musical terms.
+
+**Candidate mastering assistance:**
+- Dedicated workspace with intuitive tonal balance (warm/bright), dynamics (natural/controlled), stereo width, punch and loudness controls.
+- Reuse existing native EQ, compression, limiting and other DSP where suitable.
+- LUFS and true peak measurement, level-matched before/after audition, export presets and final quality checks.
+
+**Design principles:** Assistance rather than forced processing; editable and reversible changes; plain musical terminology; conventional controls available; preserve creative intent. Investigate offline conventional DSP and analysis first, without requiring internet, AI services or paid dependencies. Analysis should identify potential issues, not claim certainty about subjective mix quality.
+
+**Open decisions:** Analysis methods, track role identification, automatic versus suggested adjustments, reference workflow, loudness targets, stereo/mono compatibility, mastering signal chain, UI layout, undo/persistence, performance, and acceptance criteria. Qualify algorithms against real songs and listening tests before promising results.
+
+**Authority:** Owner requested documentation of this core objective. Sandbox approval only; detailed features and canonical promotion require review. No implementation authorization or change to the current instrument development sequence.
 
 ## Promotion log
 
