@@ -9,3 +9,10 @@ Use the existing SoundFonts directory. Save test projects with CB3 and reopen th
 5. **CB3-05** — Repeat the live music workflow with amplifiers and effects. Note the bank, patch, driver, sample rate and buffer size for any issue.
 
 Physical-device qualification and the intermittent hosted count-in timing investigation remain open. WF3B and v0.26.4 close only after successful owner acceptance.
+
+
+## Published Linux verification
+
+Application revision 13b012fb7c48324479fcf32d120159086369873d passed all 26 Ubuntu 22.04 regressions and the packaged SoundFont and RAT checks. The native hosted SoundFont fixture passed R08 and checked rapid switching, looped playback, held voices, unrelated-track output and project restoration. The source archive matched 309 application entries at this revision. The downloaded GitHub ZIP matched the published SHA-256. Physical-device qualification and intermittent count-in timing remain open.
+
+[Linux CB3 ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/472a2d0d04df9626112b6e190d52278c6088e8ce/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB3.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/472a2d0d04df9626112b6e190d52278c6088e8ce/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB3.zip.sha256) · [Exact application source](https://github.com/mlzion/SimpleDAW/commit/13b012fb7c48324479fcf32d120159086369873d) · [Corrective verification](https://raw.githubusercontent.com/mlzion/SimpleDAW/472a2d0d04df9626112b6e190d52278c6088e8ce/Corrective-Verification.txt) · [Loading benchmark](../../research/wf3b-cb3/loading-report.md)

@@ -2,7 +2,7 @@
 
 ## v0.26.4 — WF3B Corrective Build 3
 
-The owner passed CB2 R01–R07 and used SoundFont, guitar amplifiers and effects together in a recording. CB3 addresses R08 category retention and adds dynamic patch preparation. WF3B remains open pending owner acceptance. [CB3 retest](docs/testing/wf3b-cb3.md)
+The owner passed CB2 R01–R07 and used SoundFont, guitar amplifiers and effects together in a recording. CB3 addresses R08 category retention and adds dynamic patch preparation. WF3B remains open pending owner acceptance. [CB3 retest](docs/testing/wf3b-cb3.md) · [Verified CB3 Linux download](https://raw.githubusercontent.com/mlzion/SimpleDAW/472a2d0d04df9626112b6e190d52278c6088e8ce/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB3.zip)
 
 ## v0.26.4 — WF3B Corrective Build 2
 
