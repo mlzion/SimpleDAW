@@ -10,6 +10,8 @@ The dated PDFs are historical reference documents. The index records subsequent 
 
 ## Current Master Specification amendments
 
+- [Mandatory Build Publication Standard](build-publication-standard.md) — owner-approved Master Design and development procedure amendment, effective 6 December 2026 for all build deliveries.
+
 - [WF3 SoundFont Player architecture and priorities](wf3-soundfont-player.md) records the owner’s approved resource and playback design and WF5C6B1 closeout.
 
 - [WF5B and WF5C Effects and Instruments amendment](effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment) records the approved native effects roadmap, editor standard and five amplifier targets.

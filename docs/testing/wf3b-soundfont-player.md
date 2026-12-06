@@ -18,6 +18,10 @@ All checks below are pending a WF3B build. The six original [MIDI fixtures](../.
 
 Hosted and automated results will record build, software source, sample rate and buffer. Physical-device verification records interface, driver and glitches separately. Specialized MIDI hardware is optional for functional owner acceptance.
 
+## Build publication prerequisite
+
+Before presenting any WF3B build for these checks, complete the owner-approved publication gate and attach the delivery report to this checklist. Report **BLOCKED — NOT READY FOR OWNER ACCEPTANCE** if any required publication or verification check fails or remains unverified. [Mandatory Build Publication Standard](../specifications/build-publication-standard.md)
+
 ## Initial headless renderer check
 
 Build with `-DSIMPLEDAW_TEST_SOUNDFONT=ON` and FluidSynth development headers. Set `SIMPLEDAW_TEST_SF2` to the path of the qualified FluidR3 GM bank before running `ctest -R '^soundfont_renderer$' --output-on-failure`. The test verifies one loaded bank with 24 instruments, dry stereo isolation on track 24, sustain across program selection and panic. Tracktion graph integration, application behavior and physical-device performance remain pending.

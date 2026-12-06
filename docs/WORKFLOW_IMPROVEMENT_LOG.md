@@ -68,3 +68,7 @@ CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. 
 | DAW-wide MIDI Learn and VST3 | Deferred. |
 
 [Approved WF3B design](specifications/wf3-soundfont-player.md#wf3b-approved-production-design)
+
+## Mandatory build publication
+
+The owner approved the publication gate for all subsequent phases, corrective builds and platforms. The original WF5C6B1 source publication remains blocked, and WF3B proceeds from the documented recovery commit. [Development procedure](specifications/build-publication-standard.md) · [Baseline recovery](testing/wf5c6b1-baseline-recovery.md)

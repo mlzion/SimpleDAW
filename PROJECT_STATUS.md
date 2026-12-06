@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## Owner-approved build publication standard
+
+Effective 6 December 2026 for every subsequent SimpleDAW phase, corrective build and platform delivery. The original WF5C6B1 source commit remains unavailable from GitHub. The recovered source commit is independently retrievable via the recovery branch and retains its role as the WF3B development baseline. The original delivery remains **BLOCKED — NOT READY FOR OWNER ACCEPTANCE** under the new publication gate. Its historical owner acceptance is recorded separately. [Publication standard](docs/specifications/build-publication-standard.md) · [WF5C6B1 recovery](https://github.com/mlzion/SimpleDAW/pull/49)
+
 ## v0.26.4 — WF3B SoundFont Player authorized
 
 The owner authorized the SoundFont Player, three-library evaluation and hybrid physical MIDI routing. The original WF5C6B1 commit was unavailable. The owner-authorized recovery commit matches all 254 application entries in the accepted archive. A fresh hosted build passed all 24 baseline regressions on confirmation. The initial shared FluidSynth renderer check passed through track 24 on its implementation branch. Tracktion graph integration, application features, Linux delivery and physical-device qualification remain open. [Baseline recovery](docs/testing/wf5c6b1-baseline-recovery.md) [Master Design and verification plan](docs/specifications/wf3-soundfont-player.md#wf3b-approved-production-design)

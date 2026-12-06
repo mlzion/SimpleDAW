@@ -12,6 +12,8 @@ WF3A produces research, headless evidence and licensed audition materials. The o
 
 The original accepted commit `95f3420c7c0ac55c043f542da295f6d71fbba132` was unavailable. The owner authorized reconstruction from its corresponding-source archive. Recovery commit `714f0eae2f83b7c763a93a086db5a06e93db4171` matches all archived application entries, including the RAT implementation. Use it as the implementation parent. [Recovery evidence](../testing/wf5c6b1-baseline-recovery.md) [Accepted archive and checksums](../testing/wf5c6b1-rat-pilot.md#final-owner-acceptance--r01r10-pass)
 
+The original delivery’s source publication is blocked under the owner-approved publication standard. Apply the full gate to every new recovery, WF3B and platform acceptance delivery. [Mandatory Build Publication Standard](build-publication-standard.md)
+
 ### Engine and resources
 
 Use FluidSynth with one instrument per MIDI track and one bank load per shared render context where feasible. Allocate independent MIDI routing, channel state and dry stereo outputs for the existing 24-track architecture. Route each output through existing track EQ, inserts, meters, mute, solo, volume and pan, and through offline export. Prepare on-demand banks away from the audio callback and reclaim them after the final track and voice references retire. Qualify held notes and switches during playback, including uncached selections and tail retirement.
@@ -48,7 +50,7 @@ Preserve note on/off with velocity, pitch bend, CC1, CC11, CC64, channel pressur
 2. Qualify the shared render graph, existing track processing, transport and offline output. Investigate the WF3A overruns in hosted and physical-interface contexts.
 3. Implement resource discovery, missing-library recovery, preset and favorites persistence and the dedicated editor. Verify reopening and project exchange without silent fallback.
 4. Implement and exercise common live MIDI routing and recording across the SoundFont Player and existing instruments. Use MIDI fixture playback and virtual input for functional owner acceptance without specialized hardware.
-5. Run regression, memory, callback and switching verification. Record automated, hosted and physical-device results independently. Deliver the Linux AppImage, corresponding source archive, hashes, test records and numbered owner checklist.
+5. Run regression, memory, callback and switching verification. Record automated, hosted and physical-device results independently. Publish the Linux AppImage and corresponding source through GitHub, complete the publication and verification gate, and include the test records and numbered owner checklist in the delivery report.
 
 ### Deferred workflow
 

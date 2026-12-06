@@ -19,7 +19,12 @@
 - Documentation-only changes should not trigger Windows compilation. Record skipped/not-run tests accurately; never describe a test as passed unless it ran.
 - When ready, ask the user to approve a CI run on the intended branch, then invoke the manually dispatched Windows x64 workflow. Report the exact run and artifact. A new run after minor changes should be justified rather than automatic.
 - Keep implementation PRs unmerged until the user completes live acceptance and explicitly approves merging.
-- Always publish owner acceptance bundles and checksums on GitHub and provide direct, verified download links in the handoff and acceptance record. Use a dedicated downloads branch or another durable GitHub location. Workspace paths alone are inaccessible to the owner.
+## Mandatory build publication gate
+
+- Follow the owner-approved [Mandatory Build Publication Standard](docs/specifications/build-publication-standard.md) for every phase, corrective build and platform delivery. Before owner acceptance, commit all build source, push the exact commit to GitHub under a persistent branch or tag, independently retrieve and verify it from GitHub, verify application and source archive provenance, publish the ZIP on GitHub, and verify the downloads and SHA-256 values.
+- Every delivery report must include application version and build ID, full Git SHA and clickable GitHub commit link, remote branch or tag, GitHub ZIP link, SHA-256 checksums, independent source publication result, test results and the owner acceptance checklist.
+- Report **BLOCKED — NOT READY FOR OWNER ACCEPTANCE** if any publication or verification requirement fails or remains unverified. A ZIP alone does not establish source publication.
+- Push and verify a persistent Git tag for each owner-accepted build. Preserve accepted application and source archives durably, along with past accepted baselines and history. Temporary workspaces and expiring CI artifacts cannot be the sole means of preservation.
 
 ## End of every development assignment
 
