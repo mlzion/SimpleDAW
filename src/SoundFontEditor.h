@@ -134,7 +134,7 @@ public:
         showKeyboard.onClick = [this] {
             if (!showKeyboard.getToggleState())
                 stopAudition();
-            resized();
+            setSize(getWidth(), showKeyboard.getToggleState() ? 494 : 326);
         };
         startTimerHz(30);
         close.onClick = [callback = std::move(closeEditor)] { juce::MessageManager::callAsync(callback); };
@@ -339,7 +339,16 @@ private:
         libraries.setSelectedId(files.indexOf(file) + 1, juce::dontSendNotification);
         allInstruments = readSoundFontPresets(file);
         categories.clear(juce::dontSendNotification);
-        categories.addItem("All banks", 1);
+        categories.addItem("All instruments", 1);
+        const auto stem = file.getFileNameWithoutExtension().toLowerCase();
+        if (stem == "fluidr3_gm" || stem == "generaluser-gs" || stem == "musescore_general_full")
+        {
+            constexpr std::array families {"Piano", "Chromatic percussion", "Organ", "Guitar", "Bass",
+                "Strings", "Ensemble", "Brass", "Reed", "Pipe", "Synth lead", "Synth pad",
+                "Synth effects", "Ethnic", "Percussive", "Sound effects"};
+            for (std::size_t i = 0; i < families.size(); ++i)
+                categories.addItem(families[i], 20000 + static_cast<int>(i));
+        }
         for (const auto& entry : allInstruments)
             if (categories.indexOfItemId(entry.bank + 2) < 0)
                 categories.addItem("Bank " + juce::String(entry.bank), entry.bank + 2);
@@ -356,7 +365,8 @@ private:
         instruments.clear();
         const int category = categories.getSelectedId();
         for (const auto& entry : allInstruments)
-            if (category == 1 || category == entry.bank + 2)
+            if (category == 1 || category == entry.bank + 2
+                || (entry.bank == 0 && category == 20000 + entry.program / 8))
                 instruments.push_back(entry);
         presets.clear(juce::dontSendNotification);
         presets.setTextWhenNothingSelected("Choose an instrument");

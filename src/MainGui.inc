@@ -966,7 +966,7 @@ public:
             editingPanelArea.setBounds(timeline.removeFromBottom(height));
             soundFontPanel->setBounds(editingPanelArea.getLocalBounds());
             if (auto* editor = soundFontPanel->getViewedComponent())
-                editor->setSize(ju::jmax(590, soundFontPanel->getMaximumVisibleWidth()), 494);
+                editor->setSize(ju::jmax(590, soundFontPanel->getMaximumVisibleWidth()), editor->getHeight());
         }
         else
 #endif
