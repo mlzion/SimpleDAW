@@ -1432,7 +1432,7 @@ bool runWf5c5ModulationTest(te::Engine& engine)
     auto& track = *te::getAudioTracks(*edit).getFirst();
     std::array<te::Plugin::Ptr, count> plugins;
     forEachType([&]<typename Effect> {
-        if constexpr (Effect::effectKind < boost || Effect::effectKind >= flanger)
+        if constexpr (Effect::effectKind < boost || (Effect::effectKind >= flanger && Effect::effectKind <= wah))
             plugins[Effect::effectKind] = add<Effect>(track, static_cast<int>(Effect::effectKind));
     });
     const auto set = [&](Kind kind, const char* id, float value) {
@@ -1655,6 +1655,183 @@ bool runWf5c5ModulationTest(te::Engine& engine)
                 plugin->baseClassDeinitialise();
         std::sort(times.begin(), times.end());
         std::fprintf(stderr, "WF5C5 TIME %d P95 %.3f ms P99 %.3f ms max %.3f ms\n", tracks, times[243], times[253], times.back());
+    }
+    return true;
+}
+
+bool runWf5c6b1RatTest(te::Engine& engine)
+{
+    using namespace libraryFx;
+    const ju::TemporaryFile project(".tracktionedit");
+    auto edit = te::createEmptyEdit(engine, project.getFile());
+    edit->ensureNumberOfAudioTracks(1);
+    auto& track = *te::getAudioTracks(*edit).getFirst();
+    auto pedal = add<Insert<rat>>(track, 0);
+    if (!check(pedal != nullptr, "RAT-style insert registered"))
+        return false;
+    const auto set = [&](const char* id, float value) {
+        pedal->getAutomatableParameterByID(id)->setParameter(value, ju::sendNotification);
+    };
+    for (const auto& spec : ratParameters)
+    {
+        const auto parameter = pedal->getAutomatableParameterByID(spec.id);
+        if (!check(parameter != nullptr && near(parameter->getCurrentValue(), spec.initial)
+            && near(parameter->getValueRange().getStart(), spec.low)
+            && near(parameter->getValueRange().getEnd(), spec.high), "RAT parameter limits/defaults"))
+            return false;
+    }
+
+    for (const auto rate : { 44100, 48000, 96000 })
+        for (const auto channels : { 1, 2 })
+        {
+            const auto source = signal(channels, 4096, rate);
+            set("distortion", 10);
+            set("filter", 0);
+            const auto reference = process(*pedal, source, rate, 128);
+            if (!check(near(static_cast<float>(rate * pedal->getLatencySeconds()), 4, .001f),
+                "four-sample oversampling latency reported to Tracktion"))
+                return false;
+            for (const auto block : { 64, 512 })
+                if (!check(equivalent(reference, process(*pedal, source, rate, block), .000002f),
+                    "RAT output invariant across block size and independently initialized runs"))
+                    return false;
+            set("filter", 10);
+            const auto dark = process(*pedal, source, rate, 128);
+            if (!check(dark.getRMSLevel(0, 1024, 3072) < reference.getRMSLevel(0, 1024, 3072),
+                "increasing Filter reduces high-frequency energy"))
+                return false;
+            set("distortion", 0);
+            const auto lowDrive = process(*pedal, source, rate, 128);
+            if (!check(finite(lowDrive) && !equivalent(lowDrive, dark, .0001f, 1024),
+                "low and high distortion settings differ"))
+                return false;
+        }
+
+    const ju::TemporaryFile input(".wav"), wetFile(".wav"), dryFile(".wav"), removedFile(".wav");
+    if (!check(writeFixture(input.getFile()) && insertFixture(track, input.getFile()), "RAT export fixture"))
+        return false;
+    set("distortion", 6);
+    set("filter", 4);
+    const auto wet = render(track, wetFile.getFile());
+    pedal->setEnabled(false);
+    const auto bypassed = render(track, dryFile.getFile());
+    pedal->deleteFromParent();
+    const auto removed = render(track, removedFile.getFile());
+    if (!check(finite(wet) && !equivalent(wet, bypassed, .0001f, 4096)
+        && equivalent(bypassed, removed, .0001f, 4096), "RAT wet export, bypass and removed dry export"))
+        return false;
+
+    constexpr auto rate = 48000.;
+    constexpr int frames = 128;
+    const auto material = signal(2, frames, rate);
+    std::vector<RatProcessor> processors(8);
+    const RatProcessor::Values initial { 6, 4, -3 };
+    for (auto& processor : processors)
+        processor.prepare({ rate, frames, 2 }, initial);
+    Audio work(2, frames);
+    std::array<double, 720> timing {};
+#if JUCE_LINUX
+    const auto begin = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT, "wf5c_begin"));
+    const auto end = reinterpret_cast<void(*)(uint64_t*)>(dlsym(RTLD_DEFAULT, "wf5c_end"));
+    std::array<uint64_t, 3> total {};
+#endif
+    for (const auto instances : { 1, 8 })
+        for (const bool sweep : { false, true })
+        {
+            const ju::ScopedNoDenormals noDenormals;
+            for (size_t i = 0; i < timing.size(); ++i)
+            {
+                const RatProcessor::Values settings = sweep ? RatProcessor::Values {
+                    i % 2 ? 0.f : 10.f, i % 2 ? 10.f : 0.f, i % 2 ? -24.f : 12.f } : initial;
+                auto elapsed = 0.;
+                for (int j = 0; j < instances; ++j)
+                {
+                    work.makeCopyOf(material, true);
+#if JUCE_LINUX
+                    if (begin && end) begin();
+#endif
+                    const auto start = std::chrono::steady_clock::now();
+                    processors[static_cast<size_t>(j)].process(RatProcessor::Block(work), settings);
+                    elapsed += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+#if JUCE_LINUX
+                    if (begin && end)
+                    {
+                        std::array<uint64_t, 3> counts {};
+                        end(counts.data());
+                        for (size_t k = 0; k < counts.size(); ++k)
+                            total[k] += counts[k];
+                    }
+#endif
+                    if (!check(finite(work) && work.getMagnitude(0, frames) < 3, "RAT parameter sweep bounded"))
+                        return false;
+                }
+                timing[i] = elapsed;
+            }
+            std::sort(timing.begin(), timing.end());
+            std::fprintf(stderr, "WF5C6B1 RT %d %s P95/P99/max ms %.4f %.4f %.4f\n", instances,
+                sweep ? "sweep" : "steady", timing[683], timing[712], timing.back());
+        }
+#if JUCE_LINUX
+    if (begin && end)
+    {
+        std::fprintf(stderr, "WF5C6B1 RT allocations/free/locks %llu/%llu/%llu\n",
+            static_cast<unsigned long long>(total[0]), static_cast<unsigned long long>(total[1]),
+            static_cast<unsigned long long>(total[2]));
+        if (!check(total == std::array<uint64_t, 3>{}, "RAT callback avoids wrapped operations"))
+            return false;
+    }
+#endif
+    // Sequential per-track processing approximates a graph callback without audio I/O or scheduling.
+    using Chain = std::vector<te::Plugin::Ptr>;
+    for (const int tracks : { 8, 16, 24 })
+    {
+        std::vector<Chain> chains(static_cast<size_t>(tracks));
+        const auto append = [&]<typename Effect>(Chain& chain) {
+            auto plugin = edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
+                te::PluginManager::createBuiltInPluginDescription<Effect>());
+            plugin->baseClassInitialise({ {}, rate, frames });
+            chain.push_back(std::move(plugin));
+        };
+        const ju::ScopeGuard deinitialise{ [&] {
+            for (auto& chain : chains)
+                for (auto& plugin : chain)
+                    plugin->baseClassDeinitialise();
+        } };
+        for (int i = 0; i < tracks; ++i)
+        {
+            auto& chain = chains[static_cast<size_t>(i)];
+            if (i % 4 == 0)
+            {
+                append.template operator()<Insert<rat>>(chain);
+                append.template operator()<americanClean::BritishPlexi>(chain);
+            }
+            else if (i % 4 == 1)
+            {
+                append.template operator()<Insert<hard>>(chain);
+                append.template operator()<americanClean::Insert>(chain);
+            }
+            else if (i % 4 == 2)
+                append.template operator()<Insert<delay>>(chain);
+            append.template operator()<batch2::Equaliser>(chain);
+        }
+        const auto layout = ju::AudioChannelSet::stereo();
+        std::array<double, 256> times {};
+        for (auto& time : times)
+        {
+            const auto start = std::chrono::steady_clock::now();
+            for (auto& chain : chains)
+            {
+                work.makeCopyOf(material, true);
+                for (const auto& plugin : chain)
+                    plugin->applyToBuffer({ &work, layout, 0, frames, nullptr, 0, {}, true, false, false, false });
+            }
+            time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+            if (!check(finite(work), "RAT mixed-track workload remains finite"))
+                return false;
+        }
+        std::sort(times.begin(), times.end());
+        std::fprintf(stderr, "WF5C6B1 MIX %d P95/P99/max ms %.4f %.4f %.4f\n",
+            tracks, times[243], times[253], times.back());
     }
     return true;
 }

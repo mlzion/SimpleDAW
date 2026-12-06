@@ -4,6 +4,10 @@
 
 Application commit `47641b9516a3550e0e7bed20e159a62391f55534`. The AppImage and source archive embed this same commit. Both artifacts and the parent ZIP passed checksum verification after downloading from GitHub. [Acceptance bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip) · [Bundle SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip.sha256) · [Draft PR #45](https://github.com/mlzion/SimpleDAW/pull/45)
 
+## Owner acceptance closeout
+
+The owner accepted application `47641b9516a3550e0e7bed20e159a62391f55534`. M01–M10 all passed. The owner rated all six new modulation effects Good and useful. No corrective build was requested. The artifact, checksum and historical hosted results above remain preserved.
+
 ## Baseline
 
 WF5C4 NAM A2 feasibility is owner-accepted. NAM Player integration and parametric neural modeling are deferred indefinitely. Retain all five native amplifiers. The owner prefers continuously adjustable effects over fixed hardware snapshots. The WF5C4 research, benchmark data, sources and reproducer are preserved. [Research](../research/wf5c4-nam-a2.md)

@@ -1,5 +1,9 @@
 # SimpleDAW WF5C6A · Classic stomp box research
 
+## Owner review closeout
+
+The owner auditioned the supplied audio comparisons and found the differences from the existing pedals subtle. Only the RAT-style distortion is authorized for initial live evaluation in WF5C6B1. Hold the eight other hardware-inspired models pending the pilot. The following report preserves the original research and its broader recommendations. [Pilot scope](../testing/wf5c6b1-rat-pilot.md)
+
 ## Verified research download
 
 The ZIP contains 24 level-matched audition WAVs, two dry fixtures, results, source and reproducibility instructions. It passed SHA-256 verification after downloading from GitHub. [Download research and audio](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip.sha256) · [Draft PR #46](https://github.com/mlzion/SimpleDAW/pull/46)

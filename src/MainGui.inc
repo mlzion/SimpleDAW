@@ -2260,6 +2260,50 @@ public:
         return true;
     }
 
+    static bool testWf5c6b1(te::Engine& engine)
+    {
+        const auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-WF5C6B1", {});
+        if (folder.createDirectory().failed())
+            return false;
+        const ju::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
+        const auto file = folder.getChildFile("rat.tracktionedit");
+        MainGui gui(engine, folder.getChildFile("settings.xml"));
+        gui.setProject(te::createEmptyEdit(engine, file), file);
+        gui.addTrack(false);
+        auto* track = gui.actionTrack();
+        const auto trackID = track->itemID;
+        gui.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::hard);
+        gui.editInspectorEffect(0, firstLibraryEffectChoice + libraryFx::rat);
+        auto inserts = audioInserts(track);
+        if (inserts.size() != 2 || inserts.front()->getPluginType() != libraryFx::definitions[libraryFx::hard].id)
+            return false;
+        auto* pedal = inserts.back();
+        auto& editor = gui.effectsEditor;
+        const auto distortion = pedal->getAutomatableParameterByID("distortion");
+        if (!editor.open(trackID, pedal->itemID) || editor.controls.size() != 3 || editor.presets.size() != 3
+            || !editor.applyPreset(editor.presets.back()) || distortion->getCurrentExplicitValue() != 9.3f
+            || !EffectsEditor::applyHistory(*gui.edit, false) || distortion->getCurrentExplicitValue() != 4
+            || !EffectsEditor::applyHistory(*gui.edit, true) || distortion->getCurrentExplicitValue() != 9.3f
+            || !editor.saveCurrentPreset("User RAT pilot"))
+            return false;
+        editor.close();
+        gui.inspectorEffectID = pedal->itemID;
+        gui.editInspectorEffect(3);
+        gui.editInspectorEffect(2);
+        gui.editInspectorEffect(5);
+        gui.editInspectorEffect(0, 8);
+        if (!gui.save())
+            return false;
+        auto reopened = te::loadEditFromFile(engine, file);
+        if (!reopened)
+            return false;
+        inserts = audioInserts(te::findAudioTrackForID(*reopened, trackID));
+        return inserts.size() == 3 && !inserts.front()->isEnabled()
+            && inserts.back()->getPluginType() == libraryFx::definitions[libraryFx::rat].id
+            && inserts.back()->getAutomatableParameterByID("distortion")->getCurrentExplicitValue() == 9.3f;
+    }
+
     static bool testWf5c5(te::Engine& engine)
     {
         const auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)

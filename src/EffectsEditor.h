@@ -474,6 +474,7 @@ private:
                         case libraryFx::Units::percent: display = Display::naturalPercent; break;
                         case libraryFx::Units::cents: display = Display::cents; break;
                         case libraryFx::Units::q: display = Display::q; break;
+                        case libraryFx::Units::dial: display = Display::dial; break;
                         case libraryFx::Units::choice: display = Display::choice; break;
                     }
                     const auto* title = libraryFx::hasSync(static_cast<libraryFx::Kind>(i)) && &spec == &libraryFx::definitions[i].parameters.front()

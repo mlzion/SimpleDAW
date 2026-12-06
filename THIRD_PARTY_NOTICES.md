@@ -1613,3 +1613,11 @@ The nine `modelled_*.wav` cabinet IRs are generated assets by Yves Vogl, Basilic
 
 
 The archived WF5C2 build includes the MIT-licensed Airwindows LeadAmp extraction and Density, Drive and Fracture derived stages from revision `3db867bb543dc19a334e77736873a3010e7ffa97`. Its MIT notice remains in the accepted WF5C2 source and AppImage. WF5C3 distributes five captured cabinet WAVs under Jester Dyne Productions' pack-specific CC0 dedication. [Captured assets](assets/CabinetIR/captured/PROVENANCE.md)
+
+## RAT-style distortion circuit
+
+- BYOD MouseDrive circuit and its Wright Omega provider, Chowdhury DSP, commit `1cf22b6ac802b9dc33cfc9f8dd6af5b3c3e40bc9`. The production extraction uses BYOD's GNU GPL v3 grant. The adapted circuit preserves the upstream topology and equations. Its include paths, namespace and ownership declarations are adapted for SimpleDAW. [Upstream source and license](https://github.com/Chowdhury-DSP/BYOD/tree/1cf22b6ac802b9dc33cfc9f8dd6af5b3c3e40bc9)
+- chowdsp_wdf headers, Chowdhury-DSP, commit `7a3c85e47346af7765c23c8855b032f6c0bcdedb`, BSD-3-Clause. The headers retain Stefano D'Angelo's Wright Omega MIT notice. [Upstream source and license](https://github.com/Chowdhury-DSP/chowdsp_wdf/tree/7a3c85e47346af7765c23c8855b032f6c0bcdedb)
+- math_approx headers, jatinchowdhury18, commit `0c68d4d17242d707ba07fa7f1901692b7ed72d58`, BSD-3-Clause. [Upstream source and license](https://github.com/Chowdhury-DSP/math_approx/tree/0c68d4d17242d707ba07fa7f1901692b7ed72d58)
+
+The GNU GPL v3 and GNU AGPL v3 combination is permitted by section 13 of both licenses. The original terms continue to apply to their respective parts. `LICENSES/Rat` contains the retained notices, and the matching corresponding source contains the vendored headers and the production adapter.

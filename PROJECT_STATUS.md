@@ -1,13 +1,17 @@
 # SimpleDAW project status
 
 
+## v0.26.4 — WF5C6B1 RAT-style distortion pilot
+
+The RAT-style distortion pilot uses the audited BYOD circuit in a separate native insert. Existing drive pedals remain available for direct comparison. Owner approval includes subjective sound and hardware monitoring. The other eight circuit-informed targets remain on hold. [DSP design and checklist](docs/testing/wf5c6b1-rat-pilot.md)
+
 ## v0.26.4 — WF5C6A classic stomp box research
 
-WF5C6A is a separate research branch while WF5C5 remains in live acceptance. The circuit, licensing and extraction audit proposes adjustable TS808- and RAT-inspired first candidates and independent plans for the other seven targets. The Linux harness and CC0 auditions are available for owner review. Production changes require separate WF5C6B authorization. [Research report and proposal](docs/research/wf5c6a-classic-stomp-boxes.md) · [Verified GitHub ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip)
+The owner auditioned the comparisons and found the tonal differences from existing pedals subtle. Only the RAT-style distortion is authorized for production evaluation. The research and original audio remain available. [Research report](docs/research/wf5c6a-classic-stomp-boxes.md) · [Verified GitHub ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/dca187c3d87c7ccbd6cb7b1c4c78ee80f45ef25c/SimpleDAW-v0.26.4-WF5C6A-Stomp-Box-Research.zip)
 
 ## v0.26.4 — WF5C5 native modulation and sync
 
-Six native modulation effects and Free/Sync tempo control share the accepted insert infrastructure. All five native amps carry forward from the accepted WF5C3 baseline. Application `47641b9516a3550e0e7bed20e159a62391f55534` passed all 23 Linux tests, packaged X11 and software ALSA output and duplex. Live owner acceptance is pending. WF5C6A proceeds as separately authorized research. WF5C6B remains deferred. [Effect report and acceptance](docs/testing/wf5c5-modulation.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip)
+Application `47641b9516a3550e0e7bed20e159a62391f55534` is the accepted Linux baseline. M01–M10 passed. The owner rated all six new modulation effects Good and useful and requested no corrective build. All five native amps carry forward. [Acceptance record](docs/testing/wf5c5-modulation.md) · [Verified GitHub bundle](https://raw.githubusercontent.com/mlzion/SimpleDAW/74d87965c95417948b66c09d4d7760badc59f6f8/SimpleDAW-v0.26.4-Linux-x86_64-WF5C5-Modulation-and-Sync.zip)
 
 ## v0.26.4 — WF5C4 NAM A2 research
 

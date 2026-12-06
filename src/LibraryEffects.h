@@ -4,12 +4,13 @@
 
 #include <span>
 
+#include "RatDSP.h"
 #include "RetiredComparison.h"
 
 namespace libraryFx
 {
-enum Kind { delay, chorus, boost, soft, mid, hard, fuzz, flanger, phaser, tremolo, vibrato, doubler, wah, count };
-enum class Units { db, hz, ms, percent, cents, q, choice };
+enum Kind { delay, chorus, boost, soft, mid, hard, fuzz, flanger, phaser, tremolo, vibrato, doubler, wah, rat, count };
+enum class Units { db, hz, ms, percent, cents, q, dial, choice };
 struct Parameter
 {
     const char* id;
@@ -78,6 +79,11 @@ inline constexpr std::array tremoloParameters { lfoRate, depth, waveShape, sprea
 inline constexpr std::array vibratoParameters { lfoRate, pitchDepth, spread, mix, output, sync, division };
 inline constexpr std::array doublerParameters { doubleDelay, detune, width, doubleMix, output };
 inline constexpr std::array wahParameters { sensitivity, wahFrequency, resonance, attack, release, direction, mix, output };
+inline constexpr std::array ratParameters {
+    Parameter { "distortion", "Distortion", Units::dial, 0, 10, 4 },
+    Parameter { "filter", "Filter", Units::dial, 0, 10, 4 },
+    Parameter { "volume", "Volume", Units::db, -24, 12, -3 }
+};
 
 inline constexpr std::array delayParameters { time, feedback, delayMix, sync, division };
 inline constexpr std::array chorusParameters { rate, depth, centre, chorusFeedback, chorusMix, sync, division };
@@ -134,7 +140,11 @@ inline constexpr std::array<Definition, count> definitions {{
     { "simpleDawAutoWah", "Auto Wah", wahParameters, {{
         { "factory.wah-gentle.v1", "Gentle Sweep", { 1, 470, 2, 9, 150, 0, 45, 0 } },
         { "factory.wah-classic.v1", "Classic Wah", { 9, 360, 4, 6, 105, 0, 88, 0 } },
-        { "factory.wah-down.v1", "Deep Down Sweep", { 13, 1500, 6, 4, 180, 1, 93, -1 } } }} }
+        { "factory.wah-down.v1", "Deep Down Sweep", { 13, 1500, 6, 4, 180, 1, 93, -1 } } }} },
+    { "simpleDawRatStyleV1", "RAT-Style Distortion", ratParameters, {{
+        { "factory.rat-tight-crunch.v1", "Tight Crunch", { 3.7f, 2, -3 } },
+        { "factory.rat-classic.v1", "Classic Distortion", { 6.4f, 4.5f, -2 } },
+        { "factory.rat-dark-sustain.v1", "Dark Sustain", { 9.3f, 7, -2 } } }} }
 }};
 inline const Definition* find(const ju::String& id)
 {
@@ -537,7 +547,7 @@ public:
 
     double getLatencySeconds() override
     {
-        if constexpr (kind == hard || kind == fuzz || kind == vibrato)
+        if constexpr (kind == hard || kind == fuzz || kind == vibrato || kind == rat)
             return processor.latency() / sampleRate;
         return 0;
     }
@@ -607,8 +617,8 @@ private:
 
     std::array<te::ParameterWithStateValue, 10> parameters;
     std::conditional_t<kind == delay, DelayProcessor, std::conditional_t<kind == chorus, ChorusProcessor,
-        std::conditional_t<kind == boost, BoostProcessor, std::conditional_t<(kind >= flanger),
-        ModulationProcessor<kind>, DriveProcessor<kind>>>>> processor;
+        std::conditional_t<kind == boost, BoostProcessor, std::conditional_t<kind == rat, RatProcessor,
+        std::conditional_t<(kind >= flanger), ModulationProcessor<kind>, DriveProcessor<kind>>>>>> processor;
     std::unique_ptr<TempoSnapshot> tempo;
     retiredComparison::PassThrough retired;
     double sampleRate = 44100;

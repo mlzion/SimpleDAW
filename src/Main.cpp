@@ -27,6 +27,7 @@ bool runCombinedEffectsDspTest(te::Engine&);
 bool runWf5cDspTest(te::Engine&);
 bool runWf5c3AmplifierTest(te::Engine&);
 bool runWf5c5ModulationTest(te::Engine&);
+bool runWf5c6b1RatTest(te::Engine&);
 
 namespace
 {
@@ -1128,6 +1129,7 @@ public:
             || command == "--wf5c-pilot-test"
             || command == "--wf5c3-test"
             || command == "--wf5c5-test"
+            || command == "--wf5c6b1-test"
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
@@ -1189,6 +1191,8 @@ public:
                 passed = MainGui::testMidiImport(*engine);
             else if (command == "--wf5c5-test")
                 passed = runWf5c5ModulationTest(*engine) && MainGui::testWf5c5(*engine);
+            else if (command == "--wf5c6b1-test")
+                passed = runWf5c6b1RatTest(*engine) && MainGui::testWf5c6b1(*engine);
             else if (command == "--wf5c3-test")
                 passed = runWf5c3AmplifierTest(*engine) && MainGui::testWf5c3(*engine);
             else if (command == "--wf5c-pilot-test")
