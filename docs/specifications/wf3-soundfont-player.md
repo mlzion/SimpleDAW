@@ -1,0 +1,57 @@
+# WF3 SoundFont Player — Master Design amendment
+
+The owner moved WF3 ahead of WF5D. WF5C6B1 is accepted and RAT-Style Distortion is retained. Defer VST3 development, the remaining classic stomp boxes, NAM and the Four Oscillator editor revision. [RAT closeout](../testing/wf5c6b1-rat-pilot.md)
+
+Each MIDI instrument track can select one SoundFont instrument and play it polyphonically. Keep independent per-track instrument selection, voices, MIDI controls and shaping. Support multiple SF2 files, and load complete banks once into shared sample memory wherever feasible. Switch quickly within loaded banks and release them after their last track and voice references retire. Keep SF2 files outside the executable under the existing configurable SoundFonts resource folder. Target a good-quality 100–200 MB starter library based on melodic usefulness per MB. Retain the Four Oscillator and existing native audio effects. Selective loading, streaming and advanced caching remain deferred unless measurements demonstrate a need.
+
+WF3A produces research, headless evidence and licensed audition materials. The owner auditioned all three WF3A banks and approved them for further WF3B evaluation. Preserve each instrument’s original SoundFont programming at neutral settings. [WF3A findings and WF3B proposal](../../research/wf3a/README.md)
+
+## WF3B approved production design
+
+### Accepted baseline
+
+The original accepted commit `95f3420c7c0ac55c043f542da295f6d71fbba132` was unavailable. The owner authorized reconstruction from its corresponding-source archive. Recovery commit `714f0eae2f83b7c763a93a086db5a06e93db4171` matches all archived application entries, including the RAT implementation. Use it as the implementation parent. [Recovery evidence](../testing/wf5c6b1-baseline-recovery.md) [Accepted archive and checksums](../testing/wf5c6b1-rat-pilot.md#final-owner-acceptance--r01r10-pass)
+
+### Engine and resources
+
+Use FluidSynth with one instrument per MIDI track and one bank load per shared render context where feasible. Allocate independent MIDI routing, channel state and dry stereo outputs for the existing 24-track architecture. Route each output through existing track EQ, inserts, meters, mute, solo, volume and pan, and through offline export. Prepare on-demand banks away from the audio callback and reclaim them after the final track and voice references retire. Qualify held notes and switches during playback, including uncached selections and tail retirement.
+
+Discover SF2 files in the configurable SoundFonts resource folder, including non-GM banks. Use actual bank and program identifiers. A missing library must remain identifiable and relinkable without silent substitution. Keep banks external and reusable across application upgrades. Qualify FluidR3 GM, GeneralUser GS and MuseScore General HQ. Release each bank separately only where redistribution rights are verified. Provide upstream acquisition instructions for the remainder. [WF3A bank audit and upstream links](../../research/wf3a/libraries.md)
+
+### Inspector and performance controls
+
+Use a dedicated SoundFont Player editor from the Inspector, with the established Effects Editor styling. Provide library, category and instrument selectors, previous/next instrument, favorites browsing and toggle, preset selector and Save, stereo clip meters with overload reset, and Reset to Instrument Defaults. Use wide vertical bars with hollow handles, titles above and numerical readouts below.
+
+| Adjustment | Default |
+| --- | --- |
+| Gain | 0 dB |
+| Attack | Original instrument |
+| Release | Original instrument |
+| Filter cutoff | Original instrument |
+| Resonance | Original instrument |
+| Velocity sensitivity | Normal |
+| Pitch bend range | ±2 semitones |
+
+Qualify practical ranges against FluidSynth and preserve SF2 instrument characteristics at defaults. Save the bank identity and these seven settings in user instrument presets and project state. Favorites persist across projects and banks. Presets reference the library and exclude track EQ and effects.
+
+The three-octave keyboard has octave navigation and adjustable audition velocity. Highlight incoming physical MIDI and clip notes. Space permitting, add spring-return pitch bend, modulation, expression, sustain and Panic, and make the keyboard collapsible. Virtual performance controls emit MIDI messages. Transpose, octave and fine tuning, and dedicated EQ, compression, reverb and chorus controls are outside this player.
+
+### Live routing and ownership
+
+With no MIDI tracks armed, monitor the selected MIDI instrument track. With one armed, monitor that track regardless of selection. With multiple armed, route by MIDI input assignments. Only armed tracks record. Live monitoring operates in stopped, playback and recording transport states. Apply the same policy across existing and future MIDI instruments.
+
+Preserve note on/off with velocity, pitch bend, CC1, CC11, CC64, channel pressure and polyphonic pressure where supported in recorded MIDI and playback. Qualify preservation separately from the response of each tested instrument. MIDI performance belongs to the clip and travels through editing, duplication, cloning and export. Future DAW parameter automation is track-owned.
+
+### Sequencing and qualification
+
+1. Use the verified recovery commit and carry forward the hosted transport monitoring record.
+2. Qualify the shared render graph, existing track processing, transport and offline output. Investigate the WF3A overruns in hosted and physical-interface contexts.
+3. Implement resource discovery, missing-library recovery, preset and favorites persistence and the dedicated editor. Verify reopening and project exchange without silent fallback.
+4. Implement and exercise common live MIDI routing and recording across the SoundFont Player and existing instruments. Use MIDI fixture playback and virtual input for functional owner acceptance without specialized hardware.
+5. Run regression, memory, callback and switching verification. Record automated, hosted and physical-device results independently. Deliver the Linux AppImage, corresponding source archive, hashes, test records and numbered owner checklist.
+
+### Deferred workflow
+
+Defer controller overdubbing, re-recording individual performance parameters, selectable Piano Roll performance lanes and manual controller drawing. Defer DAW-wide MIDI Learn, VST3 hosting and editor integration, and outstanding WF3 and platform qualification items outside the approved scope.
+
+The future instrument-independent Piano Roll composition tool will port ChordMidi’s musical logic for key and scale, chord qualities, inversions, voicings, chromatic chords and transposition. It will generate ordinary editable MIDI notes and leave room for step sequencing and arpeggiation. The browser audio engine stays outside that port. [ChordMidi reference](https://github.com/mlzion/small-apps/tree/main/chordmidi)

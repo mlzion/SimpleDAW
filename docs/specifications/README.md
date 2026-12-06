@@ -10,6 +10,8 @@ The dated PDFs are historical reference documents. The index records subsequent 
 
 ## Current Master Specification amendments
 
+- [WF3 SoundFont Player architecture and priorities](wf3-soundfont-player.md) records the owner’s approved resource and playback design and WF5C6B1 closeout.
+
 - [WF5B and WF5C Effects and Instruments amendment](effects-and-instruments-supplement-2026-11-21.md#wf5b-and-wf5c-master-design-amendment) records the approved native effects roadmap, editor standard and five amplifier targets.
 
 - [WF4 transport and project design](wf4-transport-project-gui.md#master-design-amendment-w21) — owner-approved W21 playback-start revision and WF4 closeout.
@@ -73,7 +75,9 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF1B W01–W07 | Owner-accepted on CB1, source `63e0d7e`. Draft PR #33 remains open and unmerged. |
 | WF2 W08–W16 | Accepted by the owner on Linux CB1 build `55e2c9d`. The original `f2cd4da` run recorded 33/35 PASS; CB1 closed W11 and W15. [Verification and owner acceptance](../testing/wf2.md). |
 | WF2 scope amendments | WF2-RP01 and configurable default folders, including a user drum library, passed owner acceptance on `f2cd4da` and passed packaged regression in CB1. Automatic project folder creation and media management remain in WF4. [Specification](wf2-interface-cleanup.md#wf2-rp01-recent-projects) |
-| WF3 | SoundFont rendering, application-owned chooser integration and the instrument interface are deferred here. The accepted Four Oscillator and folder preference carry forward. |
+| WF3A | Current priority. Headless SoundFont engine qualification and owner audition. [Results](../../research/wf3a/README.md) |
+| WF3B | Owner-authorized SoundFont Player. The owner-authorized replacement RAT baseline passed verification. Qualify the renderer, routing, editor, persistence and Linux delivery on the implementation branch. [Design and staging](wf3-soundfont-player.md#wf3b-approved-production-design) |
+| WF5D | External VST3 development deferred behind WF3. |
 | WF4 | Owner acceptance closed on `e7ec4ca`. W22–W32 passed. W21 correction deferred with owner approval. [Acceptance record](../testing/wf4.md) |
 | WF5A | Owner accepted the research. Preserve the report, harness and measurements. Draft PR #34 remains unmerged. |
 | WF5B | Native Effects Library. Batch 1 production is authorized for the standardized Compressor and Reverb editor, presets and metering. The owner passed all 16 Batch 1 checks on `002f3db`. The owner accepted the CB1 GUI refinements on `ec7a0e5`. The remaining REG03 transport exception carries into TC1. [Approved plan and amendments](../tasks/wf5b-native-effects-plan.md). |
@@ -81,15 +85,15 @@ The owner approved direct clip and note sizing in place of the permanent Size gr
 | WF5B Batch 2 | Native Parametric EQ, Limiter and Noise Gate passed 14/14 owner checks on `cf1933a`. [Batch 2 acceptance](../testing/wf5b-batch2.md) |
 | WF5B TC1 | Correct W21, W24 and CB1 REG03. The owner passed all 11 Linux checks on `8acd05e`. The owner authorized Batch 2 native EQ, Limiter and Noise Gate. [Transport verification](../testing/wf5b-tc1.md) |
 | WF5C5 | Native Flanger, Phaser, Tremolo, Vibrato, Stereo Doubler and Auto Wah, plus optional tempo sync for Delay, Chorus and the LFO effects. [Tests and checklist](../testing/wf5c5-modulation.md) |
-| WF5C6A | Separate owner review of circuit topology, licenses and headless comparisons. The owner auditioned the comparisons and authorized only the RAT-style pilot. [Research](../research/wf5c6a-classic-stomp-boxes.md) |
-| WF5C6B1 | Separate RAT-style circuit-informed insert for owner comparison with the existing Hard Distortion. The other eight hardware-inspired targets are on hold. [Design and owner checklist](../testing/wf5c6b1-rat-pilot.md) |
+| WF5C6A | Separate owner review of circuit topology, licenses and headless comparisons. Initial WF5C6B candidates are adjustable TS808-style and RAT-style pedals. [Research](../research/wf5c6a-classic-stomp-boxes.md) |
+| WF5C6B1 | Closed with R01–R10 PASS. Retain RAT-Style Distortion. All remaining classic stomp-box development is deferred. [Acceptance](../testing/wf5c6b1-rat-pilot.md#final-owner-acceptance--r01r10-pass) |
 | WF5C4 | Owner accepted NAM A2 feasibility. NAM Player and parametric modeling are deferred indefinitely. [Research report](../research/wf5c4-nam-a2.md) |
 | WF5C3 | Owner accepted all ten Linux checks on `8f4e785`. Retain the five native amps and captured cabinet expansion. [Qualification and checklist](../testing/wf5c3-amplifiers.md) |
 | WF5C2 | Owner accepted all ten Linux live checks on `e6d6189`, preferred native British Plexi and chose native JUCE for production. [Owner checklist](../testing/wf5c2-comparison.md) |
-| WF5C | The owner accepted American Clean and shared cabinet on Linux at `794870e`. External VST3 remains the next major priority after WF5C. [Pilot](../testing/wf5c-pilot.md) |
+| WF5C | The owner accepted American Clean and shared cabinet on Linux at `794870e`. The current schedule places WF3 ahead of WF5D. [Pilot](../testing/wf5c-pilot.md) |
 | WF6 | Structural editing during playback remains a qualification item, including MIDI note termination and linked mutations. |
 
-- **Baseline:** The accepted Linux application baseline is WF5C5 at `47641b9`, with M01–M10 passing and all six effects rated Good. Historical WF4, WF2 and WF1B baselines and artifacts remain recorded. [WF4 accepted build](../testing/wf4.md#accepted-linux-x86-64-build) · [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
+- **Baseline:** The accepted Linux application baseline is WF5C3 at `8f4e785`. WF5C5 is the next Linux acceptance build. Historical WF4, WF2 and WF1B baselines and artifacts remain recorded. [WF4 accepted build](../testing/wf4.md#accepted-linux-x86-64-build) · [WF2 artifact, checksums and acceptance](../testing/wf2.md#wf2-cb1-acceptance-closeout) · [WF1B acceptance](../testing/wf1b.md#wf1b-cb1-acceptance-closeout)
 - **Platform qualification:** Direct hardware ALSA and the original startup failure remain open. Carry forward physical audio/MIDI and sparse channel mask checks, Plasma Wayland, direct FUSE, third-party Linux VST3 loading, and native horizontal wheel input on pinned JUCE X11. Retain prior PipeWire-mediated ALSA and JACK acceptance evidence. [WF1A CB1](../testing/wf1a-cb1.md) · [WF1B evidence](../testing/wf1b.md)
 - **Build infrastructure:** Docker VFS container creation hit the disk-space limit. The RAM-backed Ubuntu toolchain recovery is recorded. Reusable build capacity remains an infrastructure follow-up. Windows qualification requires separate authorization. [Recovery record](../testing/wf1b.md#candidate-and-recovery-evidence)
 - **Historical records:** Recover the original WF0 audit and authoritative W01–W29 workflow register when available. Preserve the partial register and existing acceptance history. [Workflow register](../WORKFLOW_IMPROVEMENT_LOG.md)
@@ -124,4 +128,4 @@ The owner found the native drive pedals functional but tonally underwhelming. Re
 | Fuzz | Big Muff and Fuzz Face |
 | Guitar Compressor/Sustainer | MXR Dyna Comp and Boss CS-3 |
 
-External VST3 hosting remains the next separately authorized major priority after WF5C. Existing deferred effects, WF3 and Windows qualification carry forward.
+WF3 precedes WF5D in the current plan. External VST3 development, other deferred effects and Windows qualification carry forward.

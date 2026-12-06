@@ -20,7 +20,7 @@ The auditable BYOD wave digital model retains an input coupling stage, coupled f
 
 Factory presets are Tight Crunch, Classic Distortion and Dark Sustain. Gain, Filter and Volume transitions are smoothed over 25 ms. Each channel runs an independent circuit at 2× using JUCE's polyphase IIR oversampler with integer latency. Tracktion receives the reported latency. Oversampling memory is allocated in preparation and bias settles there. Transport reset clears oversampling history and retains the settled circuit state.
 
-The production license audit covers BYOD's GPL v3 grant, BSD-3-Clause for both pinned header libraries and the retained MIT notice for Wright Omega. GNU GPL v3 and AGPL v3 section 13 permits the combination with separate component terms preserved. The circuit header is extracted with local includes and ownership adaptations. No upstream plug-in host, GUI, manufacturer assets or comparison audio ships with the production pilot. [Notices and pins](../../THIRD_PARTY_NOTICES.md) · [License texts](../../LICENSES/Rat)
+The production license audit covers BYOD's GPL v3 grant, BSD-3-Clause for both pinned header libraries and the retained MIT notice for Wright Omega. GNU GPL v3 and AGPL v3 section 13 permits the combination with separate component terms preserved. The circuit header is extracted with local includes and ownership adaptations. No upstream plug-in host, GUI, manufacturer assets or comparison audio ships with the production pilot. The original acceptance ZIP contains the notices, pins and license texts.
 
 ## Verification
 
@@ -42,3 +42,17 @@ The automated pilot uses `--wf5c6b1-test` for repeated mono and stereo processin
 | R10 | Record an overall tonal verdict and whether further pedal work should proceed. |
 
 Owner approval includes a tonal judgment. The eight other targets remain on hold during this pilot.
+
+## Final owner acceptance — R01–R10 PASS
+
+The owner accepted application `95f3420c7c0ac55c043f542da295f6d71fbba132` on all ten live checks. Retain RAT-Style Distortion. The owner heard no significant tonal improvement over existing distortions and deferred all remaining classic stomp-box development. WF5C6B1 is closed.
+
+The original build record reports 24/24 Linux tests and passing software ALSA output and duplex. The packaged X11 count-in probe remains monitored. It expected 751 callbacks and observed 752 and 753 in the first two runs. Preserve the full test records from the original package. The closeout independently verified its ZIP, AppImage and corresponding-source checksums.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| RAT pilot ZIP | `c2692f2d2501b8edd106f0f82508b45682b1af345f4a4cafd34950dc0bd77217` |
+| AppImage | `067fb564d3289958170235b5811bbd03686101e47f5ee1fc74cca96933870c7c` |
+| Source tarball | `d24fae50ed4fc0001916fd6d93a778496ed89796d9ce3c26fea2c93ab8e6906a` |
+
+Publication of the original feature branch and draft PR is owner-authorized. The corresponding-source archive identifies the application commit, but the GitHub repository does not expose its Git object and this workspace had no original checkout. Its feature-branch publication remains pending recovery of that commit and its history. [Verified acceptance ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/120d96b986e777e621c5e3e90173750da6b3affe/SimpleDAW-v0.26.4-Linux-x86_64-WF5C6B1-RAT-Pilot.zip)

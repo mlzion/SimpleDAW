@@ -1,0 +1,7 @@
+tracks=1 alloc_like=0 free=0 mutex_lock=0 voluntary_switches=0 involuntary_switches=10
+tracks=4 alloc_like=0 free=0 mutex_lock=0 voluntary_switches=0 involuntary_switches=5
+tracks=8 alloc_like=0 free=0 mutex_lock=0 voluntary_switches=0 involuntary_switches=15
+tracks=16 alloc_like=0 free=0 mutex_lock=0 voluntary_switches=0 involuntary_switches=5
+tracks=24 alloc_like=0 free=0 mutex_lock=0 voluntary_switches=0 involuntary_switches=18
+tracks=8 mode=mixed alloc_like=0 free=0 mutex_lock=0 voluntary_switches=0 involuntary_switches=3
+tracks=8 mode=musical alloc_like=0 free=0 mutex_lock=0 voluntary_switches=0 involuntary_switches=6
