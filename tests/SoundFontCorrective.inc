@@ -1,0 +1,213 @@
+    static bool testSoundFontCorrectiveEditor(MainGui& gui, te::HostedAudioDeviceInterface& host,
+                                              const ju::File& project)
+    {
+        const auto check = [](bool condition, const char* item) {
+            std::fprintf(stderr, "WF3B CB1 %s — %s\n", item, condition ? "PASS" : "FAIL");
+            return condition;
+        };
+        const auto pump = [](int ms = 45) { ju::MessageManager::getInstance()->runDispatchLoopUntil(ms); };
+        gui.setBounds(20, 20, 1200, 840);
+        gui.addToDesktop(0);
+        const ju::ScopeGuard removePeer { [&] { gui.removeFromDesktop(); } };
+        gui.setVisible(true);
+        pump();
+        gui.setProject(te::createEmptyEdit(gui.engine, project), project);
+        gui.addTrack(true);
+        auto* track = gui.actionTrack();
+        if (!track)
+            return false;
+        const auto change = [&](InstrumentKind kind) {
+            gui.instrumentChoice.setSelectedId(int(kind), ju::sendNotificationSync);
+            return instrumentKind(*track) == kind;
+        };
+        if (!check(gui.instrumentChoice.isVisible() && change(InstrumentKind::fourOsc), "R01 select Four Oscillator"))
+            return false;
+        gui.instrumentEdit.triggerClick();
+        pump();
+        if (!check(gui.effectsEditor.isOpen() && change(InstrumentKind::none)
+                   && !trackSynth(*track) && change(InstrumentKind::soundFont), "R01 edit, remove and replace instrument"))
+            return false;
+        gui.instrumentEdit.triggerClick();
+        pump();
+        auto* editor = gui.soundFontPanel ? gui.soundFontPanel->getViewedComponent() : nullptr;
+        if (!check(editor && !trackSynth(*track), "R01 SoundFont editor from Instrument section"))
+            return false;
+        const auto control = [&](const char* id) { return editor->findChildWithID(id); };
+        const auto click = [&](const char* id) {
+            if (auto* button = dynamic_cast<ju::Button*>(control(id)))
+                button->triggerClick();
+            pump();
+        };
+        auto* programs = dynamic_cast<ju::ComboBox*>(control("sf-program"));
+        auto* meter = dynamic_cast<LevelMeter*>(control("sf-meter"));
+        auto* keyboard = dynamic_cast<ju::MidiKeyboardComponent*>(control("sf-keyboard"));
+        auto* velocity = dynamic_cast<ju::Slider*>(control("sf-audition-velocity"));
+        auto* bend = dynamic_cast<ju::Slider*>(control("sf-bend"));
+        if (!programs || !meter || !keyboard || !velocity || !bend)
+            return false;
+        const auto selectProgram = [&](int number) {
+            const auto suffix = "(0/" + ju::String(number) + ")";
+            for (int i = 0; i < programs->getNumItems(); ++i)
+                if (programs->getItemText(i).endsWith(suffix))
+                {
+                    programs->setSelectedItemIndex(i, ju::sendNotificationSync);
+                    return int(track->state.getProperty("simpleDawSoundFontProgram", -1)) == number;
+                }
+            return false;
+        };
+        if (!check(selectProgram(81), "R04 combo selection applies"))
+            return false;
+        click("sf-next");
+        const bool next = int(track->state.getProperty("simpleDawSoundFontProgram")) != 81;
+        click("sf-previous");
+        if (!check(next && int(track->state.getProperty("simpleDawSoundFontProgram")) == 81,
+                   "R04 next and previous apply"))
+            return false;
+        const auto press = [&](ju::Component& widget, ju::Point<float> point, bool down) {
+            const auto now = ju::Time::getCurrentTime();
+            const ju::MouseEvent event(ju::Desktop::getInstance().getMainMouseSource(), point,
+                ju::ModifierKeys(down ? ju::ModifierKeys::leftButtonModifier : 0), 0, 0, 0, 0, 0,
+                &widget, &widget, now, point, now, 1, false);
+            if (down)
+                widget.mouseDown(event);
+            else
+                widget.mouseUp(event);
+        };
+        ju::AudioBuffer<float> block(2, 128);
+        ju::MidiBuffer midi;
+        const auto render = [&](int blocks, std::vector<float>* samples = nullptr) {
+            for (int n = 0; n < blocks; ++n)
+            {
+                block.clear();
+                midi.clear();
+                host.processBlock(block, midi);
+                if (samples)
+                    samples->insert(samples->end(), block.getReadPointer(0), block.getReadPointer(0) + block.getNumSamples());
+            }
+        };
+        const auto key = ju::Point<float>{static_cast<float>(keyboard->getWidth()) / 2,
+                                          static_cast<float>(keyboard->getHeight() - 8)};
+        if (!check(keyboard->reallyContains(key, true), "R06 audition keyboard receives pointer input"))
+            return false;
+        velocity->setValue(120, ju::sendNotificationSync);
+        render(8);
+        press(*keyboard, key, true);
+        render(28);
+        pump();
+        if (!check(meter->reading[0].peak > -60 && meter->reading[1].peak > -60,
+                   "R03 virtual keyboard drives both displayed meters"))
+            return false;
+        press(*keyboard, key, false);
+        click("sf-adjustments");
+        auto* first = dynamic_cast<ju::Slider*>(control("sf-adjustment-0"));
+        if (!check(first && first->isVisible() && !keyboard->isVisible() && bend->isVisible()
+                   && meter->isVisible(), "R06 interchangeable views with persistent performance controls"))
+            return false;
+
+        const auto energy = [](const std::vector<float>& samples) {
+            double sum = 0.0;
+            for (const auto sample : samples)
+                sum += sample * sample;
+            return sum;
+        };
+        const auto audition = [&](bool pitch) {
+            click("sf-audition");
+            click("sf-panic");
+            bend->setValue(pitch ? 15000 : 8192, ju::sendNotificationSync);
+            render(4);
+            press(*keyboard, key, true);
+            std::vector<float> held, released;
+            render(38, &held);
+            press(*keyboard, key, false);
+            render(38, &released);
+            click("sf-adjustments");
+            held.insert(held.end(), released.begin(), released.end());
+            return held;
+        };
+        constexpr std::array values {-24., 2400., 2400., -2400., 12., 0., 24.};
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            click("sf-reset");
+            const bool pitch = i == 6;
+            const auto original = audition(pitch);
+            auto* slider = dynamic_cast<ju::Slider*>(editor->findChildWithID("sf-adjustment-" + ju::String(static_cast<int>(i))));
+            if (!slider)
+                return false;
+            if (i == 0)
+            {
+                const ju::Point<float> point{static_cast<float>(slider->getWidth() / 2),
+                                             slider->getPositionOfValue(values[i])};
+                if (!check(slider->reallyContains(point, true), "R02 gain slider receives pointer input"))
+                    return false;
+                press(*slider, point, true);
+                press(*slider, point, false);
+                pump();
+                if (!check(slider->getValue() < -12.0, "R02 gain slider pointer changes its value"))
+                    return false;
+            }
+            else
+                slider->setValue(values[i], ju::sendNotificationSync);
+            const auto changed = audition(pitch);
+            double delta = 0.0;
+            for (std::size_t n = 0; n < original.size(); ++n)
+                delta += std::pow(original[n] - changed[n], 2);
+            std::fprintf(stderr, "CB1 adjustment %zu: baseline energy %.6f adjusted %.6f delta %.6f\n",
+                         i, energy(original), energy(changed), delta);
+            const bool directionMatches = (i != 0 && i != 1 && i != 5) || energy(changed) < energy(original);
+            if (!check(energy(original) > 0.0001 && delta > energy(original) * 0.0001 && directionMatches,
+                       "R02 slider measurably changes rendered audio"))
+                return false;
+        }
+        click("sf-reset");
+        click("sf-audition");
+        bend->setValue(8192, ju::sendNotificationSync);
+
+        if (!selectProgram(36))
+            return false;
+        auto clip = te::insertMIDIClip(*track, "Sustained note", {te::TimePosition{},
+            te::TimeDuration::fromSeconds(2)});
+        if (!clip)
+            return false;
+        for (int note = 36; note < 84; ++note)
+            clip->getSequence().addNote(note, te::BeatPosition{}, te::BeatDuration::fromBeats(3), 127, 0, nullptr);
+        first->setValue(12, ju::sendNotificationSync);
+        clip = nullptr;
+        gui.edit->restartPlayback();
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        gui.settings.setValue("countInEnabled", false);
+        press(*meter, {8, 8}, true);
+        gui.play();
+        click("sf-sustain");
+        std::vector<float> playing;
+        render(40, &playing);
+        pump();
+        if (!check(meter->reading[0].peak > -60 && meter->reading[1].peak > -60,
+                   "R03 MIDI clip drives both displayed meters"))
+            return false;
+        const bool clipped = meter->reading[0].overload || meter->reading[1].overload;
+        gui.stop();
+        render(10);
+        std::vector<float> stopped;
+        render(20, &stopped);
+        press(*meter, {8, 8}, true);
+        if (!check(clipped && !meter->reading[0].overload && !meter->reading[1].overload,
+                   "R03 overload latches and clears by meter click"))
+            return false;
+        gui.play();
+        std::vector<float> replay;
+        render(40, &replay);
+        if (!check(energy(playing) > 0.0001 && energy(stopped) < 0.000001 && energy(replay) > 0.0001,
+                   "R05 held note and sustain stop; replay is audible"))
+            return false;
+        click("sf-next");
+        render(10);
+        std::vector<float> afterSwitch;
+        render(16, &afterSwitch);
+        if (!check(int(track->state.getProperty("simpleDawSoundFontProgram")) != 36 && energy(afterSwitch) < 0.000001,
+                   "R04 in-play patch switch retires held voices"))
+            return false;
+        gui.stop();
+        click("sf-close");
+        return check(gui.soundFontPanel == nullptr, "R07 X closes the docked editor");
+    }
+

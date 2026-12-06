@@ -68,3 +68,12 @@ CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. 
 | DAW-wide MIDI Learn and VST3 | Deferred. |
 
 [Approved WF3B design](specifications/wf3-soundfont-player.md#wf3b-approved-production-design) [Published Linux acceptance record](testing/wf3b-soundfont-player.md)
+
+## WF3B CB1 and WF3C
+
+| Workflow | Status |
+| --- | --- |
+| WF3B CB1 | Initial owner acceptance suspended. Retest the corrected Inspector, synthesis adjustments, stereo meters, automatic patch selection, Stop, views and titlebar. |
+| WF3C MIDI Performance and Expression Editing | Design direction approved. Schedule after WF3B acceptance and before VST3 hosting. Recording and aftertouch details require further approval. |
+
+[CB1 owner retest](testing/wf3b-cb1.md) · [Development plan](tasks/wf3-development-plan.md)

@@ -15,8 +15,11 @@ public:
         std::array<uint64_t, 2> pressed {};
         int library = -1;
         uint32_t selected = 0;
+        uint32_t stopGeneration = 0;
         std::array<Renderer::MidiEvent, maxEvents> events {};
     };
+
+    explicit SimpleDawSoundFontGraph(const graph::PlayHeadState& state) : playHeadState(state) {}
 
     graph::NodeProperties getNodeProperties() override
     {
@@ -63,6 +66,13 @@ public:
                 track.library = renderer->loadLibrary(track.file.getFullPathName().toStdString());
                 renderer->select(static_cast<int>(i), {track.library, track.bank, track.program});
                 track.selected = track.livePatch ? track.livePatch->load(std::memory_order_relaxed) : 0;
+                if (track.display)
+                {
+                    track.stopGeneration = track.display->stopGeneration.load(std::memory_order_relaxed);
+                    if (track.display->controlsChanged.load(std::memory_order_acquire))
+                        for (std::size_t n = 0; n < track.controls.size(); ++n)
+                            track.controls[n] = track.display->controls[n].load(std::memory_order_relaxed);
+                }
                 const auto& c = track.controls;
                 renderer->setPitchBendRange(static_cast<int>(i), static_cast<int>(c[6]));
                 renderer->setShaping(static_cast<int>(i), c[1], c[2], c[3], c[4]);
@@ -80,31 +90,63 @@ public:
         const int frames = static_cast<int>(context.buffers.audio.getNumFrames());
         Renderer::MidiInputs midi {};
         Renderer::StereoOutputs stereo {};
+        const bool playingNow = playHeadState.playHead.isPlaying();
+        const bool stopped = wasPlaying && !playingNow;
+        wasPlaying = playingNow;
         for (std::size_t i = 0; i < tracks.size(); ++i)
         {
             auto& track = tracks[i];
+            const int index = static_cast<int>(i);
+            bool resetNotes = stopped;
+            if (track.display)
+            {
+                const auto generation = track.display->stopGeneration.load(std::memory_order_relaxed);
+                resetNotes |= generation != track.stopGeneration;
+                track.stopGeneration = generation;
+                if (track.display->controlsChanged.load(std::memory_order_acquire))
+                {
+                    auto updated = track.controls;
+                    for (std::size_t n = 0; n < updated.size(); ++n)
+                        updated[n] = track.display->controls[n].load(std::memory_order_relaxed);
+                    if (updated != track.controls)
+                    {
+                        if (updated[6] != track.controls[6])
+                            renderer->setPitchBendRange(index, static_cast<int>(updated[6]));
+                        if (!std::equal(updated.begin() + 1, updated.begin() + 5, track.controls.begin() + 1))
+                            renderer->setShaping(index, updated[1], updated[2], updated[3], updated[4]);
+                        track.controls = updated;
+                    }
+                }
+            }
             if (track.livePatch && track.library >= 0)
             {
                 const auto request = track.livePatch->load(std::memory_order_relaxed);
                 if (request != 0 && request != track.selected)
                 {
                     const auto patch = request - 1;
-                    if (renderer->select(static_cast<int>(i),
-                            {track.library, static_cast<int>(patch / 128), static_cast<int>(patch % 128)}))
+                    if (renderer->select(index, {track.library, static_cast<int>(patch / 128), static_cast<int>(patch % 128)}))
+                    {
                         track.selected = request;
+                        resetNotes = true;
+                    }
                 }
             }
             auto& source = track.input->getProcessedOutput().midi;
-            if (source.isAllNotesOff)
+            if (resetNotes || source.isAllNotesOff)
             {
-                renderer->panic(static_cast<int>(i));
+                renderer->panic(index);
                 track.pressed = {};
+                if (track.display)
+                    for (auto& transient : track.display->struck)
+                        transient.store(0, std::memory_order_relaxed);
             }
 
             std::array<uint64_t, 2> struck {};
             std::size_t count = 0;
             for (const auto& event : source)
             {
+                if (stopped)
+                    break;
                 const auto& message = event;
                 if (message.getChannel() == 0 || message.getRawDataSize() < 2)
                     continue;
@@ -178,6 +220,8 @@ public:
     std::vector<Track> tracks;
 
 private:
+    const graph::PlayHeadState& playHeadState;
+    bool wasPlaying = false;
     double rate = 44100;
     std::unique_ptr<Renderer> renderer;
 };
@@ -221,10 +265,11 @@ public:
     SimpleDawSoundFontGraphScope() : previous(std::exchange(currentSoundFontGraph, this)) {}
     ~SimpleDawSoundFontGraphScope() { currentSoundFontGraph = previous; }
 
-    std::unique_ptr<graph::Node> add(AudioTrack& track, std::unique_ptr<graph::Node> input, bool offline)
+    std::unique_ptr<graph::Node> add(AudioTrack& track, std::unique_ptr<graph::Node> input,
+                                     const graph::PlayHeadState& playHeadState, bool offline)
     {
         if (!source)
-            source = std::make_shared<SimpleDawSoundFontGraph>();
+            source = std::make_shared<SimpleDawSoundFontGraph>(playHeadState);
         if (source->tracks.size() >= simpleDaw::SoundFontRenderContext::maxTracks)
             return std::make_unique<SilentNode>(2);
         const auto index = static_cast<unsigned>(source->tracks.size());

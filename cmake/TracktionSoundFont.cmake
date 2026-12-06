@@ -46,7 +46,7 @@ simpledaw_patch_midi("${soundfont_graph}" [=[
         for (auto inputTrack : inputTracks)]=] [=[
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     if (soundFontTrack && currentSoundFontGraph)
-        node = currentSoundFontGraph->add (at, std::move (node), params.forRendering);
+        node = currentSoundFontGraph->add (at, std::move (node), playHeadState, params.forRendering);
 #endif
     if (! inputTracks.isEmpty())
     {
@@ -85,6 +85,9 @@ simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
         std::array<std::atomic<float>, 2> peak {};
         std::array<std::atomic<uint64_t>, 2> pressed {};
         std::array<std::atomic<uint64_t>, 2> struck {};
+        std::array<std::atomic<float>, 7> controls {};
+        std::atomic<bool> controlsChanged { false };
+        std::atomic<uint32_t> stopGeneration { 0 };
     };
     const std::shared_ptr<SoundFontDisplay> soundFontDisplay = std::make_shared<SoundFontDisplay>();]=])
 simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[

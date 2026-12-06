@@ -865,6 +865,13 @@ private:
             for (auto* lane : drumMaster::lanes(*master))
                 if (auto* sampler = drumMaster::sampler(*lane))
                     sampler->midiPanic();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (soundFontPanel)
+            static_cast<simpleDaw::SoundFontEditor*>(soundFontPanel->getViewedComponent())->transportStopped();
+        for (auto* track : te::getAudioTracks(*edit))
+            if (track->state.hasProperty("simpleDawSoundFontFile"))
+                track->soundFontDisplay->stopGeneration.fetch_add(1, std::memory_order_relaxed);
+#endif
         const bool recording = edit->getTransport().isRecording();
         edit->getTransport().stop(cancelled && recording, false);
         cancelCountIn();

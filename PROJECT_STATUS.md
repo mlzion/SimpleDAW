@@ -1,8 +1,12 @@
 # SimpleDAW project status
 
-## v0.26.4 — WF3B Linux owner acceptance
+## v0.26.4 — WF3B Corrective Build 1
 
-The Linux AppImage for `09a43a357d1a63a4276d01f42f9a5ad211341ce8` passed all 26 hosted regressions on Ubuntu 22.04 and packaged SoundFont and RAT smoke checks. The shared FluidSynth graph and Inspector editor are in draft PR #50. Hosted checks exercised portable bank resolution, stereo metering, recording, playback highlights, performance-event retention and WAV export. The intermittent hosted count-in discrepancy, physical-device timing and hardware MIDI qualification remain open. The first owner acceptance round is pending. [Acceptance and checklist](docs/testing/wf3b-soundfont-player.md) [Verified GitHub ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/eefe505f3663b3677abc4a3aab26846f77f7178e/SimpleDAW-v0.26.4-Linux-x86_64-WF3B.zip)
+The owner demonstrated initial SoundFont operation and suspended formal acceptance pending corrections. WF3B is unaccepted. CB1 covers the Instrument selector, working live adjustments and stereo meters, automatic patch selection, Stop behavior, compact editor views and titlebar. The intermittent hosted count-in discrepancy and physical hardware qualification remain open. [CB1 owner retest](docs/testing/wf3b-cb1.md) · [Initial WF3B evidence](docs/testing/wf3b-soundfont-player.md)
+
+## WF3C MIDI Performance and Expression Editing
+
+The owner approved the design direction for Piano Roll Notes and Expression views and controller recording while notes play. Schedule WF3C after WF3B acceptance and before VST3 hosting. Detailed recording and editing rules require further approval. [Master Design](docs/specifications/wf3-soundfont-player.md#wf3c-midi-performance-and-expression-editing) · [Development plan](docs/tasks/wf3-development-plan.md)
 
 ## v0.26.4 — WF3A SoundFont qualification
 

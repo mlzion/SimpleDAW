@@ -454,13 +454,32 @@ public:
         drumKitButton = std::make_unique<ju::TextButton>("DRUM LANES");
         inspectorControls.addChildComponent(*drumKitButton);
         drumKitButton->onClick = [this] { showDrumLanes(); };
+        inspectorControls.addChildComponent(instrumentLabel);
+        inspectorControls.addChildComponent(instrumentChoice);
+        inspectorControls.addChildComponent(instrumentEdit);
+        instrumentChoice.addItem("None", int(InstrumentKind::none));
+        instrumentChoice.addItem("Four Oscillator", int(InstrumentKind::fourOsc));
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        inspectorControls.addChildComponent(soundFontButton);
-        soundFontButton.onClick = [this] {
-            if (auto* track = actionTrack())
-                openSoundFontEditor(*track);
-        };
+        instrumentChoice.addItem("SoundFont Player", int(InstrumentKind::soundFont));
 #endif
+        instrumentChoice.onChange = [this] {
+            if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
+                selectTrackInstrument(*track, static_cast<InstrumentKind>(instrumentChoice.getSelectedId()));
+        };
+        instrumentEdit.onClick = [this] {
+            if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
+            {
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+                if (instrumentKind(*track) == InstrumentKind::soundFont)
+                {
+                    openSoundFontEditor(*track);
+                    return;
+                }
+#endif
+                if (auto* synth = trackSynth(*track))
+                    openFourOscEditor(*track, *synth);
+            }
+        };
         drumEditor.addChildComponent(drumPopup);
         for (size_t i = 0; i < drumSubdivisionButtons.size(); ++i)
         {
@@ -742,24 +761,17 @@ public:
         inspectorControls.addChildComponent(eqBypass);
         button(effectButtons, "ADD EFFECT", [this] {
             auto* track = actionTrack();
-            if (!track || inspectorContext != EditingArea::tracks
-                || (!editingStopped() && !track->state.hasProperty("simpleDawSoundFontFile")))
+            if (!track || inspectorContext != EditingArea::tracks || !editingStopped())
                 return;
             const auto id = track->itemID;
             auto* project = edit.get();
             const auto choice = trackInsertMenu(*track, effectClipboard.isValid()).show();
-            if (!choice || edit.get() != project || (choice != 1000 && !editingStopped())
+            if (!choice || edit.get() != project || !editingStopped()
                 || inspectorContext != EditingArea::tracks || actionTrack() != track
                 || actionSelection.singleTrack() != id)
                 return;
             if (choice == 4)
                 loadVst3();
-            else if (choice == 3)
-                insertMidiSynth(*track);
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-            else if (choice == 1000)
-                openSoundFontEditor(*track);
-#endif
             else
                 editInspectorEffect(0, choice);
         });
@@ -904,11 +916,7 @@ public:
             inspectorViewport.setBounds(inspector.getLocalBounds().withTrimmedTop(inspectorContext == EditingArea::tracks ? 66 : 110));
             inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
                                       inspectorContext == EditingArea::tracks
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-                                          ? 864
-#else
-                                          ? 830
-#endif
+                                          ? 884
                                           : 310);
             auto controls = inspectorControls.getLocalBounds().reduced(8);
             auto identity = controls.removeFromTop(32);
@@ -918,9 +926,13 @@ public:
             auto trackControls = controls;
             trackInputButtons[0]->setBounds(trackControls.removeFromTop(36).reduced(2));
             drumKitButton->setBounds(trackInputButtons[0]->getBounds());
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-            soundFontButton.setBounds(trackControls.removeFromTop(34).reduced(2));
-#endif
+            if (instrumentChoice.isVisible())
+            {
+                instrumentLabel.setBounds(trackControls.removeFromTop(20).reduced(2, 0));
+                auto row = trackControls.removeFromTop(34);
+                instrumentEdit.setBounds(row.removeFromRight(66).reduced(2));
+                instrumentChoice.setBounds(row.reduced(2));
+            }
             layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1], trackInputButtons[1] },
                       trackControls.removeFromTop(38));
             auto fader = trackControls.removeFromTop(120);
@@ -962,11 +974,11 @@ public:
         if (soundFontPanel)
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
-            const auto height = ju::jmin(494, ju::roundToInt(0.8 * timeline.getHeight()));
+            const auto height = ju::jmin(365, ju::roundToInt(0.8 * timeline.getHeight()));
             editingPanelArea.setBounds(timeline.removeFromBottom(height));
             soundFontPanel->setBounds(editingPanelArea.getLocalBounds());
             if (auto* editor = soundFontPanel->getViewedComponent())
-                editor->setSize(ju::jmax(590, soundFontPanel->getMaximumVisibleWidth()), editor->getHeight());
+                editor->setSize(ju::jmax(478, soundFontPanel->getMaximumVisibleWidth()), editor->getHeight());
         }
         else
 #endif
@@ -2297,6 +2309,8 @@ public:
     }
 
 #if SIMPLEDAW_ENABLE_SOUNDFONT
+    #include "../tests/SoundFontCorrective.inc"
+
     static bool testSoundFont(te::Engine& engine)
     {
         const auto path = ju::SystemStats::getEnvironmentVariable("SIMPLEDAW_TEST_SF2", {});
@@ -2408,6 +2422,8 @@ public:
         manager.dispatchPendingUpdates();
         manager.deviceManager.dispatchPendingMessages();
         ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        if (!testSoundFontCorrectiveEditor(gui, host, folder.getChildFile("corrective.tracktionedit")))
+            return false;
         const auto recordedProject = folder.getChildFile("recorded.tracktionedit");
         gui.setProject(te::createEmptyEdit(engine, recordedProject), recordedProject);
         gui.addTrack(true);
@@ -2468,6 +2484,11 @@ public:
                 messages.addEvent(*message, 0);
             host.processBlock(block, messages);
         };
+        gui.openSoundFontEditor(*recorder);
+        auto* liveEditor = gui.soundFontPanel ? gui.soundFontPanel->getViewedComponent() : nullptr;
+        auto* liveMeter = liveEditor ? dynamic_cast<LevelMeter*>(liveEditor->findChildWithID("sf-meter")) : nullptr;
+        if (!liveMeter)
+            return false;
         gui.record();
         for (int i = 0; i < 16; ++i)
             process();
@@ -2495,14 +2516,17 @@ public:
                 process();
         }
         const auto wasHighlighted = (recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) & 2) != 0;
-        const auto stereoMeter = std::all_of(recorder->soundFontDisplay->peak.begin(), recorder->soundFontDisplay->peak.end(),
-            [](const auto& channel) { return channel.load(std::memory_order_relaxed) > 0; });
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(45);
+        const bool displayedLiveMeter = liveMeter->reading[0].peak > -60 && liveMeter->reading[1].peak > -60;
+        std::fprintf(stderr, "WF3B CB1 R03 hosted live MIDI displayed stereo meter — %s\n",
+                     displayedLiveMeter ? "PASS" : "FAIL");
         gui.stop();
+        gui.closeSoundFontEditor();
         process();
-        if (!wasHighlighted || !stereoMeter || !gui.save())
+        if (!wasHighlighted || !displayedLiveMeter || !gui.save())
         {
             std::fprintf(stderr, "WF3B: live highlighting or meter/save check failed (highlight=%d, stereo=%d)\n",
-                         wasHighlighted, stereoMeter);
+                         wasHighlighted, displayedLiveMeter);
             return false;
         }
         gui.setProject(te::loadEditFromFile(engine, recordedProject), recordedProject);
@@ -4347,6 +4371,14 @@ private:
         {
             restoreDrumNoteSelection(drumNotes);
             selection = visibleTracks().indexOf(trackForID(primaryID));
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            closeSoundFontEditor();
+            for (auto* track : te::getAudioTracks(*edit))
+            {
+                track->simpleDawSoundFontLivePatch->store(0, std::memory_order_relaxed);
+                track->soundFontDisplay->controlsChanged.store(false, std::memory_order_release);
+            }
+#endif
             edit->restartPlayback();
         }
         updateControls();
@@ -5952,16 +5984,6 @@ private:
         const auto hasRoom = audioInserts(&track).size() < 8;
         const auto canAddInstrument = canInsertInstrument(track);
         ju::PopupMenu menu;
-        ju::String synthLabel = "Add MIDI Synth";
-        if (!canAddInstrument)
-            synthLabel += !drumMaster::isDrum(track) && trackType(track) == TrackType::midi
-                ? " (instrument already on track)" : " (ordinary MIDI tracks only)";
-        menu.addItem(3, synthLabel, canAddInstrument);
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-        const bool hasSoundFont = track.state.hasProperty("simpleDawSoundFontFile");
-        menu.addItem(1000, hasSoundFont ? "Open SoundFont Player" : "Add SoundFont Player",
-                     hasSoundFont || canAddInstrument);
-#endif
         menu.addItem(1, "Reverb", hasRoom);
         menu.addItem(2, "Compressor", hasRoom);
         menu.addItem(5, batch2::Equaliser::getPluginName(), hasRoom);
@@ -5979,21 +6001,71 @@ private:
         return menu;
     }
 
-    void insertMidiSynth(te::AudioTrack& track)
+    enum class InstrumentKind { none = 1, fourOsc, soundFont, external };
+
+    static te::Plugin* trackSynth(te::AudioTrack& track)
     {
-        if (!editingStopped() || !canInsertInstrument(track))
+        for (auto* plugin : track.pluginList)
+            if (plugin->isSynth())
+                return plugin;
+        return nullptr;
+    }
+
+    static InstrumentKind instrumentKind(te::AudioTrack& track)
+    {
+        if (track.state.hasProperty("simpleDawSoundFontFile"))
+            return InstrumentKind::soundFont;
+        if (auto* synth = trackSynth(track))
+            return dynamic_cast<te::FourOscPlugin*>(synth) ? InstrumentKind::fourOsc : InstrumentKind::external;
+        return InstrumentKind::none;
+    }
+
+    void selectTrackInstrument(te::AudioTrack& track, InstrumentKind next)
+    {
+        const auto previous = instrumentKind(track);
+        if (!editingStopped() || previous == next || next == InstrumentKind::external
+            || drumMaster::isDrum(track) || trackType(track) != TrackType::midi)
             return;
-        edit->getUndoManager().beginNewTransaction("Add MIDI Synth");
-        report(insertBuiltIn<te::FourOscPlugin>(track, true) ? "Synth inserted" : "Could not insert synth");
+        auto* previousSynth = trackSynth(track);
+        auto& undo = edit->getUndoManager();
+        undo.beginNewTransaction("Select track instrument");
+        if (next == InstrumentKind::fourOsc && !insertBuiltIn<te::FourOscPlugin>(track, true))
+            return;
+        closeSoundFontEditor();
+        if (previousSynth)
+            previousSynth->deleteFromParent();
+        if (previous == InstrumentKind::soundFont)
+            track.state.removeProperty("simpleDawSoundFontFile", &undo);
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (next == InstrumentKind::soundFont)
+        {
+            track.state.setProperty("simpleDawSoundFontFile", ju::String(), &undo);
+            for (const auto* key : {"simpleDawSoundFontRelative", "simpleDawSoundFontSHA256",
+                                    "simpleDawSoundFontBank", "simpleDawSoundFontProgram"})
+                track.state.removeProperty(key, &undo);
+            track.simpleDawSoundFontLivePatch->store(0, std::memory_order_relaxed);
+        }
+#endif
+        edit->markAsChanged();
+        edit->restartPlayback();
         updateControls();
+    }
+
+    void openFourOscEditor(te::AudioTrack& track, te::Plugin& synth)
+    {
+        if (dynamic_cast<te::FourOscPlugin*>(&synth))
+            openEffectsEditor(track.itemID, synth.itemID);
+        else
+            synth.showWindowExplicitly();
     }
 
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     void openSoundFontEditor(te::AudioTrack& track)
     {
-        if (!edit || (!track.state.hasProperty("simpleDawSoundFontFile")
-                      && (!editingStopped() || !canInsertInstrument(track))))
+        if (!edit || instrumentKind(track) != InstrumentKind::soundFont)
             return;
+        if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+            edit->getTransport().ensureContextAllocated();
 
         constexpr std::array properties {"simpleDawSoundFontGain", "simpleDawSoundFontAttack",
             "simpleDawSoundFontRelease", "simpleDawSoundFontCutoff", "simpleDawSoundFontResonance",
@@ -6018,46 +6090,50 @@ private:
             static_cast<int>(track.state.getProperty("simpleDawSoundFontBank", -1)),
             static_cast<int>(track.state.getProperty("simpleDawSoundFontProgram", -1)), values,
             track.soundFontDisplay, path.isNotEmpty() && file == ju::File(),
-            [safe, resolveTrack, properties, libraryRoot, file](const ju::File& selected, const simpleDaw::SoundFontPreset& instrument,
-                                            const std::array<double, 7>& controls) {
+            [resolveTrack, libraryRoot, appliedFile = file, fingerprint = expected](
+                const ju::File& selected, const simpleDaw::SoundFontPreset& instrument) mutable {
                 auto* target = resolveTrack();
-                if (!target || !selected.existsAsFile()
-                    || (!target->state.hasProperty("simpleDawSoundFontFile") && !canInsertInstrument(*target)))
+                if (!target || instrumentKind(*target) != InstrumentKind::soundFont || !selected.existsAsFile())
                     return false;
-                const bool running = !safe->editingStopped();
-                if (running)
+                const bool libraryChanged = selected != appliedFile;
+                if (libraryChanged || fingerprint.isEmpty())
                 {
-                    if (file != selected)
+                    auto hash = simpleDaw::soundFontFingerprint(selected);
+                    if (hash.isEmpty())
                         return false;
-                    for (std::size_t i = 0; i < controls.size(); ++i)
-                        if (static_cast<double>(target->state.getProperty(properties[i],
-                                simpleDaw::SoundFontEditor::defaults[i])) != controls[i])
-                            return false;
+                    fingerprint = std::move(hash);
                 }
-                const auto fingerprint = running ? target->state.getProperty("simpleDawSoundFontSHA256").toString()
-                                                  : simpleDaw::soundFontFingerprint(selected);
-                if (!running && fingerprint.isEmpty())
-                    return false;
                 auto& undo = target->edit.getUndoManager();
-                undo.beginNewTransaction("Set SoundFont instrument");
-                if (!running)
-                {
-                    target->state.setProperty("simpleDawSoundFontFile", selected.getFullPathName(), &undo);
-                    target->state.setProperty("simpleDawSoundFontRelative", simpleDaw::soundFontRelativePath(selected, libraryRoot), &undo);
-                    target->state.setProperty("simpleDawSoundFontSHA256", fingerprint, &undo);
-                }
+                undo.beginNewTransaction("Select SoundFont instrument");
+                target->state.setProperty("simpleDawSoundFontFile", selected.getFullPathName(), &undo);
+                target->state.setProperty("simpleDawSoundFontRelative", simpleDaw::soundFontRelativePath(selected, libraryRoot), &undo);
+                target->state.setProperty("simpleDawSoundFontSHA256", fingerprint, &undo);
                 target->state.setProperty("simpleDawSoundFontBank", instrument.bank, &undo);
                 target->state.setProperty("simpleDawSoundFontProgram", instrument.program, &undo);
-                for (std::size_t i = 0; i < controls.size(); ++i)
-                    target->state.setProperty(properties[i], controls[i], &undo);
-                target->simpleDawSoundFontLivePatch->store(running
-                    ? static_cast<uint32_t>(1 + instrument.bank * 128 + instrument.program) : 0,
-                    std::memory_order_relaxed);
+                target->simpleDawSoundFontLivePatch->store(libraryChanged ? 0
+                    : static_cast<uint32_t>(1 + instrument.bank * 128 + instrument.program), std::memory_order_relaxed);
+                appliedFile = selected;
                 target->edit.markAsChanged();
-                if (!running)
+                if (libraryChanged)
+                {
                     target->edit.restartPlayback();
-                safe->updateControls();
+                    target->edit.dispatchPendingUpdatesSynchronously();
+                }
                 return true;
+            },
+            [resolveTrack, properties](const std::array<double, 7>& controls) {
+                if (auto* target = resolveTrack())
+                {
+                    auto& undo = target->edit.getUndoManager();
+                    undo.beginNewTransaction("Adjust SoundFont instrument");
+                    for (std::size_t i = 0; i < controls.size(); ++i)
+                    {
+                        target->state.setProperty(properties[i], controls[i], &undo);
+                        target->soundFontDisplay->controls[i].store(static_cast<float>(controls[i]), std::memory_order_relaxed);
+                    }
+                    target->soundFontDisplay->controlsChanged.store(true, std::memory_order_release);
+                    target->edit.markAsChanged();
+                }
             },
             [resolveTrack, source = te::createUniqueMPESourceID()] (const ju::MidiMessage& message) {
                 if (auto* target = resolveTrack(); target && target->state.hasProperty("simpleDawSoundFontFile"))
@@ -8727,11 +8803,23 @@ private:
         if (isDrum)
             drumKitButton->setButtonText(drumMaster::isLane(*inspectorTrack) ? "DRUM SAMPLE" : "DRUM LANES");
         drumKitButton->setEnabled(canEditInspector);
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-        const bool hasSoundFont = inspectorTrack && inspectorTrack->state.hasProperty("simpleDawSoundFontFile");
-        soundFontButton.setVisible(hasSoundFont || (inspectorTrack && canInsertInstrument(*inspectorTrack)));
-        soundFontButton.setEnabled(hasSoundFont || canEditInspector);
-#endif
+        const bool hasInstrumentSection = inspectorTrack && !isDrum && trackType(*inspectorTrack) == TrackType::midi;
+        const bool instrumentLayoutChanged = instrumentChoice.isVisible() != hasInstrumentSection;
+        instrumentLabel.setVisible(hasInstrumentSection);
+        instrumentChoice.setVisible(hasInstrumentSection);
+        instrumentEdit.setVisible(hasInstrumentSection);
+        instrumentChoice.setEnabled(canEditInspector);
+        if (hasInstrumentSection)
+        {
+            const auto kind = instrumentKind(*inspectorTrack);
+            if (kind == InstrumentKind::external)
+                instrumentChoice.setText(trackSynth(*inspectorTrack)->getName(), ju::dontSendNotification);
+            else
+                instrumentChoice.setSelectedId(int(kind), ju::dontSendNotification);
+            instrumentEdit.setEnabled(kind != InstrumentKind::none);
+        }
+        if (instrumentLayoutChanged)
+            resized();
         for (auto* control : trackInputButtons)
         {
             control->setVisible(inspectorTrack && !isDrum);
@@ -9056,9 +9144,9 @@ private:
     te::EditItemID inspectorMeterTrack;
     ju::Label inspectorName, inspectorLoopCount;
     std::unique_ptr<ju::TextButton> drumKitButton;
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-    ju::TextButton soundFontButton { "SoundFont Player" };
-#endif
+    ju::Label instrumentLabel { {}, "Instrument" };
+    ju::ComboBox instrumentChoice;
+    ju::TextButton instrumentEdit { "Edit" };
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
     ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;

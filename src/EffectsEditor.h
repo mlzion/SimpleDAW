@@ -425,6 +425,14 @@ private:
 
     static const std::vector<Definition>* parameterDefinitions(te::Plugin& plugin)
     {
+        static const std::vector<Definition> fourOsc {
+            { "ampAttack", "ampAttack" }, { "ampDecay", "ampDecay" },
+            { "ampSustain", "ampSustain" }, { "ampRelease", "ampRelease" },
+            { "ampVelocity", "ampVelocity" }, { "filterFreq", "filterFreq" },
+            { "filterResonance", "filterResonance" }
+        };
+        if (dynamic_cast<te::FourOscPlugin*>(&plugin))
+            return &fourOsc;
         static const std::vector<Definition> reverb {
             { "room size", te::IDs::roomSize, Display::percent }, { "damping", te::IDs::damp, Display::percent },
             { "width", te::IDs::width, Display::percent }, { "wet level", te::IDs::wet },

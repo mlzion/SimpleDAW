@@ -90,16 +90,17 @@
         };
         gui.selectTrack(gui.visibleTracks().indexOf(midi));
         gui.editInspectorEffect(0);
-        if (!check(choiceEnabled(*midi, 3) && !choiceEnabled(*audio, 3)
-                && !choiceEnabled(*master, 3) && choiceEnabled(*audio, 4),
+        if (!check(gui.instrumentChoice.isVisible() && canInsertInstrument(*midi)
+                && !canInsertInstrument(*audio) && !canInsertInstrument(*master)
+                && !choiceEnabled(*midi, 3) && choiceEnabled(*audio, 4),
                    "instrument eligibility and retained VST3 access"))
             return false;
-        gui.insertMidiSynth(*midi);
+        gui.instrumentChoice.setSelectedId(int(InstrumentKind::fourOsc), ju::sendNotificationSync);
         auto* instrument = dynamic_cast<te::FourOscPlugin*>(midi->pluginList[0]);
         const auto pluginCount = midi->pluginList.size();
-        gui.insertMidiSynth(*midi);
+        gui.instrumentChoice.setSelectedId(int(InstrumentKind::fourOsc), ju::sendNotificationSync);
         if (!check(instrument && pluginCount == midi->pluginList.size()
-                && !choiceEnabled(*midi, 3) && choiceEnabled(*midi, 4)
+                && !canInsertInstrument(*midi) && choiceEnabled(*midi, 4)
                 && midi->pluginList.indexOf(audioInserts(midi).front()) > 0,
                    "synth precedes the effect, duplicate is disabled"))
             return false;

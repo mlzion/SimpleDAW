@@ -57,3 +57,30 @@ The Linux acceptance build completed hosted sequencing through packaging. The nu
 Defer controller overdubbing, re-recording individual performance parameters, selectable Piano Roll performance lanes and manual controller drawing. Defer DAW-wide MIDI Learn, VST3 hosting and editor integration, and outstanding WF3 and platform qualification items outside the approved scope.
 
 The future instrument-independent Piano Roll composition tool will port ChordMidi’s musical logic for key and scale, chord qualities, inversions, voicings, chromatic chords and transposition. It will generate ordinary editable MIDI notes and leave room for step sequencing and arpeggiation. The browser audio engine stays outside that port. [ChordMidi reference](https://github.com/mlzion/small-apps/tree/main/chordmidi)
+
+## WF3B CB1 corrections
+
+The Inspector has an Instrument section with None, Four Oscillator, and SoundFont Player for ordinary MIDI tracks. Edit opens the selected instrument editor. Effects retain their own insert controls. Existing projects identify the instrument from their saved synth or SoundFont state. The instrument selector reserves an extension point for future instrument types.
+
+The SoundFont Player applies selected patches and previous/next requests immediately. The renderer receives adjustment and patch changes at audio block boundaries. A different bank is prepared through the graph before use. Stop clears voices and sustain. The dock includes a titlebar with an X, stereo peak/overload indication, and Audition and Adjustments views sharing the same area. Pitch bend, modulation, expression, Sustain, and Panic stay visible in both views. [Correction verification and owner retest](../testing/wf3b-cb1.md)
+
+## WF3C MIDI Performance and Expression Editing
+
+WF3C is approved as a design direction. Schedule it after WF3B owner acceptance and before VST3 hosting. CB1 does not implement WF3C.
+
+The Piano Roll remains the primary MIDI editor. Its Notes view retains note placement, note editing and velocity editing. Its interchangeable Expression view occupies the full note workspace and lets the user choose a performance data type. It supports drawing, including freehand drawing, selecting, moving, modifying and deleting controller events using existing SimpleDAW interaction conventions.
+
+Initial types are pitch bend, modulation (CC1), expression (CC11), sustain (CC64), channel aftertouch and polyphonic aftertouch. Events belong to the MIDI clip and are independent of its assigned instrument. Future DAW parameter automation remains track-owned.
+
+Expression recording captures movements for the chosen controller type while existing MIDI notes play. It preserves notes and unrelated controller data, works independently of general note overdubbing, and supports undo per recording pass. Physical MIDI keyboards and controllers are the preferred live input.
+
+The following require design approval before implementation.
+
+- Controller re-recording and replacement rules
+- Loop recording behavior
+- Clip boundary behavior
+- Cloned clip behavior
+- Polyphonic aftertouch editing and note association
+- On-screen controller recording integration
+
+[Development plan](../tasks/wf3-development-plan.md)
