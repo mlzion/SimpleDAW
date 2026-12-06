@@ -33,7 +33,7 @@ simpledaw_patch_midi("${hybrid_graph}" [=[
                     continue;
                 if (hybrid)
                 {
-                    auto node = makeNode<MidiInputDeviceNode> (*in, *midiDevice, midiDevice->getMPESourceID(),
+                    auto node = std::make_unique<MidiInputDeviceNode> (*in, *midiDevice, midiDevice->getMPESourceID(),
                                                                playHeadState, track.itemID);
                     node->simpleDawHybridMonitor = true;
                     node->simpleDawAssignedArmed = assigned && in->isRecordingActive (track.itemID);
