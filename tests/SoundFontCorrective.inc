@@ -274,10 +274,11 @@
         unrelated = other->soundFontDisplay;
         if (!selectProgram(81) || !selectProgram(82) || !selectProgram(80) || !waitForPatch())
             return false;
-        std::vector<float> afterSwitch;
-        render(16, &afterSwitch);
+        track->soundFontDisplay->peak[0].exchange(0.0f, std::memory_order_relaxed);
+        render(16);
+        const bool heldVoice = track->soundFontDisplay->peak[0].load(std::memory_order_relaxed) > 0.000001f;
         if (!check(gui.edit->getTransport().isPlaying()
-                   && int(track->state.getProperty("simpleDawSoundFontProgram")) == 80 && energy(afterSwitch) > 0.000001,
+                   && int(track->state.getProperty("simpleDawSoundFontProgram")) == 80 && heldVoice,
                    "CB3 newest patch activates during looped playback and held notes continue"))
             return false;
         std::fprintf(stderr, "CB3 unrelated track silence: %d/%d blocks\n", unrelatedSilent, unrelatedBlocks);

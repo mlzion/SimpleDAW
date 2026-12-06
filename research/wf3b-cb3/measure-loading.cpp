@@ -42,7 +42,7 @@ int main(int argc, char** argv)
     const auto start = Clock::now();
     std::vector<std::unique_ptr<Render>> renderers;
     const auto addRenderer = [&] {
-        renderers.push_back(std::make_unique<Render>(48000, 128, dynamic ? 64 : 256, dynamic));
+        renderers.push_back(std::make_unique<Render>(48000, 128, 256, dynamic));
         return renderers.back()->loadLibrary(file);
     };
     int bank = addRenderer();

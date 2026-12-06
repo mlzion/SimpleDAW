@@ -246,7 +246,7 @@ private:
             return {};
         try
         {
-            auto engine = std::make_unique<Renderer>(rate, blockSize, 64, true);
+            auto engine = std::make_unique<Renderer>(rate, blockSize, 256, true);
             const int id = engine->loadLibrary(file.getFullPathName().toStdString());
             if (engine->select(0, {id, bank, program}))
                 return engine;
