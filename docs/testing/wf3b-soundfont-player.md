@@ -24,11 +24,11 @@ Build with `-DSIMPLEDAW_TEST_SOUNDFONT=ON` and FluidSynth development headers. S
 
 ## Hosted integration
 
-The Linux application exposes the docked player from the MIDI track Inspector. It discovers external SF2 files under the configured SoundFonts folder and reads the instrument directory from the SF2 itself. The current project state stores the selected library path, bank, program and seven settings. Same-library program requests can be submitted while playing. Applying settings or selecting a different library requires stopping playback in this draft. Library and instrument references are also stored in user presets and favorites. Browse and Apply explicitly relink a missing library.
+The Linux application exposes the docked player from the MIDI track Inspector. It discovers external SF2 files under the configured SoundFonts folder and reads the instrument directory from the SF2 itself. Project state stores the library content hash, its resource-root-relative path when available, the original path, bank, program and seven settings. Same-library program requests can be submitted while playing. Applying settings or selecting a different library requires stopping playback in this draft. Library and instrument references are also stored in user presets and favorites. Browse and Apply explicitly relink a missing library.
 
 The first hosted application test saved and reopened a project, rendered its SoundFont notes to WAV, then verified silence with a missing library. The headless renderer test retained coverage of shared bank loading and stereo isolation at track 24. Physical controller and audio-device verification, track-count load tests in the application graph, and Linux acceptance packaging are pending.
 
-FluidR3 GM, GeneralUser GS and MuseScore General HQ can be acquired independently using the upstream links in the [WF3A licensing audit](../../research/wf3a/libraries.md). Extract the SF2 into the configured SoundFonts folder. Reuse that folder when updating SimpleDAW.
+Install FluidR3 GM, GeneralUser GS and MuseScore General HQ independently in the configured SoundFonts folder and retain it across application updates. [Acquisition, hashes and licensing](wf3b-library-acquisition.md)
 
 The intermittent hosted count-in discrepancy remains an open qualification item. Passing a retry does not close it. [Original acceptance record](wf5c6b1-rat-pilot.md)
 

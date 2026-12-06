@@ -22,6 +22,8 @@ namespace ju = juce;
 #include "AmericanClean.h"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
 #include "EffectParameterStyle.h"
+#include "LevelMeter.h"
+#include "SoundFontLibrary.h"
 #include "SoundFontEditor.h"
 #endif
 

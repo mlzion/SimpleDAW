@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$root/scripts/linux/fluidsynth-source.sh"
 juce=$(realpath -- "${1:?Specify the JUCE Git checkout}")
 tracktion=$(realpath -- "${2:?Specify the Tracktion Git checkout}")
 out=$(realpath -m -- "${3:?Specify the output directory}")
@@ -17,6 +18,12 @@ git -C "$root" archive --prefix=SimpleDAW/ "$source_rev" | tar -x -C "$scratch"
 git -C "$juce" archive --prefix=JUCE/ "$juce_rev" | tar -x -C "$scratch"
 git -C "$tracktion" archive --prefix=Tracktion/ "$tracktion_rev" | tar -x -C "$scratch"
 printf 'SimpleDAW %s\nJUCE %s\nTracktion %s\n' "$source_rev" "$juce_rev" "$tracktion_rev" > "$scratch/SOURCE-REVISIONS.txt"
+if [[ -f "$fluidsynth_archive" ]]; then
+    verify_fluidsynth_archive
+    mkdir "$scratch/FluidSynth"
+    tar -xzf "$fluidsynth_archive" --strip-components=1 -C "$scratch/FluidSynth"
+    printf 'FluidSynth %s\n' "$fluidsynth_revision" >> "$scratch/SOURCE-REVISIONS.txt"
+fi
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$scratch" -cf - . |
     gzip -n > "$out/$name-source.tar.gz"
 (cd "$out" && sha256sum "$name-source.tar.gz" > "$name-source.tar.gz.sha256")

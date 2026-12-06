@@ -11,6 +11,8 @@ public:
         int program;
         std::array<float, 7> controls;
         std::shared_ptr<std::atomic<uint32_t>> livePatch;
+        std::shared_ptr<AudioTrack::SoundFontDisplay> display;
+        std::array<uint64_t, 2> pressed {};
         int library = -1;
         uint32_t selected = 0;
         std::array<Renderer::MidiEvent, maxEvents> events {};
@@ -94,8 +96,12 @@ public:
             }
             auto& source = track.input->getProcessedOutput().midi;
             if (source.isAllNotesOff)
+            {
                 renderer->panic(static_cast<int>(i));
+                track.pressed = {};
+            }
 
+            std::array<uint64_t, 2> struck {};
             std::size_t count = 0;
             for (const auto& event : source)
             {
@@ -106,7 +112,26 @@ public:
                 {
                     renderer->panic(static_cast<int>(i));
                     count = 0;
+                    track.pressed = {};
+                    struck = {};
                     break;
+                }
+                if (track.display)
+                {
+                    if (message.isAllNotesOff() || message.isAllSoundOff())
+                        track.pressed = {};
+                    else if (message.isNoteOnOrOff())
+                    {
+                        const auto note = static_cast<unsigned>(message.getNoteNumber());
+                        const auto bit = uint64_t{1} << (note % 64);
+                        if (message.isNoteOn())
+                        {
+                            track.pressed[note / 64] |= bit;
+                            struck[note / 64] |= bit;
+                        }
+                        else
+                            track.pressed[note / 64] &= ~bit;
+                    }
                 }
                 const auto* data = message.getRawData();
                 const int frame = juce::jlimit(0, juce::jmax(0, frames - 1),
@@ -117,6 +142,13 @@ public:
                         juce::roundToInt(64.0f + (value - 64.0f) * track.controls[5] / 100.0f)));
                 track.events[count++] = {frame, data[0], data[1], value};
             }
+            if (track.display)
+                for (std::size_t half = 0; half < struck.size(); ++half)
+                {
+                    track.display->pressed[half].store(track.pressed[half], std::memory_order_relaxed);
+                    if (struck[half] != 0)
+                        track.display->struck[half].fetch_or(struck[half], std::memory_order_relaxed);
+                }
             midi[i] = {track.events.data(), count};
             stereo[i] = {context.buffers.audio.getChannel(static_cast<choc::buffer::ChannelCount>(2 * i)).data.data,
                          context.buffers.audio.getChannel(static_cast<choc::buffer::ChannelCount>(2 * i + 1)).data.data};
@@ -125,8 +157,21 @@ public:
             for (std::size_t i = 0; i < tracks.size(); ++i)
             {
                 const float gain = juce::Decibels::decibelsToGain(tracks[i].controls[0]);
-                for (auto* channel : stereo[i])
+                for (std::size_t ch = 0; ch < stereo[i].size(); ++ch)
+                {
+                    auto* channel = stereo[i][ch];
                     juce::FloatVectorOperations::multiply(channel, gain, frames);
+                    if (auto& display = tracks[i].display)
+                    {
+                        const auto peak = juce::FloatVectorOperations::findMinAndMax(channel, frames);
+                        const float value = std::max(std::abs(peak.getStart()), std::abs(peak.getEnd()));
+                        auto& destination = display->peak[ch];
+                        auto previous = destination.load(std::memory_order_relaxed);
+                        while (value > previous
+                               && !destination.compare_exchange_weak(previous, value, std::memory_order_relaxed))
+                        {}
+                    }
+                }
             }
     }
 
@@ -184,11 +229,20 @@ public:
             return std::make_unique<SilentNode>(2);
         const auto index = static_cast<unsigned>(source->tracks.size());
         const auto path = track.state.getProperty("simpleDawSoundFontFile").toString();
+        const auto relative = track.state.getProperty("simpleDawSoundFontRelative").toString();
+        const auto fingerprint = track.state.getProperty("simpleDawSoundFontSHA256").toString();
+        const auto key = std::make_tuple(path, relative, fingerprint);
+        auto [entry, inserted] = libraries.try_emplace(key);
+        if (inserted)
+        {
+            const auto root = std::atomic_load(&track.edit.simpleDawSoundFontRoot);
+            entry->second = simpleDaw::resolveSoundFontLibrary(root ? *root : juce::File(), relative, path, fingerprint);
+        }
         const auto value = [&](const char* key, float fallback, float low, float high) {
             const auto number = static_cast<float>(track.state.getProperty(key, fallback));
             return std::isfinite(number) ? juce::jlimit(low, high, number) : fallback;
         };
-        source->tracks.push_back({std::move(input), juce::File::isAbsolutePath(path) ? juce::File(path) : juce::File(),
+        source->tracks.push_back({std::move(input), entry->second,
                                  int(track.state.getProperty("simpleDawSoundFontBank", 0)),
                                  int(track.state.getProperty("simpleDawSoundFontProgram", 0)),
                                  {value("simpleDawSoundFontGain", 0, -60, 12),
@@ -198,11 +252,13 @@ public:
                                   value("simpleDawSoundFontResonance", 0, -12, 12),
                                   value("simpleDawSoundFontVelocity", 100, 0, 200),
                                   value("simpleDawSoundFontBend", 2, 0, 24)},
-                                 offline ? nullptr : track.simpleDawSoundFontLivePatch});
+                                 offline ? nullptr : track.simpleDawSoundFontLivePatch,
+                                 offline ? nullptr : track.soundFontDisplay});
         return std::make_unique<SimpleDawSoundFontOutput>(source, 2 * index);
     }
 
 private:
     SimpleDawSoundFontGraphScope* previous;
     std::shared_ptr<SimpleDawSoundFontGraph> source;
+    std::map<std::tuple<juce::String, juce::String, juce::String>, juce::File> libraries;
 };

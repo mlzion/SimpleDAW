@@ -2,6 +2,7 @@
 set -euo pipefail
 export LC_ALL=C
 root=$(cd -- "$(dirname -- "$0")/../.." && pwd)
+source "$root/scripts/linux/fluidsynth-source.sh"
 build=$(realpath -- "${1:?Specify the Release build directory}")
 tools=$(realpath -- "${2:?Specify the AppImage tool directory}")
 out=$(realpath -m -- "${3:?Specify the output directory}")
@@ -63,6 +64,19 @@ while read -r soname path; do
     esac
     install -m644 "$(readlink -f -- "$path")" "$app/usr/lib/$soname"
     resolved=$(readlink -f -- "$path")
+    if [[ "$soname" == libfluidsynth.so.3 ]]; then
+        if [[ "$resolved" != /usr/local/lib/* || "$(pkg-config --modversion fluidsynth)" != "$fluidsynth_version" ]] \
+            || ! verify_fluidsynth_archive; then
+            echo "Use the pinned FluidSynth build and matching source archive for packaging." >&2
+            exit 1
+        fi
+        for notice in LICENSE AUTHORS; do
+            tar -xOzf "$fluidsynth_archive" "fluidsynth-$fluidsynth_revision/$notice" \
+                > "$app/usr/share/doc/FluidSynth-$notice"
+        done
+        printf 'FluidSynth %s (%s)\n' "$fluidsynth_version" "$fluidsynth_revision"
+        continue
+    fi
     package=$(dpkg-query -S "$resolved" 2>/dev/null || dpkg-query -S "${resolved#/usr}")
     package=${package%%:*}
     install -m644 "/usr/share/doc/$package/copyright" "$app/usr/share/doc/$package.copyright"

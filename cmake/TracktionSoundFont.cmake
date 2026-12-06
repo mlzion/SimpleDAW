@@ -1,9 +1,22 @@
 set(soundfont_graph playback/graph/tracktion_EditNodeBuilder.cpp)
-simpledaw_patch_midi("${soundfont_graph}" [=[#include "MidiPlaybackNotes.h"]=] [=[
+set(graph_path "${tracktion_SOURCE_DIR}/modules/tracktion_engine/${soundfont_graph}")
+file(READ "${graph_path}" graph_text)
+if(NOT graph_text MATCHES "#include \"SoundFontLibrary.h\"")
+    if(graph_text MATCHES "#include \"SoundFontRenderContext.h\"")
+        simpledaw_patch_midi("${soundfont_graph}" [=[#include "SoundFontRenderContext.h"]=] [=[
+#include "SoundFontRenderContext.h"
+#include <juce_cryptography/juce_cryptography.h>
+#include "SoundFontLibrary.h"]=])
+    else()
+        simpledaw_patch_midi("${soundfont_graph}" [=[#include "MidiPlaybackNotes.h"]=] [=[
 #include "MidiPlaybackNotes.h"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
 #include "SoundFontRenderContext.h"
+#include <juce_cryptography/juce_cryptography.h>
+#include "SoundFontLibrary.h"
 #endif]=])
+    endif()
+endif()
 simpledaw_patch_midi("${soundfont_graph}" [=[
 std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at, const CreateNodeParams& params)
 {
@@ -64,3 +77,17 @@ simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
     AudioTrack (Edit&, const juce::ValueTree&);
     const std::shared_ptr<std::atomic<uint32_t>> simpleDawSoundFontLivePatch =
         std::make_shared<std::atomic<uint32_t>> (0);]=])
+simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
+        std::make_shared<std::atomic<uint32_t>> (0);]=] [=[
+        std::make_shared<std::atomic<uint32_t>> (0);
+    struct SoundFontDisplay
+    {
+        std::array<std::atomic<float>, 2> peak {};
+        std::array<std::atomic<uint64_t>, 2> pressed {};
+        std::array<std::atomic<uint64_t>, 2> struck {};
+    };
+    const std::shared_ptr<SoundFontDisplay> soundFontDisplay = std::make_shared<SoundFontDisplay>();]=])
+simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
+    EditPlaybackContext* getCurrentPlaybackContext() const;]=] [=[
+    EditPlaybackContext* getCurrentPlaybackContext() const;
+    std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=])

@@ -2313,14 +2313,29 @@ public:
             return false;
         const ju::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
         const auto project = folder.getChildFile("instrument.tracktionedit");
+        const auto movedRoot = folder.getChildFile("resources");
+        const auto relocated = movedRoot.getChildFile("SoundFonts").getChildFile("Portable.sf2");
+        if (relocated.getParentDirectory().createDirectory().failed()
+            || !bank.createSymbolicLink(relocated, false))
+            return false;
+        const auto hash = simpleDaw::soundFontFingerprint(bank);
+        if (hash.isEmpty()
+            || simpleDaw::resolveSoundFontLibrary(relocated.getParentDirectory(), "Portable.sf2", {}, hash) != relocated
+            || simpleDaw::resolveSoundFontLibrary(relocated.getParentDirectory(), "Portable.sf2", {}, "invalid") != ju::File())
+            return false;
         MainGui gui(engine, folder.getChildFile("settings.xml"));
         gui.setProject(te::createEmptyEdit(engine, project), project);
+        if (!gui.setResourceRoot(movedRoot))
+            return false;
         gui.addTrack(true);
         auto* track = gui.actionTrack();
         if (!track)
             return false;
         const auto id = track->itemID;
-        track->state.setProperty("simpleDawSoundFontFile", path, nullptr);
+        const auto oldPath = folder.getChildFile("old-machine.sf2").getFullPathName();
+        track->state.setProperty("simpleDawSoundFontFile", oldPath, nullptr);
+        track->state.setProperty("simpleDawSoundFontRelative", "Portable.sf2", nullptr);
+        track->state.setProperty("simpleDawSoundFontSHA256", hash, nullptr);
         track->state.setProperty("simpleDawSoundFontBank", 0, nullptr);
         track->state.setProperty("simpleDawSoundFontProgram", 0, nullptr);
         auto clip = te::insertMIDIClip(*track, "SoundFont note",
@@ -2333,7 +2348,9 @@ public:
         if (!other || other == track)
             return false;
         const auto otherID = other->itemID;
-        other->state.setProperty("simpleDawSoundFontFile", path, nullptr);
+        other->state.setProperty("simpleDawSoundFontFile", oldPath, nullptr);
+        other->state.setProperty("simpleDawSoundFontRelative", "Portable.sf2", nullptr);
+        other->state.setProperty("simpleDawSoundFontSHA256", hash, nullptr);
         other->state.setProperty("simpleDawSoundFontProgram", 4, nullptr);
         auto otherClip = te::insertMIDIClip(*other, "Second SoundFont instrument",
             {te::TimePosition{}, te::TimeDuration::fromSeconds(1)});
@@ -2350,7 +2367,7 @@ public:
         track = gui.trackForID(id);
         other = gui.trackForID(otherID);
         if (!track || !other || int(other->state.getProperty("simpleDawSoundFontProgram")) != 4
-            || track->state.getProperty("simpleDawSoundFontFile").toString() != path)
+            || track->state.getProperty("simpleDawSoundFontFile").toString() != oldPath)
             return false;
         gui.openSoundFontEditor(*track);
         if (!gui.soundFontPanel || !gui.soundFontPanel->getViewedComponent())
@@ -2371,12 +2388,128 @@ public:
         const auto rendered = folder.getChildFile("rendered.wav");
         if (!exportWave(*gui.edit, rendered) || peak(rendered) <= 0.001f)
             return false;
-        const auto absent = folder.getChildFile("missing.sf2").getFullPathName();
-        track->state.setProperty("simpleDawSoundFontFile", absent, nullptr);
-        other->state.setProperty("simpleDawSoundFontFile", absent, nullptr);
+        if (!relocated.deleteFile())
+            return false;
         gui.edit->restartPlayback();
         const auto missing = folder.getChildFile("missing.wav");
-        return exportWave(*gui.edit, missing) && peak(missing) == 0.0f;
+        if (!exportWave(*gui.edit, missing) || peak(missing) != 0.0f || !bank.createSymbolicLink(relocated, false))
+            return false;
+        const auto restored = folder.getChildFile("restored.wav");
+        if (!exportWave(*gui.edit, restored) || peak(restored) <= 0.001f)
+            return false;
+
+        auto& manager = engine.getDeviceManager();
+        auto& host = manager.getHostedAudioDeviceInterface();
+        te::HostedAudioDeviceInterface::Parameters params;
+        params.sampleRate = 48000;
+        params.blockSize = 128;
+        host.initialise(params);
+        host.prepareToPlay(params.sampleRate, params.blockSize);
+        manager.dispatchPendingUpdates();
+        manager.deviceManager.dispatchPendingMessages();
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        const auto recordedProject = folder.getChildFile("recorded.tracktionedit");
+        gui.setProject(te::createEmptyEdit(engine, recordedProject), recordedProject);
+        gui.addTrack(true);
+        auto* recorder = gui.actionTrack();
+        if (!recorder)
+            return false;
+        recorder->state.setProperty("simpleDawSoundFontFile", relocated.getFullPathName(), nullptr);
+        const auto recordingTrack = recorder->itemID;
+        gui.addTrack(true);
+        auto* unarmed = gui.actionTrack();
+        if (!unarmed || unarmed == recorder)
+            return false;
+        const auto unarmedTrack = unarmed->itemID;
+        auto& transport = gui.edit->getTransport();
+        transport.ensureContextAllocated();
+        te::InputDeviceInstance* input = nullptr;
+        for (auto* route : gui.edit->getAllInputDevices())
+            if (const auto* device = dynamic_cast<const te::MidiInputDevice*>(&route->getInputDevice());
+                device && te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*device))
+                input = route;
+        if (!input || !input->setTarget(recordingTrack, false, nullptr, 0))
+            return false;
+        input->getInputDevice().setMonitorMode(te::InputDevice::MonitorMode::automatic);
+        input->setRecordingEnabled(recordingTrack, true);
+        gui.edit->restartPlayback();
+        gui.settings.setValue("countInEnabled", false);
+        gui.updateControls();
+        if (gui.edit->simpleDawLiveMidiTarget.load(std::memory_order_relaxed) != recordingTrack.getRawID())
+            return false;
+
+        ju::AudioBuffer<float> block(2, params.blockSize);
+        ju::MidiBuffer messages;
+        const auto process = [&](const ju::MidiMessage* message = nullptr) {
+            block.clear();
+            messages.clear();
+            if (message)
+                messages.addEvent(*message, 0);
+            host.processBlock(block, messages);
+        };
+        gui.record();
+        for (int i = 0; i < 16; ++i)
+            process();
+        if (!transport.isRecording())
+            return false;
+
+        const std::array performance {
+            ju::MidiMessage::noteOn(1, 65, static_cast<ju::uint8>(97)),
+            ju::MidiMessage::controllerEvent(1, 1, 47),
+            ju::MidiMessage::controllerEvent(1, 11, 79),
+            ju::MidiMessage::pitchWheel(1, 11221),
+            ju::MidiMessage::aftertouchChange(1, 65, 68),
+            ju::MidiMessage::channelPressureChange(1, 71),
+            ju::MidiMessage::controllerEvent(1, 64, 127),
+            ju::MidiMessage::noteOff(1, 65),
+            ju::MidiMessage::controllerEvent(1, 64, 0)
+        };
+        for (const auto& message : performance)
+        {
+            process(&message);
+            for (int i = 0; i < 8; ++i)
+                process();
+        }
+        const auto wasHighlighted = (recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) & 2) != 0;
+        const auto stereoMeter = std::all_of(recorder->soundFontDisplay->peak.begin(), recorder->soundFontDisplay->peak.end(),
+            [](const auto& channel) { return channel.load(std::memory_order_relaxed) > 0; });
+        gui.stop();
+        process();
+        if (!wasHighlighted || !stereoMeter || !gui.save())
+            return false;
+        gui.setProject(te::loadEditFromFile(engine, recordedProject), recordedProject);
+        recorder = gui.trackForID(recordingTrack);
+        unarmed = gui.trackForID(unarmedTrack);
+        if (!recorder || !unarmed || !unarmed->getClips().isEmpty() || recorder->getClips().size() != 1)
+            return false;
+        auto* recorded = dynamic_cast<te::MidiClip*>(recorder->getClips().getFirst());
+        if (!recorded)
+            return false;
+        const auto playback = recorded->getSequence().exportToPlaybackMidiSequence(
+            *recorded, te::MidiList::TimeBase::seconds, false);
+        for (const auto& wanted : performance)
+        {
+            const auto found = std::any_of(playback.begin(), playback.end(), [&](auto* item) {
+                const auto& got = item->message;
+                if (wanted.isNoteOff())
+                    return got.isNoteOff() && wanted.getNoteNumber() == got.getNoteNumber();
+                return got.getRawDataSize() == wanted.getRawDataSize()
+                    && std::memcmp(got.getRawData(), wanted.getRawData(),
+                                   static_cast<std::size_t>(wanted.getRawDataSize())) == 0;
+            });
+            if (!found)
+            {
+                std::fprintf(stderr, "WF3B missing recorded MIDI message: %s\n", wanted.getDescription().toRawUTF8());
+                return false;
+            }
+        }
+        gui.seek(0, false);
+        gui.play();
+        for (int i = 0; i < 256 && recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) == 0; ++i)
+            process();
+        const bool playbackHighlighted = (recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) & 2) != 0;
+        gui.stop();
+        return playbackHighlighted;
     }
 #endif
 
@@ -5844,14 +5977,17 @@ private:
         for (std::size_t i = 0; i < values.size(); ++i)
             values[i] = static_cast<double>(track.state.getProperty(properties[i], values[i]));
         const auto path = track.state.getProperty("simpleDawSoundFontFile").toString();
-        const auto file = ju::File::isAbsolutePath(path) ? ju::File(path) : ju::File();
+        const auto libraryRoot = configuredFolder(DefaultFolder::soundFonts);
+        const auto relative = track.state.getProperty("simpleDawSoundFontRelative").toString();
+        const auto expected = track.state.getProperty("simpleDawSoundFontSHA256").toString();
+        const auto file = simpleDaw::resolveSoundFontLibrary(libraryRoot, relative, path, expected);
 
         auto editor = std::make_unique<simpleDaw::SoundFontEditor>(
-            configuredFolder(DefaultFolder::soundFonts),
-            resourceRoot().getChildFile("Presets").getChildFile("SoundFont Player.xml"), file,
+            libraryRoot, resourceRoot().getChildFile("Presets").getChildFile("SoundFont Player.xml"), file,
             static_cast<int>(track.state.getProperty("simpleDawSoundFontBank", -1)),
             static_cast<int>(track.state.getProperty("simpleDawSoundFontProgram", -1)), values,
-            [safe, resolveTrack, properties](const ju::File& selected, const simpleDaw::SoundFontPreset& instrument,
+            track.soundFontDisplay, path.isNotEmpty() && file == ju::File(),
+            [safe, resolveTrack, properties, libraryRoot, file](const ju::File& selected, const simpleDaw::SoundFontPreset& instrument,
                                             const std::array<double, 7>& controls) {
                 auto* target = resolveTrack();
                 if (!target || !selected.existsAsFile()
@@ -5860,16 +5996,25 @@ private:
                 const bool running = !safe->editingStopped();
                 if (running)
                 {
-                    if (target->state.getProperty("simpleDawSoundFontFile").toString() != selected.getFullPathName())
+                    if (file != selected)
                         return false;
                     for (std::size_t i = 0; i < controls.size(); ++i)
                         if (static_cast<double>(target->state.getProperty(properties[i],
                                 simpleDaw::SoundFontEditor::defaults[i])) != controls[i])
                             return false;
                 }
+                const auto fingerprint = running ? target->state.getProperty("simpleDawSoundFontSHA256").toString()
+                                                  : simpleDaw::soundFontFingerprint(selected);
+                if (!running && fingerprint.isEmpty())
+                    return false;
                 auto& undo = target->edit.getUndoManager();
                 undo.beginNewTransaction("Set SoundFont instrument");
-                target->state.setProperty("simpleDawSoundFontFile", selected.getFullPathName(), &undo);
+                if (!running)
+                {
+                    target->state.setProperty("simpleDawSoundFontFile", selected.getFullPathName(), &undo);
+                    target->state.setProperty("simpleDawSoundFontRelative", simpleDaw::soundFontRelativePath(selected, libraryRoot), &undo);
+                    target->state.setProperty("simpleDawSoundFontSHA256", fingerprint, &undo);
+                }
                 target->state.setProperty("simpleDawSoundFontBank", instrument.bank, &undo);
                 target->state.setProperty("simpleDawSoundFontProgram", instrument.program, &undo);
                 for (std::size_t i = 0; i < controls.size(); ++i)
@@ -6154,6 +6299,10 @@ private:
         arrangement.waves.clear();
         parameterGesture = nullptr;
         edit = std::move(next);
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        std::atomic_store(&edit->simpleDawSoundFontRoot,
+                          std::make_shared<const ju::File>(configuredFolder(DefaultFolder::soundFonts)));
+#endif
         applyMetronomeSettings();
         edit->playInStopEnabled = true;
         ju::StringArray mixedTracks;

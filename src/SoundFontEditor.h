@@ -71,24 +71,72 @@ inline std::vector<SoundFontPreset> readSoundFontPresets(const juce::File& file)
     return {};
 }
 
-class SoundFontEditor final : public juce::Component, private juce::MidiKeyboardStateListener
+class SoundFontKeyboard final : public juce::MidiKeyboardComponent
+{
+public:
+    using juce::MidiKeyboardComponent::MidiKeyboardComponent;
+
+    void setHighlights(std::array<uint64_t, 2> notes)
+    {
+        if (notes != highlighted)
+        {
+            highlighted = notes;
+            repaint();
+        }
+    }
+
+private:
+    bool isHighlighted(int note) const
+    {
+        return (highlighted[static_cast<unsigned>(note) / 64] & (uint64_t{1} << (note % 64))) != 0;
+    }
+
+    void drawWhiteNote(int note, juce::Graphics& g, juce::Rectangle<float> area,
+                       bool down, bool over, juce::Colour line, juce::Colour label) override
+    {
+        juce::MidiKeyboardComponent::drawWhiteNote(note, g, area, down || isHighlighted(note), over, line, label);
+    }
+
+    void drawBlackNote(int note, juce::Graphics& g, juce::Rectangle<float> area,
+                       bool down, bool over, juce::Colour fill) override
+    {
+        juce::MidiKeyboardComponent::drawBlackNote(note, g, area, down || isHighlighted(note), over, fill);
+    }
+
+    std::array<uint64_t, 2> highlighted {};
+};
+
+class SoundFontEditor final : public juce::Component, private juce::MidiKeyboardStateListener, private juce::Timer
 {
 public:
     using Change = std::function<bool(const juce::File&, const SoundFontPreset&, const std::array<double, 7>&)>;
     using Send = std::function<void(const juce::MidiMessage&)>;
 
     SoundFontEditor(juce::File folder, juce::File settingsFile, juce::File selected, int bank, int program,
-                    std::array<double, 7> initial, Change change, Send send, std::function<void()> closeEditor)
+                    std::array<double, 7> initial, std::shared_ptr<te::AudioTrack::SoundFontDisplay> telemetry, bool unavailable,
+                    Change change, Send send, std::function<void()> closeEditor)
         : root(std::move(folder)), userSettings(std::move(settingsFile)), onApply(std::move(change)), sendMidi(std::move(send)),
-          keyboard(keys, juce::MidiKeyboardComponent::horizontalKeyboard)
+          display(std::move(telemetry)), keyboard(keys, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
         setSize(760, 494);
         setOpaque(true);
         for (auto* control : std::initializer_list<juce::Component*>{
                 &libraries, &categories, &presets, &savedPresets, &favorites, &favorite, &savePreset,
                 &browse, &previous, &next, &apply, &reset, &status,
-                &keyboard, &octaveDown, &octaveUp, &velocity, &sustain, &panic, &close, &bend, &modulation, &expression})
+                &keyboard, &octaveDown, &octaveUp, &velocity, &sustain, &panic, &close, &bend, &modulation, &expression, &meter, &showKeyboard})
             addAndMakeVisible(*control);
+        meter.channels = 2;
+        meter.onReset = [this] {
+            for (auto& peak : display->peak)
+                peak.exchange(0.0f, std::memory_order_relaxed);
+        };
+        showKeyboard.setToggleState(true, juce::dontSendNotification);
+        showKeyboard.onClick = [this] {
+            if (!showKeyboard.getToggleState())
+                stopAudition();
+            resized();
+        };
+        startTimerHz(30);
         close.onClick = [callback = std::move(closeEditor)] { juce::MessageManager::callAsync(callback); };
         currentFile = std::move(selected);
         libraries.onChange = [this] {
@@ -109,7 +157,7 @@ public:
                     {
                         safe->currentFile = pick.getResult();
                         safe->refreshLibraries();
-                        safe->showLibrary(safe->currentFile, -1, -1);
+                        safe->showLibrary(safe->currentFile, safe->relinkBank, safe->relinkProgram);
                     }
                 });
         };
@@ -181,9 +229,15 @@ public:
         keys.addListener(this);
 
         refreshLibraries();
-        if (currentFile == juce::File() && !files.isEmpty())
+        if (!unavailable && currentFile == juce::File() && !files.isEmpty())
             currentFile = files[0];
         showLibrary(currentFile, bank, program);
+        if (unavailable)
+        {
+            relinkBank = bank;
+            relinkProgram = program;
+            status.setText("Library missing or changed. Browse to relink.", juce::dontSendNotification);
+        }
         refreshEntries();
     }
 
@@ -201,6 +255,7 @@ public:
     {
         auto area = getLocalBounds().reduced(12);
         auto row = area.removeFromTop(32);
+        showKeyboard.setBounds(row.removeFromRight(112).reduced(2));
         favorite.setBounds(row.removeFromRight(100).reduced(2));
         favorites.setBounds(row.removeFromRight(230).reduced(2));
         savePreset.setBounds(row.removeFromRight(100).reduced(2));
@@ -219,6 +274,7 @@ public:
         reset.setBounds(row.removeFromRight(184).reduced(2));
         status.setBounds(row.reduced(2));
         row = area.removeFromTop(176);
+        meter.setBounds(row.removeFromRight(116).reduced(2));
         const int width = row.getWidth() / static_cast<int>(sliders.size());
         for (std::size_t i = 0; i < sliders.size(); ++i)
         {
@@ -226,6 +282,12 @@ public:
             labels[i].setBounds(cell.removeFromTop(26));
             sliders[i].setBounds(cell);
         }
+        const bool show = showKeyboard.getToggleState();
+        for (auto* item : std::initializer_list<juce::Component*>{&keyboard, &octaveDown, &octaveUp,
+                &velocity, &sustain, &panic, &bend, &modulation, &expression})
+            item->setVisible(show);
+        if (!show)
+            return;
         row = area.removeFromTop(31);
         octaveDown.setBounds(row.removeFromLeft(90).reduced(2));
         octaveUp.setBounds(row.removeFromLeft(90).reduced(2));
@@ -244,6 +306,22 @@ public:
     static constexpr std::array<double, 7> defaults {0, 0, 0, 0, 0, 100, 2};
 
 private:
+    void timerCallback() override
+    {
+        std::array<uint64_t, 2> notes {};
+        bool repaintMeter = false;
+        for (std::size_t ch = 0; ch < notes.size(); ++ch)
+        {
+            const auto peak = display->peak[ch].exchange(0.0f, std::memory_order_relaxed);
+            repaintMeter |= meter.reading[ch].update(juce::Decibels::gainToDecibels(peak, -60.0f), 1.0f / 30);
+            notes[ch] = display->pressed[ch].load(std::memory_order_relaxed)
+                      | display->struck[ch].exchange(0, std::memory_order_relaxed);
+        }
+        if (repaintMeter)
+            meter.repaint();
+        keyboard.setHighlights(notes);
+    }
+
     void refreshLibraries()
     {
         files = root.findChildFiles(juce::File::findFiles, true, "*.sf2");
@@ -324,7 +402,14 @@ private:
         const auto path = child->getStringAttribute("file");
         if (!juce::File::isAbsolutePath(path))
             return;
-        currentFile = juce::File(path);
+        auto resolved = resolveSoundFontLibrary(root, child->getStringAttribute("relative"), path,
+                                                child->getStringAttribute("sha256"));
+        if (resolved == juce::File() && child->getStringAttribute("sha256").isNotEmpty())
+        {
+            status.setText("Preset library missing or changed. Browse to relink.", juce::dontSendNotification);
+            return;
+        }
+        currentFile = resolved == juce::File() ? juce::File(path) : resolved;
         refreshLibraries();
         showLibrary(currentFile, child->getIntAttribute("bank"), child->getIntAttribute("program"));
         if (child->hasTagName("PRESET"))
@@ -340,10 +425,14 @@ private:
             return;
         const auto& instrument = instruments[static_cast<std::size_t>(index)];
         const auto path = currentFile.getFullPathName();
+        const auto fingerprint = soundFontFingerprint(currentFile);
+        if (fingerprint.isEmpty())
+            return;
         auto xml = loadSettings();
         auto* existing = static_cast<juce::XmlElement*>(nullptr);
         for (auto* child : xml->getChildIterator())
-            if (child->hasTagName(kind) && child->getStringAttribute("file") == path
+            if (child->hasTagName(kind) && (child->getStringAttribute("sha256") == fingerprint
+                    || (child->getStringAttribute("sha256").isEmpty() && child->getStringAttribute("file") == path))
                 && child->getIntAttribute("bank") == instrument.bank
                 && child->getIntAttribute("program") == instrument.program)
             {
@@ -359,6 +448,8 @@ private:
             auto* child = existing ? existing : xml->createNewChildElement(kind);
             child->setAttribute("name", currentFile.getFileNameWithoutExtension() + " / " + instrument.name);
             child->setAttribute("file", path);
+            child->setAttribute("relative", soundFontRelativePath(currentFile, root));
+            child->setAttribute("sha256", fingerprint);
             child->setAttribute("bank", instrument.bank);
             child->setAttribute("program", instrument.program);
             if (!isFavorite)
@@ -410,9 +501,12 @@ private:
     juce::File root, userSettings, currentFile;
     Change onApply;
     Send sendMidi;
+    std::shared_ptr<te::AudioTrack::SoundFontDisplay> display;
+    LevelMeter meter {"Instrument L/R", true};
     juce::MidiKeyboardState keys;
-    juce::MidiKeyboardComponent keyboard;
+    SoundFontKeyboard keyboard;
     int baseNote = 48;
+    int relinkBank = -1, relinkProgram = -1;
     juce::Array<juce::File> files;
     std::vector<SoundFontPreset> allInstruments, instruments;
     std::unique_ptr<juce::FileChooser> chooser;
@@ -420,7 +514,7 @@ private:
     juce::Label status;
     juce::TextButton favorite{"Favorite"}, savePreset{"Save Preset"}, browse{"Browse…"}, previous{"Previous"}, next{"Next"}, apply{"Apply"},
         reset{"Reset to Instrument Defaults"}, close{"Close"}, octaveDown{"Octave −"}, octaveUp{"Octave +"}, panic{"Panic"};
-    juce::ToggleButton sustain{"Sustain"};
+    juce::ToggleButton sustain{"Sustain"}, showKeyboard{"Keyboard"};
     juce::Slider velocity, bend, modulation, expression;
     std::array<juce::Label, 7> labels;
     EffectParameterStyle parameterStyle;

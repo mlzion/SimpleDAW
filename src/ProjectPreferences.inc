@@ -123,6 +123,15 @@
             return false;
         }
         refreshDrumLibrary();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        closeSoundFontEditor();
+        if (edit)
+        {
+            std::atomic_store(&edit->simpleDawSoundFontRoot,
+                              std::make_shared<const ju::File>(configuredFolder(DefaultFolder::soundFonts)));
+            edit->restartPlayback();
+        }
+#endif
         return true;
     }
 
