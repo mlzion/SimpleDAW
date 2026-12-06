@@ -30,6 +30,8 @@ The topical documents below define functional and behavioral requirements. Apply
 | Native effects | Native JUCE and five-amp acceptance supersede the preliminary lineup and temporary B comparisons. Track LFO remains approved, with design gaps. IDEA-003 shapeable/clip modulation is proposed. |
 | Numbering | Master PDF Review 83 (FX routing proposal) and v0.22 decision Review 83 (open Add Takes rule) are independent. Likewise WF1A numbering and later WF1B/WF2/WF4 labels cover distinct historical scopes. |
 
+The [Mandatory Build Publication Standard](build-publication-standard.md) governs provenance, GitHub delivery, verification and acceptance tags. See [AGENTS.md](../../AGENTS.md#pre-v10-project-compatibility) for the pre-v1.0 compatibility policy.
+
 ## Historical planning inputs
 
 The [Draft 0.1 Phase Plan](SimpleDAW_Development_Phase_Plan_Draft_0_1.pdf), [historical specification index at CB3 publication](https://github.com/mlzion/SimpleDAW/blob/979560c/docs/specifications/README.md), [workflow history](../WORKFLOW_IMPROVEMENT_LOG.md), and [historical acceptance](../acceptance/README.md) preserve planning and delivery history. The roadmap supersedes their milestone ordering. Review 75's snap override/grid-line questions and the remaining proposed Reviews 76–90 require review by subject against later amendments.

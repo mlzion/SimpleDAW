@@ -8,7 +8,7 @@ Consolidated from the [design-sandbox review at b5d9e34](https://github.com/mlzi
 
 - Capture feature and workflow ideas discussed in the dedicated SimpleDAW sandbox chat.
 - Record the target subsystem/phase, status, rationale, and any unresolved decisions.
-- Use **PROPOSED**, **PENDING**, **APPROVED**, or **DEFERRED**.
+- Use **PROPOSED**, **PENDING**, **APPROVED**, **DEFERRED**, or **ACCEPTED**.
 - **APPROVED** means approved for eventual specification promotion, **not** permission for Codex to implement.
 - Record new proposals here. Keep the earlier sandbox branch as historical evidence.
 - At agreed milestones, promote selected decisions into canonical specs via reviewed PRs.
@@ -59,7 +59,7 @@ This index groups sandbox ideas by **recommended** phase for future planning. A 
 
 | Idea | Sandbox status | Canonical spec | Implementation |
 | --- | --- | --- | --- |
-| [IDEA-005 — Recent Projects](#idea-005--recent-projects-2026-11-26) | APPROVED | [WF2-RP01](https://github.com/mlzion/SimpleDAW/blob/integration/v0.26.4-wf1a/docs/specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects) | Authorized on PR #33 |
+| [IDEA-005 — Recent Projects](#idea-005--recent-projects-2026-11-26) | ACCEPTED | [WF2-RP01](../specifications/wf2-interface-cleanup.md#wf2-rp01-recent-projects) | Accepted in WF2 CB1, integrated through PR #54 |
 
 ### Workflow Enhancements — Drum Pattern Library
 
