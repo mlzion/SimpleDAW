@@ -60,11 +60,11 @@ CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. 
 
 | Workflow | Decision |
 | --- | --- |
-| SoundFont Player and hybrid MIDI routing | Owner approved. The owner-authorized replacement baseline passed source verification and hosted regressions. Production work proceeds from that replacement. |
+| SoundFont Player and hybrid MIDI routing | Owner approved. The owner-authorized replacement baseline passed source verification and hosted regressions. The Linux owner acceptance build uses that replacement and passed the hosted regression suite. The intermittent hosted count-in item remains open. |
 | MIDI performance recording and playback | Preserve supported events with the clip. Separate message retention tests from patch response tests. |
 | Performance editing | Defer controller overdub, independent re-recording, Piano Roll performance lanes and manual controller editing. |
 | Parameter automation | Future DAW automation is track-owned. MIDI performance is clip-owned. |
 | ChordMidi | Defer the musical logic port to an instrument-independent Piano Roll tool. Its generated notes are standard editable MIDI. The browser audio engine stays outside the port. |
 | DAW-wide MIDI Learn and VST3 | Deferred. |
 
-[Approved WF3B design](specifications/wf3-soundfont-player.md#wf3b-approved-production-design)
+[Approved WF3B design](specifications/wf3-soundfont-player.md#wf3b-approved-production-design) [Published Linux acceptance record](testing/wf3b-soundfont-player.md)

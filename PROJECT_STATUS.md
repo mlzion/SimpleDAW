@@ -1,8 +1,8 @@
 # SimpleDAW project status
 
-## v0.26.4 — WF3B SoundFont Player authorized
+## v0.26.4 — WF3B Linux owner acceptance
 
-The owner authorized the SoundFont Player, three-library evaluation and hybrid physical MIDI routing. The original WF5C6B1 commit was unavailable. The owner-authorized recovery commit matches all 254 application entries in the accepted archive. A fresh hosted build passed all 24 baseline regressions on confirmation. The shared SoundFont renderer now has a Tracktion graph adapter and an Inspector editor in draft. Hosted checks verified track 24 output isolation, SoundFont project reopening, WAV export and silence with a missing bank. Hybrid live monitoring and the editor require further qualification. The count-in discrepancy remains open. A finished Linux acceptance package and physical-device qualification remain pending. [Baseline recovery](docs/testing/wf5c6b1-baseline-recovery.md) [Master Design and verification plan](docs/specifications/wf3-soundfont-player.md#wf3b-approved-production-design)
+The Linux AppImage for `09a43a357d1a63a4276d01f42f9a5ad211341ce8` passed all 26 hosted regressions on Ubuntu 22.04 and packaged SoundFont and RAT smoke checks. The shared FluidSynth graph and Inspector editor are in draft PR #50. Hosted checks exercised portable bank resolution, stereo metering, recording, playback highlights, performance-event retention and WAV export. The intermittent hosted count-in discrepancy, physical-device timing and hardware MIDI qualification remain open. The first owner acceptance round is pending. [Acceptance and checklist](docs/testing/wf3b-soundfont-player.md) [Verified GitHub ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/eefe505f3663b3677abc4a3aab26846f77f7178e/SimpleDAW-v0.26.4-Linux-x86_64-WF3B.zip)
 
 ## v0.26.4 — WF3A SoundFont qualification
 

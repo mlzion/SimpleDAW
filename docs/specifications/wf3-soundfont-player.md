@@ -32,7 +32,7 @@ Use a dedicated SoundFont Player editor from the Inspector, with the established
 | Velocity sensitivity | Normal |
 | Pitch bend range | ±2 semitones |
 
-Qualify practical ranges against FluidSynth and preserve SF2 instrument characteristics at defaults. Save the bank identity and these seven settings in user instrument presets and project state. Favorites persist across projects and banks. Presets reference the library and exclude track EQ and effects.
+The Linux implementation allows gain from −60 to +12 dB, attack and release offsets from −2,400 to +2,400 timecents, cutoff offsets from −2,400 to +2,400 cents, resonance offsets from −12 to +12 dB, velocity sensitivity from 0% to 200%, and pitch bend range from 0 to 24 semitones. Envelope and filter controls apply offsets to FluidSynth generators, so each SF2 layer retains its programmed baseline and generator limits. An offset of zero preserves the instrument value. Save the bank identity and these seven settings in user instrument presets and project state. Favorites persist across projects and banks. Presets reference the library and exclude track EQ and effects.
 
 The three-octave keyboard has octave navigation and adjustable audition velocity. Highlight incoming physical MIDI and clip notes. Space permitting, add spring-return pitch bend, modulation, expression, sustain and Panic, and make the keyboard collapsible. Virtual performance controls emit MIDI messages. Transpose, octave and fine tuning, and dedicated EQ, compression, reverb and chorus controls are outside this player.
 
@@ -49,6 +49,8 @@ Preserve note on/off with velocity, pitch bend, CC1, CC11, CC64, channel pressur
 3. Implement resource discovery, missing-library recovery, preset and favorites persistence and the dedicated editor. Verify reopening and project exchange without silent fallback.
 4. Implement and exercise common live MIDI routing and recording across the SoundFont Player and existing instruments. Use MIDI fixture playback and virtual input for functional owner acceptance without specialized hardware.
 5. Run regression, memory, callback and switching verification. Record automated, hosted and physical-device results independently. Deliver the Linux AppImage, corresponding source archive, hashes, test records and numbered owner checklist.
+
+The Linux acceptance build completed hosted sequencing through packaging. The numbered owner checks and pending physical-device qualification are tracked in the acceptance record. [WF3B qualification and acceptance](../testing/wf3b-soundfont-player.md)
 
 ### Deferred workflow
 

@@ -17,3 +17,5 @@ The pinned downloads returned HTTP 200 on 2026-12-06. The SF2 contents below mat
 | `MuseScore_General_Full.sf2` | `59287cbb0f424ec76d1bc269eee40dfe0b02252588d72eb016b5d2382e710a8f` |
 
 A saved bank reference stores its content hash, path under SoundFonts when available, and original full path. When moving a project, retain the same relative path in the new resource root. If a bank was renamed, moved elsewhere or changed, open the instrument editor and use Browse and Apply to relink it. Confirm the selected bank and program before applying. A missing or mismatched file stays silent until relinked. Saved presets and favorites use the same content identity. [Library audit](../../research/wf3a/libraries.md)
+
+GitHub accepted the application bundle on its downloads branch. Its release upload endpoint returned HTTP 401 for separate library attachments, including a small checksum file. The pinned, verified upstream sources above provide all three banks independently of the application bundle.

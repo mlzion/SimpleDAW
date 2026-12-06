@@ -11,3 +11,7 @@ c++ -std=c++20 -O2 -Isrc src/SoundFontRenderContext.cpp \
   research/wf3b/measure-renderer.cpp $(pkg-config --cflags --libs fluidsynth) -o measure-renderer
 ./measure-renderer /path/to/FluidR3_GM.sf2 48000 128 24
 ```
+
+The [idle repeat](hosted-renderer-idle-repeat.csv) reproduced overruns without a concurrent build or regression suite. At 96 kHz with 64 frames and 24 tracks, 11 of 700 blocks exceeded the 667 µs budget. At 48 kHz with 128 frames and 24 tracks, one of 700 blocks exceeded the 2,667 µs budget by about 1.7 µs. The 44.1 kHz repeats at 64 and 512 frames completed within budget. The peak counter can exceed the configured 256-voice pool as voices are being retired.
+
+A hosted 24-track renderer probe at 48 kHz and 128 frames intercepted zero malloc, calloc, realloc, aligned_alloc, free and pthread_mutex_lock calls across 700 render blocks. Tracktion graph scheduling, the normal MIDI input graph, concurrent graph replacement and the audio device were outside this interception. A lower overrun count in the idle repeat does not establish the cause of every overrun or qualify device timing.
