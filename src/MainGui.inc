@@ -8381,6 +8381,9 @@ private:
             : selected && trackType(*selected) == TrackType::midi && !drumMaster::isDrum(*selected)
                 ? selected->itemID : te::EditItemID{};
         edit->simpleDawLiveMidiTarget.store(preferred.getRawID(), std::memory_order_relaxed);
+        if (preferred.isValid() && edit->getCurrentPlaybackContext() == nullptr
+            && engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr)
+            edit->getTransport().ensureContextAllocated();
     }
 
     void updateControls()
