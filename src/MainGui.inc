@@ -2428,15 +2428,35 @@ public:
             if (const auto* device = dynamic_cast<const te::MidiInputDevice*>(&route->getInputDevice());
                 device && te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*device))
                 input = route;
-        if (!input || !input->setTarget(recordingTrack, false, nullptr, 0))
+        const auto liveTarget = [&] {
+            gui.updateControls();
+            return gui.edit->simpleDawLiveMidiTarget.load(std::memory_order_relaxed);
+        };
+        if (!input || liveTarget() != unarmedTrack.getRawID()
+            || input->setTarget(recordingTrack, false, nullptr, 0).failed()
+            || input->setTarget(unarmedTrack, false, nullptr, 0).failed())
+        {
+            std::fprintf(stderr, "WF3B: selected MIDI target or hosted input assignment failed\n");
             return false;
+        }
+        input->setRecordingEnabled(recordingTrack, true);
+        input->setRecordingEnabled(unarmedTrack, true);
+        if (liveTarget() != std::numeric_limits<uint64_t>::max()
+            || input->removeTarget(unarmedTrack, nullptr).failed())
+        {
+            std::fprintf(stderr, "WF3B: multiple armed tracks did not use their assignments\n");
+            return false;
+        }
         input->getInputDevice().setMonitorMode(te::InputDevice::MonitorMode::automatic);
         input->setRecordingEnabled(recordingTrack, true);
         gui.edit->restartPlayback();
         gui.settings.setValue("countInEnabled", false);
         gui.updateControls();
         if (gui.edit->simpleDawLiveMidiTarget.load(std::memory_order_relaxed) != recordingTrack.getRawID())
+        {
+            std::fprintf(stderr, "WF3B: the armed MIDI track did not take priority\n");
             return false;
+        }
 
         ju::AudioBuffer<float> block(2, params.blockSize);
         ju::MidiBuffer messages;
@@ -2451,7 +2471,10 @@ public:
         for (int i = 0; i < 16; ++i)
             process();
         if (!transport.isRecording())
+        {
+            std::fprintf(stderr, "WF3B: hosted transport did not start recording\n");
             return false;
+        }
 
         const std::array performance {
             ju::MidiMessage::noteOn(1, 65, static_cast<ju::uint8>(97)),
@@ -2476,12 +2499,18 @@ public:
         gui.stop();
         process();
         if (!wasHighlighted || !stereoMeter || !gui.save())
+        {
+            std::fprintf(stderr, "WF3B: live highlighting, stereo metering or saving failed\n");
             return false;
+        }
         gui.setProject(te::loadEditFromFile(engine, recordedProject), recordedProject);
         recorder = gui.trackForID(recordingTrack);
         unarmed = gui.trackForID(unarmedTrack);
         if (!recorder || !unarmed || !unarmed->getClips().isEmpty() || recorder->getClips().size() != 1)
+        {
+            std::fprintf(stderr, "WF3B: recorded clips did not match armed tracks\n");
             return false;
+        }
         auto* recorded = dynamic_cast<te::MidiClip*>(recorder->getClips().getFirst());
         if (!recorded)
             return false;
@@ -8514,7 +8543,11 @@ private:
             if (trackType(*track) != TrackType::midi || drumMaster::isDrum(*track))
                 continue;
             for (auto* input : edit->getAllInputDevices())
-                if (input->getInputDevice().getDeviceType() == te::InputDevice::physicalMidiDevice
+            {
+                const auto& device = input->getInputDevice();
+                const auto* midi = dynamic_cast<const te::MidiInputDevice*>(&device);
+                if (midi && (device.getDeviceType() == te::InputDevice::physicalMidiDevice
+                             || te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*midi))
                     && isArmed(*input, track->itemID))
                 {
                     if (armed.isValid() && armed != track->itemID)
@@ -8524,6 +8557,7 @@ private:
                     }
                     armed = track->itemID;
                 }
+            }
         }
         auto* selected = actionTrack();
         const auto preferred = armed.isValid() ? armed

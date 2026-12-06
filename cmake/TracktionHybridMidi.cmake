@@ -27,8 +27,8 @@ simpledaw_patch_midi("${hybrid_graph}" [=[
                 auto& device = in->getInputDevice();
                 const auto* midiDevice = dynamic_cast<MidiInputDevice*> (&device);
                 const bool hybrid = ordinaryMidi && midiDevice && device.isEnabled()
-                                    && device.getDeviceType() == InputDevice::physicalMidiDevice
-                                    && ! HostedAudioDeviceInterface::isHostedMidiInputDevice (*midiDevice);
+                                    && (device.getDeviceType() == InputDevice::physicalMidiDevice
+                                        || HostedAudioDeviceInterface::isHostedMidiInputDevice (*midiDevice));
                 if (! hybrid && (! assigned || (! in->isLivePlayEnabled (track) && ! device.isTrackDevice())))
                     continue;
                 if (auto node = createLiveInputNodeForDevice (*in, playHeadState, params, track.itemID))
