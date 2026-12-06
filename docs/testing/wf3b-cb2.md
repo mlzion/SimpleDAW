@@ -15,3 +15,7 @@ Complete [SF01–SF11](wf3b-cb1.md#original-acceptance-checklist) after the corr
 ## Published Linux verification
 
 Application revision 8998630bf1545a7438ee9511d7142df32dcc7e4d passed 26/26 regressions in Ubuntu 22.04. The native X11 SoundFont fixture passed at 1920×1080 with both selector columns and the 410-pixel dock. The AppImage passed SoundFont and RAT smoke checks with glibc 2.35. The corresponding-source archive matched 305 Git application entries. The downloaded GitHub ZIP matched its published SHA-256. [Linux CB2 ZIP](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB2.zip) · [SHA-256](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB2.zip.sha256) · [Exact application source](https://github.com/mlzion/SimpleDAW/commit/8998630bf1545a7438ee9511d7142df32dcc7e4d) · [Verification log](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/Corrective-Verification.txt) · [Owner checklist](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/Owner-Acceptance.md)
+
+## Owner acceptance
+
+The owner passed R01–R07 on CB2 and successfully used the SoundFont Player, guitar amplifiers and built-in effects together in a practical music recording. R08 is a new issue. The SoundFont category resets to All after closing and reopening the editor. WF3B remains open for CB3. [CB3 retest](wf3b-cb3.md)

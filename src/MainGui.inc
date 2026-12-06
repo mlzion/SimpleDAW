@@ -4376,7 +4376,6 @@ private:
             closeSoundFontEditor();
             for (auto* track : te::getAudioTracks(*edit))
             {
-                track->simpleDawSoundFontLivePatch->store(0, std::memory_order_relaxed);
                 track->soundFontDisplay->controlsChanged.store(false, std::memory_order_release);
             }
 #endif
@@ -6042,9 +6041,10 @@ private:
         {
             track.state.setProperty("simpleDawSoundFontFile", ju::String(), &undo);
             for (const auto* key : {"simpleDawSoundFontRelative", "simpleDawSoundFontSHA256",
-                                    "simpleDawSoundFontBank", "simpleDawSoundFontProgram"})
+                                    "simpleDawSoundFontBank", "simpleDawSoundFontProgram", "simpleDawSoundFontCategory"})
                 track.state.removeProperty(key, &undo);
-            track.simpleDawSoundFontLivePatch->store(0, std::memory_order_relaxed);
+            track.soundFontDisplay->active.store(0, std::memory_order_relaxed);
+            track.soundFontDisplay->request.store(0, std::memory_order_relaxed);
         }
 #endif
         edit->markAsChanged();
@@ -6083,35 +6083,28 @@ private:
             static_cast<int>(track.state.getProperty("simpleDawSoundFontBank", -1)),
             static_cast<int>(track.state.getProperty("simpleDawSoundFontProgram", -1)), values,
             track.soundFontDisplay, path.isNotEmpty() && file == ju::File(),
-            [resolveTrack, libraryRoot, appliedFile = file, fingerprint = expected](
-                const ju::File& selected, const simpleDaw::SoundFontPreset& instrument) mutable {
+            [resolveTrack, libraryRoot](const ju::File& selected, const simpleDaw::SoundFontPreset& instrument) {
                 auto* target = resolveTrack();
                 if (!target || instrumentKind(*target) != InstrumentKind::soundFont || !selected.existsAsFile())
                     return false;
-                const bool libraryChanged = selected != appliedFile;
-                if (libraryChanged || fingerprint.isEmpty())
-                {
-                    auto hash = simpleDaw::soundFontFingerprint(selected);
-                    if (hash.isEmpty())
-                        return false;
-                    fingerprint = std::move(hash);
-                }
                 auto& undo = target->edit.getUndoManager();
                 undo.beginNewTransaction("Select SoundFont instrument");
+                if (target->state.getProperty("simpleDawSoundFontFile").toString() != selected.getFullPathName())
+                    target->state.removeProperty("simpleDawSoundFontSHA256", &undo);
                 target->state.setProperty("simpleDawSoundFontFile", selected.getFullPathName(), &undo);
                 target->state.setProperty("simpleDawSoundFontRelative", simpleDaw::soundFontRelativePath(selected, libraryRoot), &undo);
-                target->state.setProperty("simpleDawSoundFontSHA256", fingerprint, &undo);
                 target->state.setProperty("simpleDawSoundFontBank", instrument.bank, &undo);
                 target->state.setProperty("simpleDawSoundFontProgram", instrument.program, &undo);
-                target->simpleDawSoundFontLivePatch->store(libraryChanged ? 0
-                    : static_cast<uint32_t>(1 + instrument.bank * 128 + instrument.program), std::memory_order_relaxed);
-                appliedFile = selected;
-                target->edit.markAsChanged();
-                if (libraryChanged)
+                auto& display = *target->soundFontDisplay;
                 {
-                    target->edit.restartPlayback();
-                    target->edit.dispatchPendingUpdatesSynchronously();
+                    const ju::ScopedLock lock(display.requestLock);
+                    display.requestedFile = selected;
+                    display.bank = instrument.bank;
+                    display.program = instrument.program;
+                    display.fingerprint.clear();
+                    display.request.fetch_add(1, std::memory_order_release);
                 }
+                target->edit.markAsChanged();
                 return true;
             },
             [resolveTrack, properties](const std::array<double, 7>& controls) {
@@ -6131,6 +6124,14 @@ private:
             [resolveTrack, source = te::createUniqueMPESourceID()] (const ju::MidiMessage& message) {
                 if (auto* target = resolveTrack(); target && target->state.hasProperty("simpleDawSoundFontFile"))
                     target->injectLiveMidiMessage(message, source);
+            },
+            static_cast<int>(track.state.getProperty("simpleDawSoundFontCategory", 1)),
+            [resolveTrack](int category) {
+                if (auto* target = resolveTrack())
+                {
+                    target->state.setProperty("simpleDawSoundFontCategory", category, nullptr);
+                    target->edit.markAsChanged();
+                }
             },
             [safe] { if (safe) safe->closeSoundFontEditor(); });
         hideEffectsEditor();
@@ -6381,6 +6382,9 @@ private:
 
     void setProject(std::unique_ptr<te::Edit> next, const ju::File& file)
     {
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        pendingSoundFontPlay = false;
+#endif
         closeSoundFontEditor();
         resetRulerDrag();
         trackDragAnchor = {};
@@ -6729,6 +6733,37 @@ private:
         seek(barTime(ju::jmax(0, bar + delta)).inSeconds(), false);
     }
 
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+    bool soundFontLoadsPending() const
+    {
+        for (auto* track : te::getAudioTracks(*edit))
+            if (track->state.hasProperty("simpleDawSoundFontFile"))
+            {
+                auto& display = *track->soundFontDisplay;
+                const auto request = display.request.load(std::memory_order_acquire);
+                if (request != 0 && display.active.load(std::memory_order_acquire) != request
+                    && display.failed.load(std::memory_order_acquire) != request)
+                    return true;
+            }
+        return false;
+    }
+
+    void saveSoundFontFingerprints()
+    {
+        for (auto* track : te::getAudioTracks(*edit))
+        {
+            auto& display = *track->soundFontDisplay;
+            const juce::ScopedLock lock(display.requestLock);
+            if (display.fingerprint.isNotEmpty() && track->state.getProperty("simpleDawSoundFontFile").toString()
+                                                       == display.requestedFile.getFullPathName())
+            {
+                track->state.setProperty("simpleDawSoundFontSHA256", display.fingerprint, nullptr);
+                display.fingerprint.clear();
+            }
+        }
+    }
+#endif
+
     void play()
     {
         if (!edit)
@@ -6738,6 +6773,14 @@ private:
         {
             if (!hasPlaybackOutput())
                 return reportNoPlaybackOutput();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            if (soundFontLoadsPending())
+            {
+                pendingSoundFontPlay = true;
+                return report("Loading SoundFont instruments...");
+            }
+            pendingSoundFontPlay = false;
+#endif
             pianoRoll.stopAudition();
             pianoRoll.cancelGesture();
             const auto start = paused ? transport.getPosition() : editCursor;
@@ -6746,7 +6789,8 @@ private:
             transport.play(false);
             if (countIn)
                 finishCountInPreparation();
-            if (transport.isPlaying() && status.getText() == noPlaybackOutputMessage)
+            if (transport.isPlaying() && (status.getText() == noPlaybackOutputMessage
+                                          || status.getText() == "Loading SoundFont instruments..."))
                 report({});
             paused = false;
             updateControls();
@@ -9009,6 +9053,10 @@ private:
     void timerCallback() override
     {
         serviceCountIn();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (edit && pendingSoundFontPlay && !soundFontLoadsPending())
+            play();
+#endif
         if (pressedRulerHandle != RulerHandle::none
             && (!editingStopped() || rulerHandle(pressedRulerHandle).isEmpty()))
         {
@@ -9159,6 +9207,7 @@ private:
     ju::Component editingPanelArea;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     std::unique_ptr<ju::Viewport> soundFontPanel;
+    bool pendingSoundFontPlay = false;
 #endif
     ju::ImageComponent outgoingEditor;
     EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { updateControls(); } };

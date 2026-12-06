@@ -34,7 +34,7 @@ public:
     using MidiInputs = std::array<std::span<const MidiEvent>, maxTracks>;
     using StereoOutputs = std::array<std::array<float*, 2>, maxTracks>;
 
-    explicit SoundFontRenderContext(double sampleRate, int maxBlockSize, int polyphony = 256);
+    explicit SoundFontRenderContext(double sampleRate, int maxBlockSize, int polyphony = 256, bool dynamicSingleTrack = false);
     ~SoundFontRenderContext();
 
     // Supply a canonical, UTF-8 file path. Each path is loaded at most once in
@@ -48,12 +48,13 @@ public:
     bool select(int track, Instrument instrument) noexcept;
     void setShaping(int track, float attack, float release, float cutoff, float resonance) noexcept;
     void setPitchBendRange(int track, int semitones) noexcept;
+    void applyMidi(int track, MidiEvent event) noexcept;
     void panic(int track) noexcept;
     int activeVoices() const noexcept;
 
     // Each track's events must be ordered by frame. Each supplied output pair
     // must cover frames samples. A null pointer discards that output channel.
-    bool render(int frames, const MidiInputs&, const StereoOutputs&) noexcept;
+    bool render(int frames, const MidiInputs&, const StereoOutputs&, bool acceptNoteOns = true) noexcept;
 
 private:
     struct State;

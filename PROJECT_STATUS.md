@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## v0.26.4 — WF3B Corrective Build 3
+
+The owner passed CB2 R01–R07 and used SoundFont, guitar amplifiers and effects together in a recording. CB3 addresses R08 category retention and adds dynamic patch preparation. WF3B remains open pending owner acceptance. [CB3 retest](docs/testing/wf3b-cb3.md)
+
 ## v0.26.4 — WF3B Corrective Build 2
 
 The owner passed CB1 R02–R05 and R07 on f137a10. R01 and R06 were partial. CB2 application revision 8998630bf1545a7438ee9511d7142df32dcc7e4d passed all 26 Ubuntu 22.04 regressions, verified layout at 1920×1080, and passed packaged SoundFont and RAT smoke checks. WF3B awaits CB2 and SF01–SF11 owner retest. Whole-bank loading remains in use. The count-in investigation and physical-device qualification remain open. [CB1 owner results](docs/testing/wf3b-cb1.md#owner-results-on-f137a10) · [CB2 retest](docs/testing/wf3b-cb2.md) · [Verified GitHub download](https://raw.githubusercontent.com/mlzion/SimpleDAW/84bd86c24ab3369d3128d6aea9b371750b2d0f43/SimpleDAW-v0.26.4-Linux-x86_64-WF3B-CB2.zip)

@@ -866,6 +866,7 @@ private:
                 if (auto* sampler = drumMaster::sampler(*lane))
                     sampler->midiPanic();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
+        pendingSoundFontPlay = false;
         if (soundFontPanel)
             static_cast<simpleDaw::SoundFontEditor*>(soundFontPanel->getViewedComponent())->transportStopped();
         for (auto* track : te::getAudioTracks(*edit))
@@ -911,6 +912,9 @@ private:
                 }
             }
         }
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        saveSoundFontFingerprints();
+#endif
         const bool saved = te::EditFileOperations(*edit).save(false, true, false);
         if (saved)
         {

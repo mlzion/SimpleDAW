@@ -7,3 +7,7 @@
 5. Generate the standalone SoundFont percussion sample collection as a refinement after instrument development and VST3 integration.
 
 The intermittent count-in investigation, physical hardware qualification and previously approved deferred features remain tracked. [WF3 Master Design](../specifications/wf3-soundfont-player.md)
+
+CB2 acceptance moved WF3B to CB3 for R08 and owner-approved dynamic loading. Close WF3B and v0.26.4 only after successful CB3 owner acceptance. The next task is a comprehensive project documentation and roadmap reorganization. Four Oscillator development does not start in CB3.
+
+Backward compatibility and migration between pre-v1.0 development builds are not required. Identify breaking changes in delivery notes. Verify saving, loading and restoration in the current build.

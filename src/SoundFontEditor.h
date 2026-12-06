@@ -117,7 +117,8 @@ public:
 
     SoundFontEditor(juce::File folder, juce::File settingsFile, juce::File selected, int bank, int program,
                     std::array<double, 7> initial, std::shared_ptr<te::AudioTrack::SoundFontDisplay> telemetry, bool unavailable,
-                    Change change, Adjust adjust, Send send, std::function<void()> closeEditor)
+                    Change change, Adjust adjust, Send send, int category, std::function<void(int)> rememberCategory,
+                    std::function<void()> closeEditor)
         : root(std::move(folder)), userSettings(std::move(settingsFile)), onSelect(std::move(change)), onAdjust(std::move(adjust)), sendMidi(std::move(send)),
           display(std::move(telemetry)), keyboard(keys, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
@@ -168,14 +169,11 @@ public:
             if (juce::isPositiveAndBelow(index, files.size()))
             {
                 showLibrary(files[index], -1, -1);
-                chooseFirstInstrument();
             }
         };
-        categories.onChange = [this] {
-            const auto index = presets.getSelectedItemIndex();
-            const auto previous = juce::isPositiveAndBelow(index, static_cast<int>(instruments.size()))
-                ? instruments[static_cast<std::size_t>(index)] : SoundFontPreset{-1, -1, {}};
-            populateInstruments(previous.bank, previous.program);
+        categories.onChange = [this, rememberCategory = std::move(rememberCategory)] {
+            rememberCategory(categories.getSelectedId());
+            populateInstruments(selectedBank, selectedProgram);
         };
         presets.onChange = [this] { selectInstrument(); };
         savedPresets.onChange = [this] { loadEntry("PRESET", savedPresets.getSelectedId()); };
@@ -270,7 +268,7 @@ public:
         refreshLibraries();
         if (!unavailable && currentFile == juce::File() && !files.isEmpty())
             currentFile = files[0];
-        showLibrary(currentFile, bank, program);
+        showLibrary(currentFile, bank, program, category);
         if (unavailable)
         {
             relinkBank = bank;
@@ -382,10 +380,15 @@ private:
         const auto index = presets.getSelectedItemIndex();
         if (!juce::isPositiveAndBelow(index, static_cast<int>(instruments.size())))
             return false;
-        const bool selected = onSelect(currentFile, instruments[static_cast<std::size_t>(index)]);
+        const auto& instrument = instruments[static_cast<std::size_t>(index)];
+        const bool selected = onSelect(currentFile, instrument);
         if (selected)
+        {
+            selectedBank = instrument.bank;
+            selectedProgram = instrument.program;
             relinkBank = relinkProgram = -1;
-        status.setText(selected ? juce::String() : "The instrument could not be selected", juce::dontSendNotification);
+        }
+        status.setText(selected ? "Loading instrument..." : "The instrument could not be selected", juce::dontSendNotification);
         return selected;
     }
 
@@ -399,6 +402,14 @@ private:
 
     void timerCallback() override
     {
+        const auto request = display->request.load(std::memory_order_acquire);
+        if (request != 0)
+        {
+            const auto message = display->failed.load(std::memory_order_acquire) == request ? "Could not load instrument"
+                : display->active.load(std::memory_order_acquire) == request ? "" : "Loading instrument...";
+            if (status.getText() != message)
+                status.setText(message, juce::dontSendNotification);
+        }
         std::array<uint64_t, 2> notes {};
         bool repaintMeter = false;
         for (std::size_t ch = 0; ch < notes.size(); ++ch)
@@ -424,9 +435,11 @@ private:
             libraries.addItem(files[i].getFileName(), i + 1);
     }
 
-    void showLibrary(const juce::File& file, int bank, int program)
+    void showLibrary(const juce::File& file, int bank, int program, int category = 1)
     {
         currentFile = file;
+        selectedBank = bank;
+        selectedProgram = program;
         libraries.setSelectedId(files.indexOf(file) + 1, juce::dontSendNotification);
         allInstruments = readSoundFontPresets(file);
         categories.clear(juce::dontSendNotification);
@@ -443,7 +456,7 @@ private:
         for (const auto& entry : allInstruments)
             if (categories.indexOfItemId(entry.bank + 2) < 0)
                 categories.addItem("Bank " + juce::String(entry.bank), entry.bank + 2);
-        categories.setSelectedId(1, juce::dontSendNotification);
+        categories.setSelectedId(categories.indexOfItemId(category) >= 0 ? category : 1, juce::dontSendNotification);
         populateInstruments(bank, program);
         status.setText(file == juce::File() ? "No SoundFont libraries found"
                       : !file.existsAsFile() ? "Library missing. Browse to relink it."
@@ -617,6 +630,7 @@ private:
     SoundFontKeyboard keyboard;
     int baseNote = 48;
     int relinkBank = -1, relinkProgram = -1;
+    int selectedBank = -1, selectedProgram = -1;
     juce::Array<juce::File> files;
     std::vector<SoundFontPreset> allInstruments, instruments;
     std::unique_ptr<juce::FileChooser> chooser;

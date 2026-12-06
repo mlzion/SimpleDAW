@@ -96,16 +96,37 @@
         };
         ju::AudioBuffer<float> block(2, 128);
         ju::MidiBuffer midi;
+        std::shared_ptr<te::AudioTrack::SoundFontDisplay> unrelated;
+        int unrelatedBlocks = 0, unrelatedSilent = 0;
         const auto render = [&](int blocks, std::vector<float>* samples = nullptr) {
             for (int n = 0; n < blocks; ++n)
             {
                 block.clear();
                 midi.clear();
                 host.processBlock(block, midi);
+                if (unrelated)
+                {
+                    ++unrelatedBlocks;
+                    if (unrelated->peak[0].exchange(0.0f, std::memory_order_relaxed) <= 0.000001f)
+                        ++unrelatedSilent;
+                }
                 if (samples)
                     samples->insert(samples->end(), block.getReadPointer(0), block.getReadPointer(0) + block.getNumSamples());
             }
         };
+        const auto waitForPatch = [&] {
+            for (int retry = 0; retry < 1000; ++retry)
+            {
+                render(1);
+                if (track->soundFontDisplay->active.load(std::memory_order_acquire)
+                    == track->soundFontDisplay->request.load(std::memory_order_acquire))
+                    return true;
+                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            }
+            return false;
+        };
+        if (!waitForPatch())
+            return false;
         const auto key = ju::Point<float>{static_cast<float>(keyboard->getWidth()) / 2,
                                           static_cast<float>(keyboard->getHeight() - 8)};
         if (!check(keyboard->reallyContains(key, true), "R06 audition keyboard receives pointer input"))
@@ -183,7 +204,7 @@
         click("sf-audition");
         bend->setValue(8192, ju::sendNotificationSync);
 
-        if (!selectProgram(36))
+        if (!selectProgram(36) || !waitForPatch())
             return false;
         auto clip = te::insertMIDIClip(*track, "Sustained note", {te::TimePosition{},
             te::TimeDuration::fromSeconds(2)});
@@ -193,6 +214,20 @@
             clip->getSequence().addNote(note, te::BeatPosition{}, te::BeatDuration::fromBeats(3), 127, 0, nullptr);
         first->setValue(12, ju::sendNotificationSync);
         clip = nullptr;
+        gui.addTrack(true);
+        auto* other = gui.actionTrack();
+        if (!other || other == track)
+            return false;
+        for (const auto* key : {"simpleDawSoundFontFile", "simpleDawSoundFontRelative",
+                                "simpleDawSoundFontSHA256", "simpleDawSoundFontBank"})
+            other->state.setProperty(key, track->state.getProperty(key), nullptr);
+        other->state.setProperty("simpleDawSoundFontProgram", 48, nullptr);
+        auto otherClip = te::insertMIDIClip(*other, "Unrelated string track", {te::TimePosition{},
+            te::TimeDuration::fromSeconds(2)});
+        if (!otherClip)
+            return false;
+        otherClip->getSequence().addNote(65, te::BeatPosition{}, te::BeatDuration::fromBeats(3), 100, 0, nullptr);
+        otherClip = nullptr;
         gui.edit->restartPlayback();
         gui.edit->dispatchPendingUpdatesSynchronously();
         gui.settings.setValue("countInEnabled", false);
@@ -220,15 +255,44 @@
         if (!check(energy(playing) > 0.0001 && energy(stopped) < 0.000001 && energy(replay) > 0.0001,
                    "R05 held note and sustain stop; replay is audible"))
             return false;
-        click("sf-next");
-        render(10);
+        auto& transport = gui.edit->getTransport();
+        transport.setLoopRange({te::TimePosition{}, te::TimePosition::fromSeconds(0.5)});
+        transport.looping = true;
+        unrelated = other->soundFontDisplay;
+        if (!selectProgram(81) || !selectProgram(82) || !selectProgram(80) || !waitForPatch())
+            return false;
         std::vector<float> afterSwitch;
         render(16, &afterSwitch);
-        if (!check(int(track->state.getProperty("simpleDawSoundFontProgram")) != 36 && energy(afterSwitch) < 0.000001,
-                   "R04 in-play patch switch retires held voices"))
+        if (!check(gui.edit->getTransport().isPlaying()
+                   && int(track->state.getProperty("simpleDawSoundFontProgram")) == 80 && energy(afterSwitch) > 0.000001,
+                   "CB3 newest patch activates during looped playback and held notes continue"))
+            return false;
+        if (!check(unrelatedBlocks > 0 && unrelatedSilent == 0,
+                   "CB3 unrelated track remains audible throughout switch"))
+            return false;
+        unrelated.reset();
+        render(220);
+        if (!check(transport.isPlaying() && transport.getPosition().inSeconds() < 0.52,
+                   "CB3 loop wraps after switching"))
+            return false;
+        auto* categories = dynamic_cast<ju::ComboBox*>(control("sf-category"));
+        const auto generation = track->soundFontDisplay->request.load();
+        if (!categories)
+            return false;
+        categories->setSelectedId(2, ju::sendNotificationSync);
+        if (!check(track->soundFontDisplay->request.load() == generation, "R08 category browse queues no sample load"))
             return false;
         gui.stop();
         click("sf-close");
-        return check(gui.soundFontPanel == nullptr, "R07 X closes the docked editor");
+        if (!check(gui.soundFontPanel == nullptr, "R07 X closes the docked editor"))
+            return false;
+        gui.openSoundFontEditor(*track);
+        auto* reopened = gui.soundFontPanel->getViewedComponent();
+        auto* reopenedCategories = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-category"));
+        auto* reopenedPrograms = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-program"));
+        return check(reopenedCategories && reopenedCategories->getSelectedId() == 2
+            && reopenedPrograms && reopenedPrograms->getText().endsWith("(0/80)")
+            && track->soundFontDisplay->request.load() == generation,
+            "R08 reopen retains category and instrument without loading");
     }
 

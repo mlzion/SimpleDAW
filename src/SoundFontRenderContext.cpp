@@ -53,21 +53,23 @@ struct SoundFontRenderContext::State
     std::array<bool, maxTracks> selected {};
     std::vector<float> discard;
     int blockSize;
+    int groups;
 
-    State(double rate, int frames, int polyphony)
-        : discard(static_cast<std::size_t>(frames) * channelCount), blockSize(frames)
+    State(double rate, int frames, int polyphony, bool dynamic)
+        : discard(static_cast<std::size_t>(frames) * (dynamic ? 2 : channelCount)),
+          blockSize(frames), groups(dynamic ? 1 : maxTracks)
     {
         if (!settings)
             throw std::runtime_error("Could not create FluidSynth settings");
         auto* config = settings.get();
         if (fluid_settings_setnum(config, "synth.sample-rate", rate) != FLUID_OK
             || fluid_settings_setint(config, "synth.midi-channels", 32) != FLUID_OK
-            || fluid_settings_setint(config, "synth.audio-channels", maxTracks) != FLUID_OK
-            || fluid_settings_setint(config, "synth.audio-groups", maxTracks) != FLUID_OK
+            || fluid_settings_setint(config, "synth.audio-channels", groups) != FLUID_OK
+            || fluid_settings_setint(config, "synth.audio-groups", groups) != FLUID_OK
             || fluid_settings_setint(config, "synth.cpu-cores", 1) != FLUID_OK
             || fluid_settings_setint(config, "synth.polyphony", polyphony) != FLUID_OK
             || fluid_settings_setint(config, "synth.threadsafe-api", 0) != FLUID_OK
-            || fluid_settings_setint(config, "synth.dynamic-sample-loading", 0) != FLUID_OK
+            || fluid_settings_setint(config, "synth.dynamic-sample-loading", dynamic ? 1 : 0) != FLUID_OK
             || fluid_settings_setint(config, "synth.reverb.active", 0) != FLUID_OK
             || fluid_settings_setint(config, "synth.chorus.active", 0) != FLUID_OK)
             throw std::runtime_error("FluidSynth rejected the graph settings");
@@ -77,12 +79,12 @@ struct SoundFontRenderContext::State
     }
 };
 
-SoundFontRenderContext::SoundFontRenderContext(double rate, int frames, int polyphony)
+SoundFontRenderContext::SoundFontRenderContext(double rate, int frames, int polyphony, bool dynamicSingleTrack)
 {
     if (!std::isfinite(rate) || rate < 8000 || rate > 96000
         || frames <= 0 || frames > 65536 || polyphony <= 0)
         throw std::invalid_argument("Invalid FluidSynth render configuration");
-    state = std::make_unique<State>(rate, frames, polyphony);
+    state = std::make_unique<State>(rate, frames, polyphony, dynamicSingleTrack);
 }
 
 SoundFontRenderContext::~SoundFontRenderContext() = default;
@@ -145,6 +147,11 @@ void SoundFontRenderContext::setPitchBendRange(int track, int semitones) noexcep
         fluid_synth_pitch_wheel_sens(state->synth.get(), track, std::clamp(semitones, 0, 127));
 }
 
+void SoundFontRenderContext::applyMidi(int track, MidiEvent event) noexcept
+{
+    dispatch(state->synth.get(), track, event);
+}
+
 void SoundFontRenderContext::panic(int track) noexcept
 {
     if (validTrack(track))
@@ -159,7 +166,7 @@ int SoundFontRenderContext::activeVoices() const noexcept
     return fluid_synth_get_active_voice_count(state->synth.get());
 }
 
-bool SoundFontRenderContext::render(int frames, const MidiInputs& inputs, const StereoOutputs& outputs) noexcept
+bool SoundFontRenderContext::render(int frames, const MidiInputs& inputs, const StereoOutputs& outputs, bool acceptNoteOns) noexcept
 {
     if (frames < 0 || frames > state->blockSize)
         return false;
@@ -167,7 +174,7 @@ bool SoundFontRenderContext::render(int frames, const MidiInputs& inputs, const 
         return true;
 
     std::array<float*, channelCount> buffer {};
-    for (std::size_t track = 0; track < outputs.size(); ++track)
+    for (std::size_t track = 0; track < static_cast<std::size_t>(state->groups); ++track)
         for (std::size_t channel = 0; channel < 2; ++channel)
         {
             const auto index = 2 * track + channel;
@@ -182,22 +189,26 @@ bool SoundFontRenderContext::render(int frames, const MidiInputs& inputs, const 
     for (int cursor = 0; cursor < frames;)
     {
         int next = frames;
-        for (std::size_t track = 0; track < inputs.size(); ++track)
+        for (std::size_t track = 0; track < static_cast<std::size_t>(state->groups); ++track)
         {
             if (!state->selected[track])
                 continue;
             const auto events = inputs[track];
             auto& offset = offsets[track];
             while (offset < events.size() && events[offset].frame <= cursor)
-                dispatch(synth, static_cast<int>(track), events[offset++]);
+            {
+                const auto event = events[offset++];
+                if (acceptNoteOns || (event.status & 0xf0) != 0x90 || event.data2 == 0)
+                    dispatch(synth, static_cast<int>(track), event);
+            }
             if (offset < events.size())
                 next = std::min(next, events[offset].frame);
         }
 
         auto segment = buffer;
-        for (auto& channel : segment)
-            channel += cursor;
-        if (fluid_synth_process(synth, next - cursor, 0, nullptr, channelCount, segment.data()) != FLUID_OK)
+        for (int channel = 0; channel < state->groups * 2; ++channel)
+            segment[static_cast<std::size_t>(channel)] += cursor;
+        if (fluid_synth_process(synth, next - cursor, 0, nullptr, state->groups * 2, segment.data()) != FLUID_OK)
             return false;
         cursor = next;
     }

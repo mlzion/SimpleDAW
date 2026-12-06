@@ -102,3 +102,13 @@ After instrument development and VST3 integration, inventory the three libraries
 ## Updated development sequence
 
 WF3B CB2 and acceptance → dedicated Four Oscillator instrument development → WF3C MIDI performance and expression editing → VST3 instrument/effect hosting and editor integration → SoundFont percussion collection. Existing deferred features and timing and physical-device qualification stay tracked. [Development plan](../tasks/wf3-development-plan.md)
+
+## WF3B CB3 category and dynamic loading
+
+Store the browser category independently with each SoundFont track, defaulting to All. Category filtering reads preset metadata and does not request samples. The selected bank and program stay assigned to the track.
+
+A worker prepares the newest selected patch. Once ready, the audio graph adopts it at the next block, independent of musical position. New notes use the new patch. Already sounding voices keep their earlier patch, with note-off and controller events reaching those voices until they finish. The worker reclaims obsolete voices and samples. Multiple instances reuse matching sample regions via FluidSynth's default sample cache. Loading and sample reclamation stay off the callback. A pending selection is indicated in the editor. The arranged instrument remains a track setting. Arrange concurrent instruments on separate tracks. MIDI program changes are outside WF3B.
+
+## Pre-v1.0 project compatibility policy
+
+Backward compatibility and migration between pre-v1.0 development builds are not required. Delivery notes identify breaking changes. Current-build project saving, loading and restoration remain mandatory.

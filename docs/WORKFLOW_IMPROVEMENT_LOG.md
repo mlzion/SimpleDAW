@@ -88,3 +88,7 @@ CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. 
 | SoundFont percussion collection | Approved future workspace extraction and separate resource package after instrument development and VST3 integration. |
 
 [CB2](testing/wf3b-cb2.md) · [Master Design](specifications/wf3-soundfont-player.md#updated-development-sequence)
+
+## WF3B CB3
+
+The owner passed CB2 R01–R07 in functional retest and used the SoundFont Player, amplifiers and effects together in a recording. CB3 tracks R08 category retention and owner-approved dynamic loading. The physical-device and hosted count-in qualification items remain open. [CB3 retest](testing/wf3b-cb3.md)

@@ -3,6 +3,25 @@ class SimpleDawSoundFontGraph final : public graph::Node
 public:
     using Renderer = simpleDaw::SoundFontRenderContext;
     static constexpr int maxEvents = 1024;
+    // Only the worker owns allocations. A ready slot is immutable until the
+    // audio thread releases it. The worker never calls an active renderer.
+    enum SlotState { empty, preparing, ready, active, tail, released };
+    struct Slot
+    {
+        std::atomic<SlotState> state { empty };
+        std::atomic<uint32_t> generation { 0 };
+        std::unique_ptr<Renderer> renderer;
+    };
+    struct Runtime
+    {
+        std::array<Slot, 8> slots;
+        int current = -1;
+        uint32_t prepared = 0;
+        std::array<int, 128> cc;
+        int pitch = 8192, pressure = 0;
+        Runtime() { cc.fill(-1); }
+    };
+
     struct Track
     {
         std::unique_ptr<graph::Node> input;
@@ -10,11 +29,10 @@ public:
         int bank;
         int program;
         std::array<float, 7> controls;
-        std::shared_ptr<std::atomic<uint32_t>> livePatch;
         std::shared_ptr<AudioTrack::SoundFontDisplay> display;
         std::array<uint64_t, 2> pressed {};
-        int library = -1;
-        uint32_t selected = 0;
+        std::unique_ptr<Runtime> runtime;
+        uint32_t initialRequest = 0;
         uint32_t stopGeneration = 0;
         std::array<Renderer::MidiEvent, maxEvents> events {};
     };
@@ -45,50 +63,47 @@ public:
 
     void prepareToPlay(const graph::PlaybackInitialisationInfo& info) override
     {
+        if (worker.joinable())
+        {
+            worker.request_stop();
+            worker.join();
+        }
         rate = info.sampleRate;
-        renderer.reset();
-        if (rate < 8000.0 || rate > 96000.0 || info.blockSize <= 0 || info.blockSize > 65536)
-            return;
-        try
+        blockSize = info.blockSize;
+        if (rate < 8000.0 || rate > 96000.0 || blockSize <= 0 || blockSize > 65536)
         {
-            renderer = std::make_unique<Renderer>(rate, info.blockSize);
-        }
-        catch (const std::exception& error)
-        {
-            DBG("SoundFont Player: " << error.what());
+            blockSize = 0;
             return;
         }
-        for (std::size_t i = 0; i < tracks.size(); ++i)
+        for (auto& channel : scratch)
+            channel.resize(static_cast<std::size_t>(blockSize));
+        for (auto& track : tracks)
         {
-            auto& track = tracks[i];
-            if (track.file.existsAsFile())
+            track.runtime = std::make_unique<Runtime>();
+            track.runtime->prepared = track.initialRequest;
+            auto& slot = track.runtime->slots.front();
+            slot.renderer = prepare(track.file, track.bank, track.program);
+            if (slot.renderer)
             {
-                track.library = renderer->loadLibrary(track.file.getFullPathName().toStdString());
-                renderer->select(static_cast<int>(i), {track.library, track.bank, track.program});
-                track.selected = track.livePatch ? track.livePatch->load(std::memory_order_relaxed) : 0;
+                configure(*slot.renderer, track.controls);
+                slot.state.store(active, std::memory_order_relaxed);
+                track.runtime->current = 0;
                 if (track.display)
-                {
-                    track.stopGeneration = track.display->stopGeneration.load(std::memory_order_relaxed);
-                    if (track.display->controlsChanged.load(std::memory_order_acquire))
-                        for (std::size_t n = 0; n < track.controls.size(); ++n)
-                            track.controls[n] = track.display->controls[n].load(std::memory_order_relaxed);
-                }
-                const auto& c = track.controls;
-                renderer->setPitchBendRange(static_cast<int>(i), static_cast<int>(c[6]));
-                renderer->setShaping(static_cast<int>(i), c[1], c[2], c[3], c[4]);
+                    track.display->active.store(track.initialRequest, std::memory_order_release);
             }
         }
+        if (std::any_of(tracks.begin(), tracks.end(), [](auto& track) { return track.display != nullptr; }))
+            worker = std::jthread([this](std::stop_token stop) { loadRequests(stop); });
     }
 
     void process(ProcessContext& context) override
     {
-        if (!renderer)
+        const int frames = static_cast<int>(context.buffers.audio.getNumFrames());
+        if (frames <= 0 || frames > blockSize)
         {
             context.buffers.audio.clear();
             return;
         }
-        const int frames = static_cast<int>(context.buffers.audio.getNumFrames());
-        Renderer::MidiInputs midi {};
         Renderer::StereoOutputs stereo {};
         const bool playingNow = playHeadState.playHead.isPlaying();
         const bool stopped = wasPlaying && !playingNow;
@@ -96,7 +111,7 @@ public:
         for (std::size_t i = 0; i < tracks.size(); ++i)
         {
             auto& track = tracks[i];
-            const int index = static_cast<int>(i);
+            auto& runtime = *track.runtime;
             bool resetNotes = stopped;
             if (track.display)
             {
@@ -110,31 +125,21 @@ public:
                         updated[n] = track.display->controls[n].load(std::memory_order_relaxed);
                     if (updated != track.controls)
                     {
-                        if (updated[6] != track.controls[6])
-                            renderer->setPitchBendRange(index, static_cast<int>(updated[6]));
-                        if (!std::equal(updated.begin() + 1, updated.begin() + 5, track.controls.begin() + 1))
-                            renderer->setShaping(index, updated[1], updated[2], updated[3], updated[4]);
                         track.controls = updated;
+                        for (auto& slot : runtime.slots)
+                        {
+                            const auto status = slot.state.load(std::memory_order_relaxed);
+                            if (status == active || status == tail)
+                                configure(*slot.renderer, updated);
+                        }
                     }
                 }
-            }
-            if (track.livePatch && track.library >= 0)
-            {
-                const auto request = track.livePatch->load(std::memory_order_relaxed);
-                if (request != 0 && request != track.selected)
-                {
-                    const auto patch = request - 1;
-                    if (renderer->select(index, {track.library, static_cast<int>(patch / 128), static_cast<int>(patch % 128)}))
-                    {
-                        track.selected = request;
-                        resetNotes = true;
-                    }
-                }
+                activate(track);
             }
             auto& source = track.input->getProcessedOutput().midi;
             if (resetNotes || source.isAllNotesOff)
             {
-                renderer->panic(index);
+                panic(runtime);
                 track.pressed = {};
                 if (track.display)
                     for (auto& transient : track.display->struck)
@@ -152,7 +157,7 @@ public:
                     continue;
                 if (count == track.events.size())
                 {
-                    renderer->panic(static_cast<int>(i));
+                    panic(runtime);
                     count = 0;
                     track.pressed = {};
                     struck = {};
@@ -183,6 +188,16 @@ public:
                     value = static_cast<unsigned char>(juce::jlimit(1, 127,
                         juce::roundToInt(64.0f + (value - 64.0f) * track.controls[5] / 100.0f)));
                 track.events[count++] = {frame, data[0], data[1], value};
+                if ((data[0] & 0xf0) == 0xb0)
+                {
+                    runtime.cc[data[1] & 127] = value;
+                    if (data[1] == 121)
+                        runtime.cc.fill(-1);
+                }
+                if ((data[0] & 0xf0) == 0xe0)
+                    runtime.pitch = (data[1] & 127) | ((value & 127) << 7);
+                if ((data[0] & 0xf0) == 0xd0)
+                    runtime.pressure = data[1] & 127;
             }
             if (track.display)
                 for (std::size_t half = 0; half < struck.size(); ++half)
@@ -191,12 +206,11 @@ public:
                     if (struck[half] != 0)
                         track.display->struck[half].fetch_or(struck[half], std::memory_order_relaxed);
                 }
-            midi[i] = {track.events.data(), count};
             stereo[i] = {context.buffers.audio.getChannel(static_cast<choc::buffer::ChannelCount>(2 * i)).data.data,
                          context.buffers.audio.getChannel(static_cast<choc::buffer::ChannelCount>(2 * i + 1)).data.data};
+            renderTrack(runtime, frames, {track.events.data(), count}, stereo[i]);
         }
-        if (renderer->render(frames, midi, stereo))
-            for (std::size_t i = 0; i < tracks.size(); ++i)
+        for (std::size_t i = 0; i < tracks.size(); ++i)
             {
                 const float gain = juce::Decibels::decibelsToGain(tracks[i].controls[0]);
                 for (std::size_t ch = 0; ch < stereo[i].size(); ++ch)
@@ -220,10 +234,172 @@ public:
     std::vector<Track> tracks;
 
 private:
+    static void configure(Renderer& renderer, const std::array<float, 7>& controls)
+    {
+        renderer.setPitchBendRange(0, static_cast<int>(controls[6]));
+        renderer.setShaping(0, controls[1], controls[2], controls[3], controls[4]);
+    }
+
+    std::unique_ptr<Renderer> prepare(const juce::File& file, int bank, int program) const
+    {
+        if (!file.existsAsFile())
+            return {};
+        try
+        {
+            auto engine = std::make_unique<Renderer>(rate, blockSize, 64, true);
+            const int id = engine->loadLibrary(file.getFullPathName().toStdString());
+            if (engine->select(0, {id, bank, program}))
+                return engine;
+        }
+        catch (const std::exception& error)
+        {
+            DBG("SoundFont Player: " << error.what());
+        }
+        return {};
+    }
+
+    void loadRequests(std::stop_token stop)
+    {
+        std::map<juce::File, std::pair<juce::Time, juce::String>> hashes;
+        while (!stop.stop_requested())
+        {
+            for (auto& track : tracks)
+            {
+                if (stop.stop_requested())
+                    break;
+                if (!track.display)
+                    continue;
+                auto& display = *track.display;
+                auto& runtime = *track.runtime;
+                const auto generation = display.request.load(std::memory_order_acquire);
+                Slot* freeSlot = nullptr;
+                for (auto& slot : runtime.slots)
+                {
+                    auto status = slot.state.load(std::memory_order_acquire);
+                    if (status == released ||
+                        (status == ready && slot.generation != generation
+                         && slot.state.compare_exchange_strong(status, preparing, std::memory_order_acq_rel)))
+                    {
+                        slot.renderer.reset();
+                        slot.state.store(empty, std::memory_order_release);
+                        status = empty;
+                    }
+                    if (status == empty && !freeSlot)
+                        freeSlot = &slot;
+                }
+                if (generation == runtime.prepared || !freeSlot)
+                    continue;
+                juce::File file;
+                int bank = 0, program = 0;
+                {
+                    const juce::ScopedLock lock(display.requestLock);
+                    if (display.request.load(std::memory_order_relaxed) != generation)
+                        continue;
+                    file = display.requestedFile;
+                    bank = display.bank;
+                    program = display.program;
+                }
+                runtime.prepared = generation;
+                auto& [time, hash] = hashes[file];
+                const auto modified = file.getLastModificationTime();
+                if (hash.isEmpty() || modified != time)
+                {
+                    hash = simpleDaw::soundFontFingerprint(file);
+                    time = modified;
+                }
+                auto engine = hash.isNotEmpty() ? prepare(file, bank, program) : nullptr;
+                {
+                    const juce::ScopedLock lock(display.requestLock);
+                    if (display.request.load(std::memory_order_relaxed) != generation)
+                        continue;
+                    if (!engine)
+                    {
+                        display.failed.store(generation, std::memory_order_release);
+                        continue;
+                    }
+                    display.fingerprint = hash;
+                    freeSlot->renderer = std::move(engine);
+                    freeSlot->generation = generation;
+                    freeSlot->state.store(ready, std::memory_order_release);
+                }
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
+
+    static void activate(Track& track)
+    {
+        auto& runtime = *track.runtime;
+        const auto generation = track.display->request.load(std::memory_order_acquire);
+        for (std::size_t i = 0; i < runtime.slots.size(); ++i)
+        {
+            auto& slot = runtime.slots[i];
+            auto status = ready;
+            if (slot.state.load(std::memory_order_acquire) != ready
+                || slot.generation != generation
+                || !slot.state.compare_exchange_strong(status, active, std::memory_order_acq_rel))
+                continue;
+            if (slot.generation.load(std::memory_order_relaxed) != generation
+                || track.display->request.load(std::memory_order_acquire) != generation)
+            {
+                slot.state.store(ready, std::memory_order_release);
+                continue;
+            }
+            if (runtime.current >= 0)
+                runtime.slots[static_cast<std::size_t>(runtime.current)].state.store(tail, std::memory_order_relaxed);
+            runtime.current = static_cast<int>(i);
+            configure(*slot.renderer, track.controls);
+            for (std::size_t n = 0; n < runtime.cc.size(); ++n)
+                if (runtime.cc[n] >= 0 && n < 120)
+                    slot.renderer->applyMidi(0, {0, 0xb0, static_cast<unsigned char>(n), static_cast<unsigned char>(runtime.cc[n])});
+            slot.renderer->applyMidi(0, {0, 0xe0, static_cast<unsigned char>(runtime.pitch & 127),
+                                                     static_cast<unsigned char>(runtime.pitch >> 7)});
+            slot.renderer->applyMidi(0, {0, 0xd0, static_cast<unsigned char>(runtime.pressure), 0});
+            track.display->active.store(generation, std::memory_order_release);
+            return;
+        }
+    }
+
+    static void panic(Runtime& runtime)
+    {
+        runtime.cc[64] = 0;
+        for (auto& slot : runtime.slots)
+        {
+            const auto status = slot.state.load(std::memory_order_relaxed);
+            if (status == active || status == tail)
+                slot.renderer->panic(0);
+        }
+    }
+
+    void renderTrack(Runtime& runtime, int frames, std::span<const Renderer::MidiEvent> events,
+                     const std::array<float*, 2>& output)
+    {
+        for (auto* channel : output)
+            std::fill_n(channel, frames, 0.0f);
+        Renderer::MidiInputs midi {};
+        midi[0] = events;
+        Renderer::StereoOutputs stereo {};
+        stereo[0] = {scratch[0].data(), scratch[1].data()};
+        for (auto& slot : runtime.slots)
+        {
+            const auto status = slot.state.load(std::memory_order_relaxed);
+            if (status != active && status != tail)
+                continue;
+            if (slot.renderer->render(frames, midi, stereo, status == active))
+                for (std::size_t ch = 0; ch < output.size(); ++ch)
+                    juce::FloatVectorOperations::add(output[ch], scratch[ch].data(), frames);
+            if (status == tail && slot.renderer->activeVoices() == 0)
+                slot.state.store(released, std::memory_order_release);
+        }
+    }
+
     const graph::PlayHeadState& playHeadState;
     bool wasPlaying = false;
     double rate = 44100;
-    std::unique_ptr<Renderer> renderer;
+    int blockSize = 0;
+    std::array<std::vector<float>, 2> scratch;
+    // Last member so its destructor joins before track and scratch destruction.
+    std::jthread worker;
 };
 
 class SimpleDawSoundFontOutput final : public graph::Node
@@ -297,8 +473,8 @@ public:
                                   value("simpleDawSoundFontResonance", 0, -12, 12),
                                   value("simpleDawSoundFontVelocity", 100, 0, 200),
                                   value("simpleDawSoundFontBend", 2, 0, 24)},
-                                 offline ? nullptr : track.simpleDawSoundFontLivePatch,
-                                 offline ? nullptr : track.soundFontDisplay});
+                                 offline ? nullptr : track.soundFontDisplay,
+                                 {}, nullptr, offline ? 0u : track.soundFontDisplay->request.load(std::memory_order_relaxed)});
         return std::make_unique<SimpleDawSoundFontOutput>(source, 2 * index);
     }
 

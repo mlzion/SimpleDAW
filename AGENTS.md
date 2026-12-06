@@ -26,3 +26,7 @@
 1. Update `PROJECT_STATUS.md` with relevant changes and record important architecture or design decisions.
 2. Record tests that actually ran and their outcomes. Update outstanding issues, untested functionality, and remaining work.
 3. Include the status update and any relevant documentation changes in the assignment's pull request. Keep the status concise and link to specifications for technical detail.
+
+## Pre-v1.0 project compatibility
+
+Backward compatibility and migration between pre-v1.0 development builds are not required. Identify breaking changes in delivery notes. Verify saving, loading and restoration in the current build.
