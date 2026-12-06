@@ -11,6 +11,24 @@
 - Work on a feature branch and submit a pull request for review. Use a dedicated branch for documentation-only work. Keep changes scoped to the assignment, and respect active development branches.
 - Keep project documentation current. Clearly distinguish completed and merged work, work in progress, planned work, and functionality awaiting verification. Claim a test result only when the test actually ran. Identify the build or environment and link the result when available.
 
+## Pre-v1.0 Backward Compatibility Policy
+
+Until the official v1.0 release:
+
+- Backward compatibility with previous development builds is not required.
+- Project and preset migration utilities are not required.
+- Project formats, parameter identifiers, instrument assignments, resource structures and internal architecture may change as necessary.
+- Do not introduce or retain compatibility layers solely to support obsolete development formats.
+- Identify breaking changes in build delivery notes.
+- Verify correct saving, loading and restoration within the current build.
+- Preserve accepted source revisions, build archives and historical acceptance records.
+
+This owner-approved policy supersedes earlier requirements to maintain backward compatibility between development builds. It applies immediately to all active and future development work packages, including work on branches that predate the policy.
+
+Beginning with the official v1.0 release, backward compatibility is a formal development requirement.
+
+[Master Design amendment](docs/specifications/pre-v1-backward-compatibility.md) · [Development plan](docs/specifications/README.md#pre-v10-backward-compatibility-in-the-development-plan)
+
 ## Mandatory clarification and CI gate
 
 - **Before implementation and before requesting CI**, read all relevant specifications and task sheets, inspect affected code, and identify missing, conflicting, or ambiguous user-visible behavior, units, increments, edge cases, and acceptance criteria. Present a concise consolidated set of questions to the user; do not invent decisions. If there are no questions, explicitly report "Clarification checkpoint: clear" with a short summary of assumptions.

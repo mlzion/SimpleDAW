@@ -1,4 +1,6 @@
 # Codex task sheet — MD0 Master Drum Track foundation
+
+Legacy migration and legacy-project default checks below describe the original MD0 work package. Current pre-v1.0 work verifies saving, loading and restoration within the candidate build. [Pre-v1.0 Backward Compatibility Policy](../specifications/pre-v1-backward-compatibility.md)
 Date: 2026-11-23
 Status: PREPARED FOR REVIEW; IMPLEMENTATION NOT AUTHORIZED
 Source of truth: [MD0 specification](../specifications/md0-master-drum-track-2026-11-23.md)

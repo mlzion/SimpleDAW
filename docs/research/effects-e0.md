@@ -1,5 +1,7 @@
 # SimpleDAW Effects Research — Phase E0
 
+The legacy editor and migration proposals below are historical. Verify effect and preset restoration within the current build. [Pre-v1.0 Backward Compatibility Policy](../specifications/pre-v1-backward-compatibility.md)
+
 **RECOMMENDED.** Use Tracktion's ordered track plugin list as the effects chain. Reuse native effects where their controls match the product requirements. For E1, keep Tracktion's native Reverb only if the owner approves a revised control and preset scope. The approved scope calls for independent Decay and a credible Plate, which require a different reverb backend or additional DSP. Plexi is a feasible native port candidate once source reuse is authorized and the reference sound is captured.
 
 ## Baseline and design

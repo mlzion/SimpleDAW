@@ -8,9 +8,19 @@ The dated PDFs are historical reference documents. The index records subsequent 
 | [Universal Actions Integration Specification](SimpleDAW_Universal_Actions_Integration_Spec.pdf) | Integration draft and decision register, 20 November 2026; separates accepted principles, pending details and recommendations. 3 pages. |
 | [Development Phase Plan — Draft 0.1](SimpleDAW_Development_Phase_Plan_Draft_0_1.pdf) | Preliminary phases 0–12, dependencies and acceptance criteria, 20 November 2026. Phase identifiers are not application versions. 3 pages. |
 
-## Current Master Specification amendment
+## Current Master Specification amendments
 
-- [MIDI track routing](midi-track-routing.md) — approved amendment to Master Specification sections 8 and 14. Governs Setup, both Inspectors, Piano Roll audition, MIDI import and saved-project compatibility.
+- [Pre-v1.0 Backward Compatibility Policy](pre-v1-backward-compatibility.md) — owner-approved Master Design amendment and project-wide requirement.
+
+- [MIDI track routing](midi-track-routing.md) — approved amendment to Master Specification sections 8 and 14. Governs Setup, both Inspectors, Piano Roll audition, MIDI import and current-build project restoration.
+
+## Pre-v1.0 backward compatibility in the development plan
+
+Apply the [owner-approved policy](pre-v1-backward-compatibility.md) immediately to all active and future work packages, including stacked branches and open packages. When planning, reviewing or accepting a pre-v1.0 package, use projects and presets saved by the candidate build to verify loading and restoration. Record any changes that break earlier development builds in that build’s delivery notes. Preserve accepted source revisions, build archives and historical acceptance records.
+
+Superseded requirements include legacy MIDI routing conversion, legacy Drum Master provisioning, untyped-track inference, Inspector legacy effect overflow and REPLACE handling, old scripted-effect manifests and migrations, and preservation of obsolete WF2 effect state, WF4 project layouts and saved Drum Master positions, and WF5C5 parameter identifiers and settings across development builds. Any development-format migration or compatibility layer in the original plans, later supplements or branch-only work packages is subject to this policy. Lossless MIDI file import and current-build state restoration remain verification requirements where applicable.
+
+Beginning with the official v1.0 release, include backward compatibility as a formal development requirement in work package planning and acceptance.
 
 ## Implementation status and historical handoffs
 

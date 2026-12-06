@@ -1,4 +1,6 @@
 # SimpleDAW — Master Drum Track MD0 specification
+
+The legacy provisioning and project migration described below apply to the historical MD0 baseline. They are superseded as pre-v1.0 development requirements. Verify Drum Master provisioning, settings and restoration using projects saved by the current build. [Pre-v1.0 Backward Compatibility Policy](pre-v1-backward-compatibility.md)
 Date: 2026-11-23
 Status: ACCEPTED DESIGN; NOT IMPLEMENTED; CODING AND WINDOWS CI NOT AUTHORIZED
 Scope: MD0 foundation. This supplement does not silently override existing UAT, Inspector, routing, or MIDI channel specifications.

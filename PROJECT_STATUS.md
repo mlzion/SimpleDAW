@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## Project-wide pre-v1.0 policy
+
+The owner-approved compatibility policy applies immediately to active and future work packages. Use the current build to verify save, load and restoration, and identify breaking changes in build delivery notes. [Master Design amendment](docs/specifications/pre-v1-backward-compatibility.md) · [Development plan](docs/specifications/README.md#pre-v10-backward-compatibility-in-the-development-plan)
+
 ## v0.25.1 — Master Drum Track MD0 — ACCEPTED
 
 The owner passed all scheduled Windows live tests and corrective retests, including D63-R9 through R12. The integrated audio render verified D44. All 17 Linux x64 Release and all 17 Windows x64 Release `/MD` CTests passed on accepted commit `25ff152ffbd918ef9eba710939a4cf40730efff8`. Windows verification covered executable version, runtime imports, isolated startup and shutdown, and ZIP contents including matching source and all ten drum WAVs. [Windows run](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785) · [Accepted ZIP](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785/artifacts/15063758284)
@@ -32,11 +36,11 @@ PR #20 integrated Inspector and E1 into `main` in merge commit `8d9c7e796e166246
 
 On the accepted commit, Windows x64 Release `/MD` passed 13/13 CTests, runtime dependency verification and isolated startup. Debian 13 x64 Release with Clang 19 and Xvfb passed 13/13 CTests. [Windows workflow run](https://github.com/mlzion/SimpleDAW/actions/runs/45129466466) · [Acceptance ZIP and matching source](https://github.com/mlzion/SimpleDAW/actions/runs/45129466466/artifacts/14797247592)
 
-The original Piano Roll P0 foundation remains on `feature/piano-roll-p0` at `6486a5f`. MIDI track routing, channel controls, lossless multichannel import and project migration await separate implementation authorization. Pattern Editor, Master Drum Track, Automation Editor, Bus 1/Bus 2, Mixer, clip time-stretch and parent/child routing remain deferred. [Piano Roll P0 branch](https://github.com/mlzion/SimpleDAW/tree/feature/piano-roll-p0) · [Phase plan](docs/specifications/README.md)
+The original Piano Roll P0 foundation remains on `feature/piano-roll-p0` at `6486a5f`. MIDI track routing, channel controls, lossless multichannel import await separate implementation authorization. Pattern Editor, Master Drum Track, Automation Editor, Bus 1/Bus 2, Mixer, clip time-stretch and parent/child routing remain deferred. [Piano Roll P0 branch](https://github.com/mlzion/SimpleDAW/tree/feature/piano-roll-p0) · [Phase plan](docs/specifications/README.md)
 
 ## MIDI track routing amendment
 
-The approved design moves MIDI channel selection to tracks, retains Arm and Monitor, and specifies lossless import and saved-project compatibility. Inspector and Piano Roll branch conflicts and the Setup enumeration path were reviewed by static inspection. Windows builds, live USB controller discovery and hot-plug behavior remain unverified for this amendment. [Master Specification amendment](docs/specifications/midi-track-routing.md) · [Code inspection](docs/research/midi-track-routing-review.md)
+The approved design moves MIDI channel selection to tracks, retains Arm and Monitor, and specifies lossless import and current-build project restoration. Inspector and Piano Roll branch conflicts and the Setup enumeration path were reviewed by static inspection. Windows builds, live USB controller discovery and hot-plug behavior remain unverified for this amendment. [Master Specification amendment](docs/specifications/midi-track-routing.md) · [Code inspection](docs/research/midi-track-routing-review.md)
 
 ## Windows build policy
 

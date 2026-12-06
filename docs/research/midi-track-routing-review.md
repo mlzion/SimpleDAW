@@ -1,5 +1,7 @@
 # MIDI track routing code inspection
 
+The legacy clip-channel migration proposed below is superseded for pre-v1.0 work. Verify track routing persistence within the current build. [Pre-v1.0 Backward Compatibility Policy](../specifications/pre-v1-backward-compatibility.md)
+
 Static review, 22 November 2026. The [Master Specification amendment](../specifications/midi-track-routing.md) defines the target behavior. This review covers main at `5b1975f`, Inspector at `1f69850`, Piano Roll P0 at `6486a5f` and the dependencies pinned in CMake. Live Windows controller tests and Windows CI were outside this review.
 
 ## Inspector
