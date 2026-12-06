@@ -31,16 +31,16 @@ simpledaw_patch_midi("${hybrid_graph}" [=[
                                         || HostedAudioDeviceInterface::isHostedMidiInputDevice (*midiDevice));
                 if (! hybrid && (! assigned || (! in->isLivePlayEnabled (track) && ! device.isTrackDevice())))
                     continue;
-                if (auto node = createLiveInputNodeForDevice (*in, playHeadState, params, track.itemID))
+                if (hybrid)
                 {
-                    if (hybrid)
-                        if (auto* midiNode = dynamic_cast<MidiInputDeviceNode*> (node.get()))
-                        {
-                            midiNode->simpleDawHybridMonitor = true;
-                            midiNode->simpleDawAssignedArmed = assigned && in->isRecordingActive (track.itemID);
-                        }
+                    auto node = makeNode<MidiInputDeviceNode> (*in, *midiDevice, midiDevice->getMPESourceID(),
+                                                               playHeadState, track.itemID);
+                    node->simpleDawHybridMonitor = true;
+                    node->simpleDawAssignedArmed = assigned && in->isRecordingActive (track.itemID);
                     nodes.push_back (std::move (node));
                 }
+                else if (auto node = createLiveInputNodeForDevice (*in, playHeadState, params, track.itemID))
+                    nodes.push_back (std::move (node));
             }]=])
 simpledaw_patch_midi("${hybrid_source}" [=[
     if (! playHeadState.isContiguousWithPreviousBlock())

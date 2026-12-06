@@ -2450,6 +2450,7 @@ public:
         input->getInputDevice().setMonitorMode(te::InputDevice::MonitorMode::automatic);
         input->setRecordingEnabled(recordingTrack, true);
         gui.edit->restartPlayback();
+        gui.edit->dispatchPendingUpdatesSynchronously();
         gui.settings.setValue("countInEnabled", false);
         gui.updateControls();
         if (gui.edit->simpleDawLiveMidiTarget.load(std::memory_order_relaxed) != recordingTrack.getRawID())
@@ -2500,7 +2501,8 @@ public:
         process();
         if (!wasHighlighted || !stereoMeter || !gui.save())
         {
-            std::fprintf(stderr, "WF3B: live highlighting, stereo metering or saving failed\n");
+            std::fprintf(stderr, "WF3B: live highlighting or meter/save check failed (highlight=%d, stereo=%d)\n",
+                         wasHighlighted, stereoMeter);
             return false;
         }
         gui.setProject(te::loadEditFromFile(engine, recordedProject), recordedProject);
