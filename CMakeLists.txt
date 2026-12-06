@@ -110,8 +110,22 @@ add_custom_command(TARGET SimpleDAW POST_BUILD
         "$<TARGET_FILE_DIR:SimpleDAW>/Drum Samples"
     VERBATIM)
 
+# Keep the stand-alone WF3B renderer test opt-in while the Tracktion
+# playback and export graph integration is under development.
+option(SIMPLEDAW_TEST_SOUNDFONT "Build the headless WF3B FluidSynth renderer check" OFF)
 include(CTest)
 if(BUILD_TESTING)
+    if(SIMPLEDAW_TEST_SOUNDFONT)
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth>=2.3)
+        add_executable(SimpleDawSoundFontRenderTest
+            src/SoundFontRenderContext.cpp tests/SoundFontRenderContext.cpp)
+        target_include_directories(SimpleDawSoundFontRenderTest PRIVATE src)
+        target_compile_features(SimpleDawSoundFontRenderTest PRIVATE cxx_std_20)
+        target_link_libraries(SimpleDawSoundFontRenderTest PRIVATE PkgConfig::FLUIDSYNTH)
+        add_test(NAME soundfont_renderer COMMAND SimpleDawSoundFontRenderTest)
+        set_tests_properties(soundfont_renderer PROPERTIES SKIP_RETURN_CODE 77)
+    endif()
     add_executable(SimpleDawDrumVoicesTest tests/DrumVoices.cpp)
     target_include_directories(SimpleDawDrumVoicesTest PRIVATE src)
     target_compile_features(SimpleDawDrumVoicesTest PRIVATE cxx_std_20)
