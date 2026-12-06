@@ -291,6 +291,8 @@ private:
                     continue;
                 juce::File file;
                 int bank = 0, program = 0;
+                juce::Time verifiedTime;
+                juce::String verifiedHash;
                 {
                     const juce::ScopedLock lock(display.requestLock);
                     if (display.request.load(std::memory_order_relaxed) != generation)
@@ -298,13 +300,19 @@ private:
                     file = display.requestedFile;
                     bank = display.bank;
                     program = display.program;
+                    if (display.verifiedFile == file)
+                    {
+                        verifiedTime = display.verifiedTime;
+                        verifiedHash = display.fingerprint;
+                    }
                 }
                 runtime.prepared = generation;
                 auto& [time, hash] = hashes[file];
                 const auto modified = file.getLastModificationTime();
                 if (hash.isEmpty() || modified != time)
                 {
-                    hash = simpleDaw::soundFontFingerprint(file);
+                    hash = verifiedHash.isNotEmpty() && verifiedTime == modified
+                        ? verifiedHash : simpleDaw::soundFontFingerprint(file);
                     time = modified;
                 }
                 auto engine = hash.isNotEmpty() ? prepare(file, bank, program) : nullptr;
@@ -317,6 +325,8 @@ private:
                         display.failed.store(generation, std::memory_order_release);
                         continue;
                     }
+                    display.verifiedFile = file;
+                    display.verifiedTime = modified;
                     display.fingerprint = hash;
                     freeSlot->renderer = std::move(engine);
                     freeSlot->generation = generation;

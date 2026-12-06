@@ -86,7 +86,8 @@ simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
         std::atomic<bool> controlsChanged { false };
         std::atomic<uint32_t> stopGeneration { 0 };
         juce::CriticalSection requestLock;
-        juce::File requestedFile;
+        juce::File requestedFile, verifiedFile;
+        juce::Time verifiedTime;
         juce::String fingerprint;
         int bank = 0, program = 0;
         std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };

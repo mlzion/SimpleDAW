@@ -473,7 +473,11 @@ private:
                 || (entry.bank == 0 && category == 20000 + entry.program / 8))
                 instruments.push_back(entry);
         presets.clear(juce::dontSendNotification);
-        presets.setTextWhenNothingSelected("Choose an instrument");
+        const auto current = std::find_if(allInstruments.begin(), allInstruments.end(), [&](const auto& entry) {
+            return entry.bank == bank && entry.program == program;
+        });
+        presets.setTextWhenNothingSelected(current == allInstruments.end() ? "Choose an instrument"
+                                                                           : "Current: " + current->name);
         for (std::size_t i = 0; i < instruments.size(); ++i)
         {
             const auto& preset = instruments[i];

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
 #include <stdexcept>
 #include <unordered_map>
 #include <vector>
@@ -13,6 +14,21 @@ namespace simpleDaw
 namespace
 {
 constexpr int channelCount = 2 * SoundFontRenderContext::maxTracks;
+thread_local bool suppressFluidLog = false;
+std::once_flag configureFluidLog;
+
+struct FluidRenderScope
+{
+    const bool previous = suppressFluidLog;
+    FluidRenderScope() { suppressFluidLog = true; }
+    ~FluidRenderScope() { suppressFluidLog = previous; }
+};
+
+void fluidLog(int level, const char* message, void* data)
+{
+    if (!suppressFluidLog)
+        fluid_default_log_function(level, message, data);
+}
 
 bool validTrack(int track) noexcept
 {
@@ -59,6 +75,10 @@ struct SoundFontRenderContext::State
         : discard(static_cast<std::size_t>(frames) * (dynamic ? 2 : channelCount)),
           blockSize(frames), groups(dynamic ? 1 : maxTracks)
     {
+        std::call_once(configureFluidLog, [] {
+            fluid_set_log_function(FLUID_WARN, fluidLog, nullptr);
+            fluid_set_log_function(FLUID_ERR, fluidLog, nullptr);
+        });
         if (!settings)
             throw std::runtime_error("Could not create FluidSynth settings");
         auto* config = settings.get();
@@ -149,6 +169,7 @@ void SoundFontRenderContext::setPitchBendRange(int track, int semitones) noexcep
 
 void SoundFontRenderContext::applyMidi(int track, MidiEvent event) noexcept
 {
+    const FluidRenderScope renderScope;
     dispatch(state->synth.get(), track, event);
 }
 
@@ -184,6 +205,7 @@ bool SoundFontRenderContext::render(int frames, const MidiInputs& inputs, const 
             std::fill_n(buffer[index], frames, 0.0f);
         }
 
+    const FluidRenderScope renderScope;
     auto* synth = state->synth.get();
     std::array<std::size_t, maxTracks> offsets {};
     for (int cursor = 0; cursor < frames;)

@@ -6101,7 +6101,6 @@ private:
                     display.requestedFile = selected;
                     display.bank = instrument.bank;
                     display.program = instrument.program;
-                    display.fingerprint.clear();
                     display.request.fetch_add(1, std::memory_order_release);
                 }
                 target->edit.markAsChanged();
@@ -6755,10 +6754,9 @@ private:
             auto& display = *track->soundFontDisplay;
             const juce::ScopedLock lock(display.requestLock);
             if (display.fingerprint.isNotEmpty() && track->state.getProperty("simpleDawSoundFontFile").toString()
-                                                       == display.requestedFile.getFullPathName())
+                                                       == display.verifiedFile.getFullPathName())
             {
                 track->state.setProperty("simpleDawSoundFontSHA256", display.fingerprint, nullptr);
-                display.fingerprint.clear();
             }
         }
     }

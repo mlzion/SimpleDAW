@@ -111,9 +111,17 @@
                 host.processBlock(block, midi);
                 if (unrelated)
                 {
-                    ++unrelatedBlocks;
-                    if (unrelated->peak[0].exchange(0.0f, std::memory_order_relaxed) <= 0.000001f)
-                        ++unrelatedSilent;
+                    const auto now = unrelated->peak[0].exchange(0.0f, std::memory_order_relaxed);
+                    const auto* context = gui.edit->getCurrentPlaybackContext();
+                    const auto* head = context ? context->getNodePlayHead() : nullptr;
+                    // A loop can legitimately restart this patch's attack. Measure
+                    // interruptions away from the pre-existing loop boundary.
+                    if (head && head->getPosition() >= 512)
+                    {
+                        ++unrelatedBlocks;
+                        if (now <= 0.000001f)
+                            ++unrelatedSilent;
+                    }
                 }
                 if (samples)
                     samples->insert(samples->end(), block.getReadPointer(0), block.getReadPointer(0) + block.getNumSamples());
@@ -274,7 +282,7 @@
             return false;
         std::fprintf(stderr, "CB3 unrelated track silence: %d/%d blocks\n", unrelatedSilent, unrelatedBlocks);
         if (!check(unrelatedBlocks > 0 && unrelatedSilent == 0,
-                   "CB3 unrelated track remains audible throughout switch"))
+                   "CB3 unrelated track stays audible between loop boundaries during switch"))
             return false;
         unrelated.reset();
         render(220);
