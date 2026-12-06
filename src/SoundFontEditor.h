@@ -1,0 +1,429 @@
+#pragma once
+
+namespace simpleDaw
+{
+struct SoundFontPreset
+{
+    int bank;
+    int program;
+    juce::String name;
+};
+
+inline std::vector<SoundFontPreset> readSoundFontPresets(const juce::File& file)
+{
+    juce::FileInputStream stream(file);
+    if (!stream.openedOk() || stream.getTotalLength() < 12)
+        return {};
+    const auto readTag = [&stream] (const char* expected) {
+        char bytes[4] {};
+        return stream.read(bytes, 4) == 4 && std::memcmp(bytes, expected, 4) == 0;
+    };
+    if (!readTag("RIFF"))
+        return {};
+    const auto end = std::min<juce::int64>(stream.getTotalLength(), 8 + static_cast<juce::int64>(static_cast<std::uint32_t>(stream.readInt())));
+    if (!readTag("sfbk"))
+        return {};
+    for (juce::int64 offset = 12; offset + 8 <= end;)
+    {
+        if (!stream.setPosition(offset))
+            return {};
+        const bool list = readTag("LIST");
+        const auto length = static_cast<std::uint32_t>(stream.readInt());
+        const auto stop = offset + 8 + length;
+        if (stop > end)
+            return {};
+        if (list && length >= 4 && readTag("pdta"))
+        {
+            for (auto chunk = offset + 12; chunk + 8 <= stop;)
+            {
+                if (!stream.setPosition(chunk))
+                    return {};
+                const bool presetHeader = readTag("phdr");
+                const auto size = static_cast<std::uint32_t>(stream.readInt());
+                const auto next = chunk + 8 + size;
+                if (next > stop)
+                    return {};
+                if (presetHeader)
+                {
+                    constexpr int recordSize = 38;
+                    if (size < recordSize || size % recordSize != 0 || size / recordSize > 65536)
+                        return {};
+                    std::vector<SoundFontPreset> result;
+                    for (unsigned i = 0; i + 1 < size / recordSize; ++i)
+                    {
+                        char name[21] {};
+                        if (stream.read(name, 20) != 20)
+                            return {};
+                        const int program = static_cast<unsigned short>(stream.readShort());
+                        const int bank = static_cast<unsigned short>(stream.readShort());
+                        if (program < 128 && bank < 16384)
+                            result.push_back({bank, program, juce::String::fromUTF8(name)});
+                        if (!stream.setPosition(stream.getPosition() + 14))
+                            return {};
+                    }
+                    return result;
+                }
+                chunk = next + (size & 1);
+            }
+        }
+        offset = stop + (length & 1);
+    }
+    return {};
+}
+
+class SoundFontEditor final : public juce::Component, private juce::MidiKeyboardStateListener
+{
+public:
+    using Change = std::function<bool(const juce::File&, const SoundFontPreset&, const std::array<double, 7>&)>;
+    using Send = std::function<void(const juce::MidiMessage&)>;
+
+    SoundFontEditor(juce::File folder, juce::File settingsFile, juce::File selected, int bank, int program,
+                    std::array<double, 7> initial, Change change, Send send, std::function<void()> closeEditor)
+        : root(std::move(folder)), userSettings(std::move(settingsFile)), onApply(std::move(change)), sendMidi(std::move(send)),
+          keyboard(keys, juce::MidiKeyboardComponent::horizontalKeyboard)
+    {
+        setSize(760, 494);
+        setOpaque(true);
+        for (auto* control : std::initializer_list<juce::Component*>{
+                &libraries, &categories, &presets, &savedPresets, &favorites, &favorite, &savePreset,
+                &browse, &previous, &next, &apply, &reset, &status,
+                &keyboard, &octaveDown, &octaveUp, &velocity, &sustain, &panic, &close, &bend, &modulation, &expression})
+            addAndMakeVisible(*control);
+        close.onClick = [callback = std::move(closeEditor)] { juce::MessageManager::callAsync(callback); };
+        currentFile = std::move(selected);
+        libraries.onChange = [this] {
+            const int index = libraries.getSelectedItemIndex();
+            if (juce::isPositiveAndBelow(index, files.size()))
+                showLibrary(files[index], -1, -1);
+        };
+        categories.onChange = [this] { populateInstruments(-1, -1); };
+        savedPresets.onChange = [this] { loadEntry("PRESET", savedPresets.getSelectedId()); };
+        favorites.onChange = [this] { loadEntry("FAVORITE", favorites.getSelectedId()); };
+        favorite.onClick = [this] { storeEntry("FAVORITE"); };
+        savePreset.onClick = [this] { storeEntry("PRESET"); };
+        browse.onClick = [this] {
+            chooser = std::make_unique<juce::FileChooser>("Find SoundFont", root, "*.sf2");
+            chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                [safe = juce::Component::SafePointer<SoundFontEditor>(this)] (const juce::FileChooser& pick) {
+                    if (safe && pick.getResult().existsAsFile())
+                    {
+                        safe->currentFile = pick.getResult();
+                        safe->refreshLibraries();
+                        safe->showLibrary(safe->currentFile, -1, -1);
+                    }
+                });
+        };
+        previous.onClick = [this] { movePreset(-1); };
+        next.onClick = [this] { movePreset(1); };
+        apply.onClick = [this] {
+            const auto index = presets.getSelectedItemIndex();
+            if (index < 0 || static_cast<std::size_t>(index) >= instruments.size())
+                return;
+            std::array<double, 7> values {};
+            for (std::size_t i = 0; i < sliders.size(); ++i)
+                values[i] = sliders[i].getValue();
+            if (onApply(currentFile, instruments[static_cast<std::size_t>(index)], values))
+                status.setText("Instrument set", juce::dontSendNotification);
+            else
+                status.setText("The instrument could not be set", juce::dontSendNotification);
+        };
+        reset.onClick = [this] {
+            for (std::size_t i = 0; i < sliders.size(); ++i)
+                sliders[i].setValue(defaults[i], juce::dontSendNotification);
+            apply.triggerClick();
+        };
+        constexpr const char* names[] {"Gain (dB)", "Attack (tc)", "Release (tc)", "Cutoff (cents)",
+                                        "Resonance (dB)", "Velocity (%)", "Bend (st)"};
+        constexpr double lows[] {-60, -2400, -2400, -2400, -12, 0, 0};
+        constexpr double highs[] {12, 2400, 2400, 2400, 12, 200, 24};
+        for (std::size_t i = 0; i < sliders.size(); ++i)
+        {
+            addAndMakeVisible(labels[i]);
+            addAndMakeVisible(sliders[i]);
+            labels[i].setText(names[i], juce::dontSendNotification);
+            labels[i].setJustificationType(juce::Justification::centred);
+            sliders[i].setSliderStyle(juce::Slider::LinearVertical);
+            sliders[i].setLookAndFeel(&parameterStyle);
+            sliders[i].setColour(juce::Slider::trackColourId, juce::Colours::cyan);
+            sliders[i].setDoubleClickReturnValue(true, defaults[i]);
+            if (i > 0 && i < 5)
+                sliders[i].textFromValueFunction = [](double value) {
+                    return value == 0.0 ? juce::String("Original") : juce::String(value, 0);
+                };
+            sliders[i].setTextBoxStyle(juce::Slider::TextBoxBelow, false, 76, 22);
+            sliders[i].setRange(lows[i], highs[i], 1);
+            sliders[i].setValue(initial[i], juce::dontSendNotification);
+        }
+        velocity.setRange(1, 127, 1);
+        velocity.setValue(96);
+        velocity.setTooltip("Audition velocity");
+        bend.setRange(0, 16383, 1);
+        bend.setValue(8192, juce::dontSendNotification);
+        bend.setTooltip("Pitch bend");
+        bend.onValueChange = [this] { sendMidi(juce::MidiMessage::pitchWheel(1, static_cast<int>(bend.getValue()))); };
+        bend.onDragEnd = [this] { bend.setValue(8192, juce::sendNotificationSync); };
+        modulation.setRange(0, 127, 1);
+        modulation.setTooltip("Modulation CC1");
+        modulation.onValueChange = [this] { sendMidi(juce::MidiMessage::controllerEvent(1, 1, static_cast<int>(modulation.getValue()))); };
+        expression.setRange(0, 127, 1);
+        expression.setValue(127, juce::dontSendNotification);
+        expression.setTooltip("Expression CC11");
+        expression.onValueChange = [this] { sendMidi(juce::MidiMessage::controllerEvent(1, 11, static_cast<int>(expression.getValue()))); };
+        keyboard.setScrollButtonsVisible(false);
+        updateKeyboardRange();
+        octaveDown.onClick = [this] { baseNote = juce::jmax(0, baseNote - 12); updateKeyboardRange(); };
+        octaveUp.onClick = [this] { baseNote = juce::jmin(84, baseNote + 12); updateKeyboardRange(); };
+        sustain.onClick = [this] { sendMidi(juce::MidiMessage::controllerEvent(1, 64, sustain.getToggleState() ? 127 : 0)); };
+        panic.onClick = [this] {
+            stopAudition();
+            sendMidi(juce::MidiMessage::allSoundOff(1));
+        };
+        keys.addListener(this);
+
+        refreshLibraries();
+        if (currentFile == juce::File() && !files.isEmpty())
+            currentFile = files[0];
+        showLibrary(currentFile, bank, program);
+        refreshEntries();
+    }
+
+    ~SoundFontEditor() override
+    {
+        for (auto& slider : sliders)
+            slider.setLookAndFeel(nullptr);
+        stopAudition();
+        keys.removeListener(this);
+    }
+
+    void paint(juce::Graphics& g) override { g.fillAll(juce::Colour(0xff222222)); }
+
+    void resized() override
+    {
+        auto area = getLocalBounds().reduced(12);
+        auto row = area.removeFromTop(32);
+        favorite.setBounds(row.removeFromRight(100).reduced(2));
+        favorites.setBounds(row.removeFromRight(230).reduced(2));
+        savePreset.setBounds(row.removeFromRight(100).reduced(2));
+        savedPresets.setBounds(row.reduced(2));
+        row = area.removeFromTop(32);
+        close.setBounds(row.removeFromRight(65).reduced(2));
+        browse.setBounds(row.removeFromRight(110).reduced(2));
+        libraries.setBounds(row.reduced(2));
+        row = area.removeFromTop(32);
+        next.setBounds(row.removeFromRight(60).reduced(2));
+        previous.setBounds(row.removeFromRight(74).reduced(2));
+        categories.setBounds(row.removeFromLeft(135).reduced(2));
+        presets.setBounds(row.reduced(2));
+        row = area.removeFromTop(31);
+        apply.setBounds(row.removeFromRight(100).reduced(2));
+        reset.setBounds(row.removeFromRight(184).reduced(2));
+        status.setBounds(row.reduced(2));
+        row = area.removeFromTop(176);
+        const int width = row.getWidth() / static_cast<int>(sliders.size());
+        for (std::size_t i = 0; i < sliders.size(); ++i)
+        {
+            auto cell = row.removeFromLeft(width).reduced(4);
+            labels[i].setBounds(cell.removeFromTop(26));
+            sliders[i].setBounds(cell);
+        }
+        row = area.removeFromTop(31);
+        octaveDown.setBounds(row.removeFromLeft(90).reduced(2));
+        octaveUp.setBounds(row.removeFromLeft(90).reduced(2));
+        sustain.setBounds(row.removeFromRight(86).reduced(2));
+        panic.setBounds(row.removeFromRight(70).reduced(2));
+        velocity.setBounds(row.reduced(2));
+        row = area.removeFromTop(31);
+        const int performanceWidth = row.getWidth() / 3;
+        bend.setBounds(row.removeFromLeft(performanceWidth).reduced(2));
+        modulation.setBounds(row.removeFromLeft(performanceWidth).reduced(2));
+        expression.setBounds(row.reduced(2));
+        keyboard.setBounds(area);
+        keyboard.setKeyWidth(juce::jmax(12.0f, static_cast<float>(area.getWidth()) / 22));
+    }
+
+    static constexpr std::array<double, 7> defaults {0, 0, 0, 0, 0, 100, 2};
+
+private:
+    void refreshLibraries()
+    {
+        files = root.findChildFiles(juce::File::findFiles, true, "*.sf2");
+        if (currentFile != juce::File())
+            files.addIfNotAlreadyThere(currentFile);
+        libraries.clear(juce::dontSendNotification);
+        libraries.setTextWhenNothingSelected("Choose a SoundFont library");
+        for (int i = 0; i < files.size(); ++i)
+            libraries.addItem(files[i].getFileName(), i + 1);
+    }
+
+    void showLibrary(const juce::File& file, int bank, int program)
+    {
+        currentFile = file;
+        libraries.setSelectedId(files.indexOf(file) + 1, juce::dontSendNotification);
+        allInstruments = readSoundFontPresets(file);
+        categories.clear(juce::dontSendNotification);
+        categories.addItem("All banks", 1);
+        for (const auto& entry : allInstruments)
+            if (categories.indexOfItemId(entry.bank + 2) < 0)
+                categories.addItem("Bank " + juce::String(entry.bank), entry.bank + 2);
+        categories.setSelectedId(1, juce::dontSendNotification);
+        populateInstruments(bank, program);
+        status.setText(file == juce::File() ? "No SoundFont libraries found"
+                      : !file.existsAsFile() ? "Library missing. Browse to relink it."
+                      : instruments.empty() ? "No readable SF2 instruments found" : juce::String(),
+                      juce::dontSendNotification);
+    }
+
+    void populateInstruments(int bank, int program)
+    {
+        instruments.clear();
+        const int category = categories.getSelectedId();
+        for (const auto& entry : allInstruments)
+            if (category == 1 || category == entry.bank + 2)
+                instruments.push_back(entry);
+        presets.clear(juce::dontSendNotification);
+        presets.setTextWhenNothingSelected("Choose an instrument");
+        for (std::size_t i = 0; i < instruments.size(); ++i)
+        {
+            const auto& preset = instruments[i];
+            const auto id = static_cast<int>(i + 1);
+            presets.addItem(preset.name + "  (" + juce::String(preset.bank) + "/" + juce::String(preset.program) + ")", id);
+            if (preset.bank == bank && preset.program == program)
+                presets.setSelectedId(id, juce::dontSendNotification);
+        }
+    }
+
+    std::unique_ptr<juce::XmlElement> loadSettings() const
+    {
+        auto xml = juce::XmlDocument::parse(userSettings);
+        return xml && xml->hasTagName("SOUNDFONT_PLAYER") ? std::move(xml)
+            : std::make_unique<juce::XmlElement>("SOUNDFONT_PLAYER");
+    }
+
+    void refreshEntries()
+    {
+        const auto xml = loadSettings();
+        favorites.clear(juce::dontSendNotification);
+        savedPresets.clear(juce::dontSendNotification);
+        favorites.setTextWhenNothingSelected("Favorites");
+        savedPresets.setTextWhenNothingSelected("User presets");
+        int id = 0;
+        for (auto* child : xml->getChildIterator())
+        {
+            ++id;
+            auto& list = child->hasTagName("FAVORITE") ? favorites : savedPresets;
+            list.addItem(child->getStringAttribute("name"), id);
+        }
+    }
+
+    void loadEntry(const char* kind, int id)
+    {
+        const auto xml = loadSettings();
+        auto* child = xml->getChildElement(id - 1);
+        if (!child || !child->hasTagName(kind))
+            return;
+        const auto path = child->getStringAttribute("file");
+        if (!juce::File::isAbsolutePath(path))
+            return;
+        currentFile = juce::File(path);
+        refreshLibraries();
+        showLibrary(currentFile, child->getIntAttribute("bank"), child->getIntAttribute("program"));
+        if (child->hasTagName("PRESET"))
+            for (std::size_t i = 0; i < sliders.size(); ++i)
+                sliders[i].setValue(child->getDoubleAttribute("setting" + juce::String(static_cast<int>(i)), defaults[i]),
+                                    juce::dontSendNotification);
+    }
+
+    void storeEntry(const char* kind)
+    {
+        const auto index = presets.getSelectedItemIndex();
+        if (index < 0 || static_cast<std::size_t>(index) >= instruments.size())
+            return;
+        const auto& instrument = instruments[static_cast<std::size_t>(index)];
+        const auto path = currentFile.getFullPathName();
+        auto xml = loadSettings();
+        auto* existing = static_cast<juce::XmlElement*>(nullptr);
+        for (auto* child : xml->getChildIterator())
+            if (child->hasTagName(kind) && child->getStringAttribute("file") == path
+                && child->getIntAttribute("bank") == instrument.bank
+                && child->getIntAttribute("program") == instrument.program)
+            {
+                existing = child;
+                break;
+            }
+
+        const bool isFavorite = juce::String(kind) == "FAVORITE";
+        if (isFavorite && existing)
+            xml->removeChildElement(existing, true);
+        else
+        {
+            auto* child = existing ? existing : xml->createNewChildElement(kind);
+            child->setAttribute("name", currentFile.getFileNameWithoutExtension() + " / " + instrument.name);
+            child->setAttribute("file", path);
+            child->setAttribute("bank", instrument.bank);
+            child->setAttribute("program", instrument.program);
+            if (!isFavorite)
+                for (std::size_t i = 0; i < sliders.size(); ++i)
+                    child->setAttribute("setting" + juce::String(static_cast<int>(i)), sliders[i].getValue());
+        }
+
+        if (userSettings.getParentDirectory().createDirectory().failed() || !xml->writeTo(userSettings))
+            status.setText("Could not save SoundFont preferences", juce::dontSendNotification);
+        else
+            refreshEntries();
+    }
+
+    void movePreset(int direction)
+    {
+        const int count = presets.getNumItems();
+        if (count > 0)
+            presets.setSelectedItemIndex(juce::jlimit(0, count - 1, presets.getSelectedItemIndex() + direction));
+    }
+
+    void updateKeyboardRange()
+    {
+        stopAudition();
+        keyboard.setAvailableRange(baseNote, baseNote + 35);
+    }
+
+    void stopAudition()
+    {
+        if (sustain.getToggleState())
+        {
+            sustain.setToggleState(false, juce::dontSendNotification);
+            sendMidi(juce::MidiMessage::controllerEvent(1, 64, 0));
+        }
+        for (int note = 0; note < 128; ++note)
+            if (keys.isNoteOn(1, note))
+                keys.noteOff(1, note, 0.0f);
+        keys.reset();
+    }
+
+    void handleNoteOn(juce::MidiKeyboardState*, int channel, int note, float) override
+    {
+        sendMidi(juce::MidiMessage::noteOn(channel, note, static_cast<juce::uint8>(velocity.getValue())));
+    }
+    void handleNoteOff(juce::MidiKeyboardState*, int channel, int note, float) override
+    {
+        sendMidi(juce::MidiMessage::noteOff(channel, note));
+    }
+
+    juce::File root, userSettings, currentFile;
+    Change onApply;
+    Send sendMidi;
+    juce::MidiKeyboardState keys;
+    juce::MidiKeyboardComponent keyboard;
+    int baseNote = 48;
+    juce::Array<juce::File> files;
+    std::vector<SoundFontPreset> allInstruments, instruments;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::ComboBox libraries, categories, presets, savedPresets, favorites;
+    juce::Label status;
+    juce::TextButton favorite{"Favorite"}, savePreset{"Save Preset"}, browse{"Browse…"}, previous{"Previous"}, next{"Next"}, apply{"Apply"},
+        reset{"Reset to Instrument Defaults"}, close{"Close"}, octaveDown{"Octave −"}, octaveUp{"Octave +"}, panic{"Panic"};
+    juce::ToggleButton sustain{"Sustain"};
+    juce::Slider velocity, bend, modulation, expression;
+    std::array<juce::Label, 7> labels;
+    EffectParameterStyle parameterStyle;
+    std::array<juce::Slider, 7> sliders;
+};
+}

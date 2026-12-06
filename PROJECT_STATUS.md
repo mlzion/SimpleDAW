@@ -2,7 +2,7 @@
 
 ## v0.26.4 — WF3B SoundFont Player authorized
 
-The owner authorized the SoundFont Player, three-library evaluation and hybrid physical MIDI routing. The original WF5C6B1 commit was unavailable. The owner-authorized recovery commit matches all 254 application entries in the accepted archive. A fresh hosted build passed all 24 baseline regressions on confirmation. The initial shared FluidSynth renderer check passed through track 24 on its implementation branch. Tracktion graph integration, application features, Linux delivery and physical-device qualification remain open. [Baseline recovery](docs/testing/wf5c6b1-baseline-recovery.md) [Master Design and verification plan](docs/specifications/wf3-soundfont-player.md#wf3b-approved-production-design)
+The owner authorized the SoundFont Player, three-library evaluation and hybrid physical MIDI routing. The original WF5C6B1 commit was unavailable. The owner-authorized recovery commit matches all 254 application entries in the accepted archive. A fresh hosted build passed all 24 baseline regressions on confirmation. The shared SoundFont renderer now has a Tracktion graph adapter and an Inspector editor in draft. Hosted checks verified track 24 output isolation, SoundFont project reopening, WAV export and silence with a missing bank. Hybrid live monitoring and the editor require further qualification. The count-in discrepancy remains open. A finished Linux acceptance package and physical-device qualification remain pending. [Baseline recovery](docs/testing/wf5c6b1-baseline-recovery.md) [Master Design and verification plan](docs/specifications/wf3-soundfont-player.md#wf3b-approved-production-design)
 
 ## v0.26.4 — WF3A SoundFont qualification
 

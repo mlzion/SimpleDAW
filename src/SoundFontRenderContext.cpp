@@ -128,6 +128,17 @@ bool SoundFontRenderContext::select(int track, Instrument instrument) noexcept
     return selected;
 }
 
+void SoundFontRenderContext::setShaping(int track, float attack, float release, float cutoff, float resonance) noexcept
+{
+    if (!validTrack(track))
+        return;
+    auto* synth = state->synth.get();
+    fluid_synth_set_gen(synth, track, GEN_VOLENVATTACK, attack);
+    fluid_synth_set_gen(synth, track, GEN_VOLENVRELEASE, release);
+    fluid_synth_set_gen(synth, track, GEN_FILTERFC, cutoff);
+    fluid_synth_set_gen(synth, track, GEN_FILTERQ, resonance * 10.0f);
+}
+
 void SoundFontRenderContext::setPitchBendRange(int track, int semitones) noexcept
 {
     if (validTrack(track))

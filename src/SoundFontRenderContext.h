@@ -46,6 +46,7 @@ public:
     // Select only verified instruments at a graph boundary. Switching within
     // the prepared banks leaves existing voices alive until released.
     bool select(int track, Instrument instrument) noexcept;
+    void setShaping(int track, float attack, float release, float cutoff, float resonance) noexcept;
     void setPitchBendRange(int track, int semitones) noexcept;
     void panic(int track) noexcept;
     int activeVoices() const noexcept;

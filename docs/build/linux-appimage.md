@@ -86,3 +86,11 @@ The matching source archive contains the exact SimpleDAW, JUCE and Tracktion tre
 ```
 
 The AppImage contains the corresponding SimpleDAW commit and a package-version and licence inventory under `usr/share/doc`. Keep the matching source archive and notices with any redistributed binary. [Licensing notes](../licensing.md)
+
+## Mandatory owner acceptance publication
+
+Publish each delivered owner-acceptance build to a durable GitHub location. Use a dedicated downloads branch or a GitHub release asset, and publish the AppImage, matching corresponding-source archive, SHA-256 checksums, automated test results and numbered owner checklist. A single download bundle can contain these deliverables. Record the application commit and distinguish hosted checks from physical-device results.
+
+Verify the assets by downloading from the published GitHub location and checking their hashes before handoff. Include direct GitHub download and checksum links in the acceptance record and owner handoff. A workspace build or a temporary preview does not satisfy this requirement. [Repository publication rule](../../AGENTS.md)
+
+The WF3B development build uses FluidSynth 2.3 or newer through pkg-config. Its hosted tests used 2.4.4. Before qualifying the Linux AppImage, verify the FluidSynth build against the Ubuntu 22.04 runtime target and include the corresponding FluidSynth source and distribution notices. SoundFont banks are separate user resources, and bank licensing is independent of the renderer. [Library licensing audit](../../research/wf3a/libraries.md)

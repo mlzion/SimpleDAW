@@ -20,6 +20,10 @@ namespace ju = juce;
 #include "Batch2Effects.h"
 #include "LibraryEffects.h"
 #include "AmericanClean.h"
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+#include "EffectParameterStyle.h"
+#include "SoundFontEditor.h"
+#endif
 
 bool runEffectsFoundationTest(te::Engine&);
 bool runBatch2DspTest(te::Engine&);
@@ -1121,7 +1125,19 @@ public:
             return;
         }
 #endif
-        const bool testing = command == "--smoke-test" || command == "--gui-test"
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (command == "--soundfont-test" && ju::SystemStats::getEnvironmentVariable("SIMPLEDAW_TEST_SF2", {}).isEmpty())
+        {
+            setApplicationReturnValue(77);
+            quit();
+            return;
+        }
+#endif
+        const bool testing =
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            command == "--soundfont-test" ||
+#endif
+            command == "--smoke-test" || command == "--gui-test"
             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
             || command == "--batch2-effects-test"
@@ -1191,6 +1207,10 @@ public:
                 passed = MainGui::testMidiImport(*engine);
             else if (command == "--wf5c5-test")
                 passed = runWf5c5ModulationTest(*engine) && MainGui::testWf5c5(*engine);
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            else if (command == "--soundfont-test")
+                passed = MainGui::testSoundFont(*engine);
+#endif
             else if (command == "--wf5c6b1-test")
                 passed = runWf5c6b1RatTest(*engine) && MainGui::testWf5c6b1(*engine);
             else if (command == "--wf5c3-test")
