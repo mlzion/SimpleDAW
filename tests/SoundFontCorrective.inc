@@ -132,14 +132,18 @@
             }
         };
         const auto waitForPatch = [&] {
-            for (int retry = 0; retry < 1000; ++retry)
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+            while (std::chrono::steady_clock::now() < deadline)
             {
                 render(1);
                 if (track->soundFontDisplay->active.load(std::memory_order_acquire)
                     == track->soundFontDisplay->request.load(std::memory_order_acquire))
                     return true;
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                pump(2);
             }
+            std::fprintf(stderr, "WF3B CB1: SoundFont patch preparation did not settle (active=%llu, request=%llu)\n",
+                         static_cast<unsigned long long>(track->soundFontDisplay->active.load(std::memory_order_acquire)),
+                         static_cast<unsigned long long>(track->soundFontDisplay->request.load(std::memory_order_acquire)));
             return false;
         };
         if (!waitForPatch())
