@@ -281,6 +281,13 @@ public:
         resized();
     }
 
+    void setTrackTitle(const juce::String& heading)
+    {
+        title.setText(heading, juce::dontSendNotification);
+        title.setTooltip(heading);
+        setTitle(heading);
+    }
+
     ~SoundFontEditor() override
     {
         for (auto& slider : sliders)
@@ -305,7 +312,7 @@ public:
         auto area = getLocalBounds().reduced(9, 6);
         auto row = area.removeFromTop(32);
         close.setBounds(row.removeFromRight(32).reduced(1));
-        title.setBounds(row.removeFromLeft(178));
+        title.setBounds(row.removeFromLeft(juce::jmin(300, juce::jmax(178, getWidth() / 4))));
         auditionView.setBounds(row.removeFromLeft(90).reduced(2));
         adjustmentView.setBounds(row.removeFromLeft(112).reduced(2));
         auto selections = area.removeFromTop(90);

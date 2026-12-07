@@ -1,6 +1,6 @@
 # 4OSC development and verification plan
 
-The owner and design reviewer approved A02 and authorized B1. The [A03 closure](../specifications/v0.26.5-4osc-a03.md) defines the authorized B1 scope. The [A01 record](../specifications/v0.26.5-4osc-a01.md), [investigation](a02-technical-investigation.md) and [feasibility matrix](a02-feasibility-matrix.md) provide the phase context. B2, B3 and B4 each require separate authorization.
+The owner and design reviewer approved A02 and authorized B1. The [A03 closure](../specifications/v0.26.5-4osc-a03.md) defines the authorized B1 scope. The [A01 record](../specifications/v0.26.5-4osc-a01.md), [investigation](a02-technical-investigation.md) and [feasibility matrix](a02-feasibility-matrix.md) provide the phase context. The owner and design reviewer accepted hosted B1Q evidence and authorized B2. B3 and B4 each require separate authorization.
 
 ## Batches
 
@@ -14,7 +14,7 @@ The owner and design reviewer approved A02 and authorized B1. The [A03 closure](
 
 Move MIDI engine behavior into B1 so live, recorded and offline response share one contract. Keep on-screen controls and audition interaction in B2. The original sequence otherwise stands. Keep WF3C controller overdubbing and VST3 outside the phase.
 
-[B1 qualification](b1-qualification.md) records the initial baseline and handoff. [B1Q qualification](b1q-qualification.md) records the repeated measurements, corrections and remaining checks. The [B1 contract](../specifications/v0.26.5-4osc-b1.md#b2-binding) gives the editor handoff.
+[B1 qualification](b1-qualification.md) records the initial baseline and handoff. [B1Q qualification](b1q-qualification.md) records the repeated measurements, corrections and remaining checks. The [B1Q acceptance record](b1q-acceptance.md) carries the remaining qualification forward. The [B2 editor contract](../specifications/v0.26.5-4osc-b2.md) and [owner checklist](b2-owner-checklist.md) define the B2 review.
 
 ## Risk and verification gates
 

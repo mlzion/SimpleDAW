@@ -298,6 +298,12 @@ public:
         vertical.onMove = [this](double start) { grid.top = ju::roundToInt(start); repaint(); };
     }
 
+    void setTrackTitle(const ju::String& heading)
+    {
+        setTitle(heading);
+        name.setText(heading, ju::dontSendNotification);
+    }
+
     ~PianoRoll() override { stopAudition(); }
 
     void refresh(te::MidiClip* target, bool canEdit, bool focused)
@@ -333,7 +339,7 @@ public:
         active = focused;
         if (!isVisible())
             return;
-        name.setText(clip ? clip->getName() : "Double-click a MIDI clip to edit it", ju::dontSendNotification);
+        setTrackTitle(clip ? nativeEditorTitle("Piano Roll", clip->getTrack()->getName()) : "Piano Roll");
         for (auto* child : std::array<ju::Component*, 4> {
                 &mode, &snap, &horizontal, &vertical })
             child->setEnabled(clip != nullptr);

@@ -11,7 +11,7 @@ The scope and version of v0.26.5, the order of the next two phases, and the dedi
 | Version | Phase and scope | Dependencies and exit criteria |
 | --- | --- | --- |
 | v0.26.4 | WF3B SoundFont Player, closed on CB3 | Owner acceptance recorded. C10 carries forward as T02. [Closure](acceptance/v0.26.4-wf3b-cb3.md) |
-| **v0.26.5** | Four Oscillator, R18, R19 | Accepted CB3 baseline and A01 direction. A03 closed. B1 architecture approved. B1Q engine evidence under design review in draft PR #55. B2 requires separate authorization. |
+| **v0.26.5** | Four Oscillator, R18, R19 | Accepted CB3 baseline and A01 direction. A03 closed. B1 architecture approved. B1Q hosted qualification accepted. B2 authorized and in development in draft PR #55. |
 | v0.26.6 | WF3C MIDI Expression and controller overdubbing | v0.26.5 and detailed WF3C design approval. Pass detailed gate below. |
 | v0.27.0 | WF5D VST3 hosting and editor integration | WF3C. Qualify real instrument and effect plugins on Linux and Windows, scan failures, missing plugin preservation, editor lifetime, parameter/state restoration, MIDI routing, offline export and safe reopen. Approve hosting boundary, scan isolation, architecture and qualification set first. |
 | v0.28.0 | SoundFont resource curation and Master Drum sample resources | VST3 milestone, library inventory and rights review. Audition curated melodic patches, confirm provenance and redistribution, validate Master Drum category/velocity mapping and document measured switching behavior and resource impact. |
@@ -33,7 +33,7 @@ Additional effects, external MIDI and shelved experiments stay visible in the [F
 
 ## v0.26.5 — Four Oscillator, R18 and R19
 
-- **Starting point** — `v0.26.5-4osc` starts from accepted `main` at `d4f0835`, which matches the tagged CB3 application tree. The owner and design reviewer approved A02 and authorized B1 on 2026-12-07. The owner and reviewer approved the B1 architecture and authorized B1Q at `d7e08bd`. B2 starts after B1Q review and separate authorization. [A03 closure](specifications/v0.26.5-4osc-a03.md)
+- **Starting point** — `v0.26.5-4osc` starts from accepted `main` at `d4f0835`, which matches the tagged CB3 application tree. The owner and design reviewer approved A02 and authorized B1 on 2026-12-07. The owner and reviewer approved the B1 architecture and authorized B1Q at `d7e08bd`. The owner and reviewer accepted B1Q hosted evidence at `0166d74` and authorized B2. [B1Q acceptance](4osc/b1q-acceptance.md) [A03 closure](specifications/v0.26.5-4osc-a03.md)
 - **Scope** — Four independent oscillators, dedicated schematic editor, 40 editable factory patches, user presets and favorites, and R18/R19. B1Q records hosted qualification of the dual LFOs and versioned engine. [A01 decisions](specifications/v0.26.5-4osc-a01.md) · [A02 findings](4osc/a02-technical-investigation.md)
 - **Work sequence** — B1 synth architecture/state/MIDI, B1Q engine qualification, B2 schematic editor and performance interaction, B3 factory patches and preset management, B4 integration and owner acceptance. [Dependencies and verification](4osc/development-plan.md)
 - **Acceptance** — Verify instrument and editor behavior, routing with track EQ/effects, recorded MIDI and offline export, legacy and new project state, factory and user presets, and R18/R19. Publish a source-paired package and hashes for owner acceptance after separate build authorization. [Preliminary checklist](4osc/development-plan.md#preliminary-owner-acceptance-checklist)

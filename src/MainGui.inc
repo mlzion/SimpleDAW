@@ -476,6 +476,8 @@ public:
                     return;
                 }
 #endif
+                if (instrumentKind(*track) == InstrumentKind::fourOsc)
+                    return openFourOscEditor(*track);
                 if (instrumentKind(*track) == InstrumentKind::external)
                     if (auto* synth = trackSynth(*track))
                         synth->showWindowExplicitly();
@@ -813,6 +815,7 @@ public:
     ~MainGui() override
     {
         stopTimer();
+        fourOscPanel.reset();
         pianoRoll.clearProject();
         if (shortcutHost != nullptr)
         {
@@ -835,6 +838,7 @@ public:
             report("This effect editor is unavailable");
             return false;
         }
+        closeFourOscEditor();
         closeSoundFontEditor();
         hidePianoRoll();
         hideDrumEditor();
@@ -969,6 +973,17 @@ public:
         }
 
         auto arrangementArea = area;
+        if (fourOscPanel)
+        {
+            editingPanelArea.setBounds(area.withTrimmedLeft(headerWidth));
+            fourOscPanel->setBounds(editingPanelArea.getLocalBounds());
+            const bool verticalScroll = fourOscPanel->getHeight() < FourOscEditor::minimumHeight;
+            const int availableWidth = fourOscPanel->getWidth() - (verticalScroll ? fourOscPanel->getScrollBarThickness() : 0);
+            auto* editor = fourOscPanel->getViewedComponent();
+            editor->setSize(std::max(FourOscEditor::minimumWidth, availableWidth),
+                std::max(FourOscEditor::minimumHeight, fourOscPanel->getHeight()));
+        }
+        else
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         if (soundFontPanel && (pianoRoll.isVisible() || drumEditor.isVisible()))
             soundFontPanel.reset();
@@ -1021,6 +1036,7 @@ public:
     }
 
     #include "PianoRollTest.inc"
+    #include "../tests/FourOscEditor.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
@@ -4133,7 +4149,7 @@ private:
             case midiItem: info.setActive(stopped && track && !drumMaster::isLane(*track)); break;
             case playStop: case startRecording: info.setActive(edit != nullptr); break;
             case cancelRulerGesture:
-                info.setActive(draggingRange || pressedRulerHandle != RulerHandle::none || trackDragAnchor.isValid());
+                info.setActive(fourOscPanel || draggingRange || pressedRulerHandle != RulerHandle::none || trackDragAnchor.isValid());
                 info.addDefaultKeypress(ju::KeyPress::escapeKey, {});
                 break;
             default: break;
@@ -4161,7 +4177,10 @@ private:
         switch (invocation.commandID)
         {
             case cancelRulerGesture:
-                cancelRulerInteraction();
+                if (fourOscPanel)
+                    closeFourOscEditor();
+                else
+                    cancelRulerInteraction();
                 break;
             case newProject: chooseProject(true); break;
             case openProject: chooseProject(false); break;
@@ -6031,6 +6050,7 @@ private:
         undo.beginNewTransaction("Select track instrument");
         if (next == InstrumentKind::fourOsc && !insertBuiltIn<te::FourOscPlugin>(track, true))
             return;
+        closeFourOscEditor();
         closeSoundFontEditor();
         if (previousSynth)
             previousSynth->deleteFromParent();
@@ -6052,11 +6072,99 @@ private:
         updateControls();
     }
 
+    static te::FourOscPlugin* editableFourOsc(te::AudioTrack* track)
+    {
+        auto* synth = track ? dynamic_cast<te::FourOscPlugin*>(trackSynth(*track)) : nullptr;
+        return synth && synth->usesVersionedState ? synth : nullptr;
+    }
+
+    FourOscEditor* fourOscEditor() const
+    {
+        return fourOscPanel ? static_cast<FourOscEditor*>(fourOscPanel->getViewedComponent()) : nullptr;
+    }
+
+    void openFourOscEditor(te::AudioTrack& track)
+    {
+        auto* synth = editableFourOsc(&track);
+        if (!edit || !synth)
+            return;
+        if (fourOscEditor() && fourOscEditor()->instrument() == synth)
+            return;
+        closeFourOscEditor();
+        closeSoundFontEditor();
+        hideEffectsEditor();
+        hidePianoRoll();
+        hideDrumEditor();
+        if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+            edit->getTransport().ensureContextAllocated();
+        const auto* project = edit.get();
+        const auto trackID = track.itemID;
+        const auto instrumentID = synth->itemID;
+        const ju::Component::SafePointer<MainGui> safe(this);
+        auto editor = std::make_unique<FourOscEditor>(*synth,
+            [safe, project, trackID, instrumentID, source = te::createUniqueMPESourceID()] (const ju::MidiMessage& message) {
+                if (!safe || safe->edit.get() != project)
+                    return;
+                if (auto* target = safe->trackForID(trackID))
+                    if (auto* instance = editableFourOsc(target); instance && instance->itemID == instrumentID)
+                        target->injectLiveMidiMessage(message, source);
+            },
+            [safe] { if (safe) safe->closeFourOscEditor(); });
+        editor->setTrackTitle(track.getName());
+        fourOscTrack = trackID;
+        fourOscPanel = std::make_unique<ju::Viewport>();
+        fourOscPanel->setComponentID("four-osc-viewport");
+        fourOscPanel->setOpaque(true);
+        fourOscPanel->setViewedComponent(editor.release(), true);
+        editingPanelArea.addAndMakeVisible(*fourOscPanel);
+        resized();
+        editingPanelArea.toFront(false);
+    }
+
+    void closeFourOscEditor()
+    {
+        if (!fourOscPanel)
+            return;
+        fourOscPanel.reset();
+        fourOscTrack = {};
+        resized();
+        arrangement.repaint();
+    }
+
+    void refreshNativeEditors()
+    {
+        if (auto* editor = fourOscEditor())
+        {
+            auto* track = trackForID(fourOscTrack);
+            if (!track || editableFourOsc(track) != editor->instrument())
+                closeFourOscEditor();
+            else
+                editor->setTrackTitle(track->getName());
+        }
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (soundFontPanel)
+            if (auto* track = trackForID(soundFontTrack))
+                if (auto* editor = dynamic_cast<simpleDaw::SoundFontEditor*>(soundFontPanel->getViewedComponent()))
+                {
+                    const auto heading = nativeEditorTitle("SoundFont Player", track->getName());
+                    editor->setTrackTitle(heading);
+                    soundFontPanel->setTitle(heading);
+                }
+#endif
+        if (pianoRoll.isVisible() && edit)
+            if (auto* clip = te::findClipForID(*edit, pianoRollClip))
+                pianoRoll.setTrackTitle(nativeEditorTitle("Piano Roll", clip->getTrack()->getName()));
+        if (drumEditor.isVisible())
+            if (auto* clip = selectedDrumPattern())
+                drumEditor.setTitle(nativeEditorTitle("Drum Pattern Editor", clip->getTrack()->getName()));
+    }
+
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     void openSoundFontEditor(te::AudioTrack& track)
     {
         if (!edit || instrumentKind(track) != InstrumentKind::soundFont)
             return;
+        closeFourOscEditor();
         if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
             edit->getTransport().ensureContextAllocated();
 
@@ -6137,8 +6245,11 @@ private:
         hidePianoRoll();
         hideDrumEditor();
         soundFontPanel = std::make_unique<ju::Viewport>();
+        soundFontTrack = trackID;
+        const auto heading = nativeEditorTitle("SoundFont Player", track.getName());
+        editor->setTrackTitle(heading);
         soundFontPanel->setViewedComponent(editor.release(), true);
-        soundFontPanel->setTitle("SoundFont Player");
+        soundFontPanel->setTitle(heading);
         editingPanelArea.addAndMakeVisible(*soundFontPanel);
         resized();
     }
@@ -6384,6 +6495,7 @@ private:
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         pendingSoundFontPlay = false;
 #endif
+        closeFourOscEditor();
         closeSoundFontEditor();
         resetRulerDrag();
         trackDragAnchor = {};
@@ -7976,6 +8088,7 @@ private:
                 selection = row;
                 return openDrumEditor(*midi);
             }
+            closeFourOscEditor();
             hideDrumEditor();
             suspendEffectsEditor();
             slideEditorOut({});
@@ -8685,6 +8798,14 @@ private:
     void updateControls()
     {
         updateLiveMidiTarget();
+        if (fourOscEditor())
+        {
+            auto* track = trackAt(selection);
+            if (editableFourOsc(track))
+                openFourOscEditor(*track);
+            else
+                closeFourOscEditor();
+        }
         if (effectsEditor.isOpen() && !effectsEditor.refresh())
         {
             hideEffectsEditor();
@@ -8851,13 +8972,13 @@ private:
                 instrumentChoice.setText(trackSynth(*inspectorTrack)->getName(), ju::dontSendNotification);
             else
                 instrumentChoice.setSelectedId(int(kind), ju::dontSendNotification);
-            instrumentEdit.setEnabled(kind == InstrumentKind::external
+            instrumentEdit.setEnabled(kind == InstrumentKind::external || editableFourOsc(inspectorTrack)
 #if SIMPLEDAW_ENABLE_SOUNDFONT
                 || kind == InstrumentKind::soundFont
 #endif
             );
-            instrumentEdit.setTooltip(kind == InstrumentKind::fourOsc
-                ? "The dedicated Four Oscillator editor is planned" : "Open instrument editor");
+            instrumentEdit.setTooltip(kind == InstrumentKind::fourOsc && !editableFourOsc(inspectorTrack)
+                ? "Legacy 4OSC retains its original controls and playback" : "Open instrument editor");
         }
         if (instrumentLayoutChanged)
             resized();
@@ -9051,6 +9172,7 @@ private:
     void timerCallback() override
     {
         serviceCountIn();
+        refreshNativeEditors();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         if (edit && pendingSoundFontPlay && !soundFontLoadsPending())
             play();
@@ -9203,6 +9325,8 @@ private:
     ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
+    std::unique_ptr<ju::Viewport> fourOscPanel;
+    te::EditItemID fourOscTrack, soundFontTrack;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     std::unique_ptr<ju::Viewport> soundFontPanel;
     bool pendingSoundFontPlay = false;

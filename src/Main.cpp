@@ -25,6 +25,11 @@
 
 namespace te = tracktion;
 namespace ju = juce;
+
+inline ju::String nativeEditorTitle(const ju::String& editor, const ju::String& track)
+{
+    return track.isEmpty() ? editor : editor + " " + ju::String::charToString(0x2014) + " " + track;
+}
 #include "DrumMaster.h"
 #include "Batch2Effects.h"
 #include "LibraryEffects.h"
@@ -469,6 +474,7 @@ static bool testLinuxAlsa(bool duplex)
 #include "EffectParameterStyle.h"
 #include "ParameterPresetStore.h"
 #include "EffectsEditor.h"
+#include "FourOscEditor.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
                       private ju::ApplicationCommandTarget
@@ -1172,7 +1178,7 @@ public:
             command == "--soundfont-test" ||
 #endif
             command == "--smoke-test" || command == "--gui-test"
-            || command == "--4osc-qualify-dsp" || command == "--4osc-qualify-benchmark" || command == "--4osc-benchmark" || command == "--4osc-benchmark-b1" || command == "--4osc-test"
+            || command == "--4osc-qualify-dsp" || command == "--4osc-qualify-benchmark" || command == "--4osc-benchmark" || command == "--4osc-benchmark-b1" || command == "--4osc-test" || command == "--4osc-editor-test"
             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
             || command == "--batch2-effects-test"
@@ -1221,6 +1227,8 @@ public:
                 passed = runFourOscBenchmark(*engine, command.endsWith("-b1"));
             else if (command == "--4osc-test")
                 passed = runFourOscSynthesisTest(*engine);
+            else if (command == "--4osc-editor-test")
+                passed = MainGui::testFourOscEditor(*engine);
             else if (command == "--gui-test")
                 passed = MainGui::test(*engine);
             else if (command == "--correction-test")
