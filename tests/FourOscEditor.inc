@@ -55,6 +55,12 @@
                     return found;
             return nullptr;
         };
+        auto* cutoff = dynamic_cast<ju::Slider*>(find(find, *editor, "Cutoff"));
+        auto* resonance = dynamic_cast<ju::Slider*>(find(find, *editor, "Resonance"));
+        if (!check(cutoff && resonance && std::abs(cutoff->proportionOfLengthToValue(0.5) - std::sqrt(400000.0)) < 0.001
+                   && resonance->getTextFromValue(resonance->getValue()).startsWith("0.5"),
+                   "cutoff uses logarithmic travel and resonance shows the exact default"))
+            return false;
         auto* wave = dynamic_cast<ju::ComboBox*>(find(find, *editor, "Waveform"));
         auto* tune = dynamic_cast<ju::Slider*>(find(find, *editor, "Tune"));
         auto* destination = dynamic_cast<ju::ComboBox*>(find(find, *editor, "LFO destination"));
@@ -197,7 +203,8 @@
         auto* liveKeyboard = live ? dynamic_cast<ju::MidiKeyboardComponent*>(find(find, *live, "4OSC audition keyboard")) : nullptr;
         auto* liveMeter = live ? dynamic_cast<LevelMeter*>(find(find, *live, "Post-master L/R")) : nullptr;
         auto* expression = live ? dynamic_cast<ju::Slider*>(find(find, *live, "Expression")) : nullptr;
-        if (!liveKeyboard || !liveMeter || !expression)
+        auto* resetClip = live ? dynamic_cast<ju::Button*>(find(find, *live, "Reset clip")) : nullptr;
+        if (!liveKeyboard || !liveMeter || !expression || !resetClip)
             return false;
         auto& transport = gui.edit->getTransport();
         transport.ensureContextAllocated();
@@ -247,8 +254,29 @@
         if (!check(auditionPeak > 0.001f && liveMeter->reading[0].peak > -60 && liveMeter->reading[1].peak > -60,
                    "audition key renders in the track and updates both displayed peaks"))
             return false;
+        const auto overdrive = [&] {
+            auto& instrument = *live->instrument();
+            instrument.masterLevel->setParameter(0, ju::sendNotificationSync);
+            for (auto* osc : instrument.oscParams)
+            {
+                osc->waveShapeValue = 2;
+                osc->pan->setParameter(-1, ju::sendNotificationSync);
+            }
+            render(60);
+            ju::MessageManager::getInstance()->runDispatchLoopUntil(60);
+            return liveMeter->reading[0].overload && !liveMeter->reading[1].overload;
+        };
+        if (!check(overdrive(), "left-only overload is shown independently"))
+            return false;
         expression->setValue(0, ju::sendNotificationSync);
         const auto muted = render(20);
+        const bool heldClip = liveMeter->reading[0].overload;
+        resetClip->triggerClick();
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(90);
+        if (!check(heldClip && !liveMeter->reading[0].overload && !liveMeter->reading[1].overload
+                   && live->instrument()->getStereoMeter().clippedChannels == 0,
+                   "Reset clip clears the displayed and engine latches after a quiet block"))
+            return false;
         expression->setValue(127, ju::sendNotificationSync);
         if (!check(muted < 0.00001f && render(20) > 0.001f, "audition expression sends CC11 into the hosted graph"))
             return false;

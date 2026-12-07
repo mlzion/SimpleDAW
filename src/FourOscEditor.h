@@ -14,14 +14,17 @@ class FourOscEditor final : public ju::Component, private ju::Timer, private ju:
     struct SliderControl : ju::Component
     {
         ju::Label label;
-        ju::Slider slider {ju::Slider::LinearVertical, ju::Slider::TextBoxBelow};
+        ParameterSlider slider;
 
         SliderControl(const ju::String& name, EffectParameterStyle& style)
         {
             label.setText(name, ju::dontSendNotification);
             label.setFont(ju::FontOptions(12.0f));
             label.setJustificationType(ju::Justification::centred);
+            label.setTooltip(name);
+            slider.setSliderStyle(ju::Slider::LinearVertical);
             slider.setTitle(name);
+            slider.setTooltip(name);
             slider.setTextBoxStyle(ju::Slider::TextBoxBelow, false, 62, 19);
             slider.setLookAndFeel(&style);
             slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff457a91));
@@ -159,7 +162,7 @@ public:
         choice(filter, "Filter slope", {"12 dB/oct", "24 dB/oct"},
             [&] { return synth.filterSlopeValue.get() == 24; }, [&](int value) { synth.filterSlopeValue = value ? 24 : 12; });
         addParameter(filter, "Cutoff", synth.filterFreq, " Hz", 1, 1, Transform::frequency);
-        addParameter(filter, "Resonance", synth.filterResonance, "%", 1);
+        addParameter(filter, "Resonance", synth.filterResonance, "%", 1, 1, Transform::resonance);
         addParameter(filter, "Env amount", synth.filterAmount, "%", 1, 100);
         addParameter(filter, "Key track", synth.filterKey, "%", 1);
         addParameter(filter, "Velocity", synth.filterVelocity, "%", 1);
@@ -195,6 +198,7 @@ public:
         sustain.onClick = [this] { controller(64, sustain.getToggleState() ? 127 : 0); };
         meter.channels = 2;
         meter.onReset = [this] { synth.resetClipping(); };
+        reset.setTitle("Reset clip");
         reset.onClick = [this] {
             synth.resetClipping();
             for (auto& channel : meter.reading)
@@ -369,7 +373,7 @@ private:
         const float previous, next;
     };
 
-    enum class Transform { linear, gain, frequency };
+    enum class Transform { linear, gain, frequency, resonance };
     static constexpr ju::uint32 audioColour = 0xff69c7de;
 
     static void layoutRow(ju::Rectangle<int> area, std::initializer_list<Card*> cards)
@@ -446,7 +450,7 @@ private:
         return control;
     }
 
-    ju::Slider& addSlider(Card& group, const ju::String& name, double low, double high, double step, const ju::String& unit,
+    ParameterSlider& addSlider(Card& group, const ju::String& name, double low, double high, double step, const ju::String& unit,
                           std::function<double()> read, std::function<void(double)> write, double centre = 0)
     {
         auto item = std::make_unique<SliderControl>(name, style);
@@ -491,11 +495,14 @@ private:
         };
         const double low = transform == Transform::frequency ? 20.0 : present(range.getStart());
         const double high = unit == " s" ? 10.0 : transform == Transform::frequency ? 20000.0 : present(range.getEnd());
-        return addSlider(group, name, low, high, step, unit,
+        auto& slider = addSlider(group, name, low, high, transform == Transform::resonance ? 0 : step, unit,
             [=] { return present(parameter->getCurrentValue()); },
             [this, parameter, transform, unit, store, range](double value) {
-                if (transform == Transform::frequency && value >= 1000)
-                    value = 10 * std::round(value / 10);
+                if (transform == Transform::frequency || transform == Transform::resonance)
+                {
+                    const double increment = transform == Transform::frequency && value >= 1000 ? 10.0 : 1.0;
+                    value = increment * std::round(value / increment);
+                }
                 if (unit == " s" && value >= 1)
                     value = std::round(value * 100) / 100;
                 const auto next = range.clipValue(float(store(value)));
@@ -507,6 +514,14 @@ private:
                 else
                     parameter->setParameter(next, ju::sendNotificationSync);
             }, centre);
+        if (transform == Transform::frequency)
+        {
+            slider.setParameterScale(low, high, ParameterSlider::Scale::logarithmic);
+            slider.setNumDecimalPlacesToDisplay(0);
+        }
+        else if (transform == Transform::resonance)
+            slider.setNumDecimalPlacesToDisplay(1);
+        return slider;
     }
 
     void bindEnvelope(Card& card, te::AutomatableParameter::Ptr a, te::AutomatableParameter::Ptr d,
