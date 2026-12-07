@@ -83,8 +83,8 @@
         auto* keyboard = dynamic_cast<ju::MidiKeyboardComponent*>(find(find, *editor, "4OSC audition keyboard"));
         auto* masterLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-output-strip-master-level"));
         if (!check(wave && tune && destination && enabled && depth && meter && meter->channels == 2 && keyboard
-                   && masterLevel && wave->isVisible() && meter->isVisible() && masterLevel->isVisible()
-                   && !keyboard->isVisible(),
+                   && masterLevel && wave->isShowing() && meter->isShowing() && masterLevel->isShowing()
+                   && !keyboard->isShowing(),
                 "selected oscillator controls, permanent master output and hidden audition overlay"))
             return false;
 
@@ -102,7 +102,7 @@
                    "pitch undo and redo restore rendered parameter values"))
             return false;
         auto* oscTwoTune = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-oscillator-2-tune"));
-        if (!check(activate("four-osc-selector-2") && oscTwoTune && oscTwoTune->isVisible(),
+        if (!check(activate("four-osc-selector-2") && oscTwoTune && oscTwoTune->isShowing(),
                    "four oscillator selectors share the same editing area"))
             return false;
         oscTwoTune->setValue(-5, ju::sendNotificationSync);
@@ -112,18 +112,15 @@
             return false;
         activate("four-osc-node-filter");
         auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
-        std::fprintf(stderr, "B2R1 filter visibility: cutoff=%d meter=%d master=%d wave=%d node=%d\n",
-                     filterCutoff != nullptr, meter->isVisible(), masterLevel->isVisible(), wave->isVisible(),
-                     static_cast<int>(editor->getWidth()));
-        if (!check(filterCutoff && filterCutoff->isVisible() && meter->isVisible() && masterLevel->isVisible()
-                   && !wave->isVisible(),
+        if (!check(filterCutoff && filterCutoff->isShowing() && meter->isShowing() && masterLevel->isShowing()
+                   && !wave->isShowing(),
                    "block selection shows only its parameter panel while output metering stays visible"))
             return false;
         activate("four-osc-node-global-lfo-1");
         auto* lfoOneRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-1-rate"));
         activate("four-osc-lfo-selector-2");
         auto* lfoTwoRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-2-rate"));
-        if (!check(lfoOneRate && lfoTwoRate && !lfoOneRate->isVisible() && lfoTwoRate->isVisible(),
+        if (!check(lfoOneRate && lfoTwoRate && !lfoOneRate->isShowing() && lfoTwoRate->isShowing(),
                    "global LFO selector shares a common editing panel"))
             return false;
         lfoTwoRate->setValue(3.0, ju::sendNotificationSync);
@@ -136,7 +133,7 @@
             "four-osc-choice-global-lfo-1-lfo-destination"));
         auto* lfoOneEnable = dynamic_cast<ju::ComboBox*>(findID(findID, *editor,
             "four-osc-choice-global-lfo-1-lfo-enable"));
-        if (!check(lfoOneDestination && lfoOneEnable && lfoOneDestination->isVisible(), "LFO 1 route controls are focused"))
+        if (!check(lfoOneDestination && lfoOneEnable && lfoOneDestination->isShowing(), "LFO 1 route controls are focused"))
             return false;
         lfoOneEnable->setSelectedId(2, ju::sendNotificationSync);
         lfoOneDestination->setSelectedId(5, ju::sendNotificationSync);
@@ -164,7 +161,7 @@
         activate("four-osc-node-master-output");
         auto* masterPanelLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor,
             "four-osc-control-master-output-master-level"));
-        if (!check(masterPanelLevel && masterPanelLevel->isVisible() && masterLevel->isVisible(),
+        if (!check(masterPanelLevel && masterPanelLevel->isShowing() && masterLevel->isShowing(),
                    "master output block opens its level control while the permanent output strip remains visible"))
             return false;
         activate("four-osc-node-oscillators");
