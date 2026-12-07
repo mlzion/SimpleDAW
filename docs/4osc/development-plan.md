@@ -1,6 +1,6 @@
-# 4OSC proposed development and verification plan
+# 4OSC development and verification plan
 
-Implementation starts only after the owner and design reviewer review A02 and explicitly authorize the next stage. The [A01 record](../specifications/v0.26.5-4osc-a01.md) defines scope. The [investigation](a02-technical-investigation.md#decisions-for-owner-and-design-reviewer) identifies unresolved decisions. The [feasibility matrix](a02-feasibility-matrix.md) ties them to the baseline.
+The owner and design reviewer approved A02 and authorized B1. The [A03 closure](../specifications/v0.26.5-4osc-a03.md) defines the authorized B1 scope. The [A01 record](../specifications/v0.26.5-4osc-a01.md), [investigation](a02-technical-investigation.md) and [feasibility matrix](a02-feasibility-matrix.md) provide the phase context. B2, B3 and B4 each require separate authorization.
 
 ## Batches
 
@@ -18,7 +18,7 @@ Move MIDI engine behavior into B1 so live, recorded and offline response share o
 | Risk | Verification proposal | Gate |
 | --- | --- | --- |
 | Aliasing, DC, table boundary artifacts or PWM zipper noise | FFT against band-limited references for static high/low notes, fine and coarse tuning, PWM extremes and full rate sweeps at 44.1/48/96 kHz. Measure DC and abrupt transitions. Set quantitative thresholds with reviewer after baseline comparison. | B1 |
-| Resonance instability, clipping or discontinuities | Impulse/frequency response of LP/HP/BP and bypass, both channels and filter envelope/key/velocity response. Exercise high resonance, coefficient sweeps, rapid automation, waveform/bypass changes and patch switches. Check finiteness, peak and click levels. | B1 |
+| Resonance instability, clipping or discontinuities | Impulse/frequency response of LP/HP/BP/notch and bypass, both channels and filter envelope/key/velocity response. Exercise high resonance, coefficient sweeps, rapid automation, waveform/bypass changes and patch switches. Check finiteness, peak and click levels. | B1 |
 | Voice allocation, pitch lag or stuck notes | Script 17+ overlapping notes, repeated notes, steals and releases. Cover mono priority, fallback, glide endpoints, both phase modes, CC1/CC11/CC64, pitch bend and velocity, combined controllers, panic and transport/loop/seek handling. Separate event retention from audible response. | B1/B4 |
 | Dual routes, confusing depth or unexpected contention | Check rate endpoints and all waveforms, every destination, mask subsets and both sources targeting one parameter. Verify cancellation, saturation, order independence, disabled and inapplicable routes. Profile callback percentiles and allocations with maximum voices, active edits and background renders. Record machine, rate, blocks and test fixture. | B1 |
 | Save/load incompatibility or nondeterministic export | Golden CB3 fixture with legacy defaults and one with explicit unison, FX, matrix and automation. Compare IDs/state/audible results and export with agreed tolerances. New fixture covers all controls, clone, duplicate, undo/redo and save/reopen without the preset store. Compare real-time and offline render slices with identical MIDI/controller streams at different block sizes, controlled phase/seed and sample rates. | B1/B4 |
