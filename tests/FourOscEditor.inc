@@ -83,7 +83,8 @@
         auto* keyboard = dynamic_cast<ju::MidiKeyboardComponent*>(find(find, *editor, "4OSC audition keyboard"));
         auto* masterLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-output-strip-master-level"));
         if (!check(wave && tune && destination && enabled && depth && meter && meter->channels == 2 && keyboard
-                   && masterLevel && wave->isShowing() && meter->isShowing() && masterLevel->isShowing()
+                   && masterLevel && wave->getParentComponent()->isVisible() && meter->isShowing()
+                   && masterLevel->getParentComponent()->isVisible()
                    && !keyboard->isShowing(),
                 "selected oscillator controls, permanent master output and hidden audition overlay"))
             return false;
@@ -114,8 +115,9 @@
             return false;
         activate("four-osc-node-filter");
         auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
-        if (!check(filterCutoff && filterCutoff->isShowing() && meter->isShowing() && masterLevel->isShowing()
-                   && !wave->isShowing(),
+        if (!check(filterCutoff && filterCutoff->getParentComponent()->isVisible() && meter->isShowing()
+                   && masterLevel->getParentComponent()->isVisible()
+                   && !wave->getParentComponent()->isVisible(),
                    "block selection shows only its parameter panel while output metering stays visible"))
             return false;
         activate("four-osc-node-global-lfo-1");
@@ -137,7 +139,8 @@
             "four-osc-choice-global-lfo-1-lfo-destination"));
         auto* lfoOneEnable = dynamic_cast<ju::ComboBox*>(findID(findID, *editor,
             "four-osc-choice-global-lfo-1-lfo-enable"));
-        if (!check(lfoOneDestination && lfoOneEnable && lfoOneDestination->isShowing(), "LFO 1 route controls are focused"))
+        if (!check(lfoOneDestination && lfoOneEnable && lfoOneDestination->getParentComponent()->isVisible(),
+                   "LFO 1 route controls are focused"))
             return false;
         lfoOneEnable->setSelectedId(2, ju::sendNotificationSync);
         lfoOneDestination->setSelectedId(5, ju::sendNotificationSync);
@@ -165,7 +168,8 @@
         activate("four-osc-node-master-output");
         auto* masterPanelLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor,
             "four-osc-control-master-output-master-level"));
-        if (!check(masterPanelLevel && masterPanelLevel->isShowing() && masterLevel->isShowing(),
+        if (!check(masterPanelLevel && masterPanelLevel->getParentComponent()->isVisible()
+                   && masterLevel->getParentComponent()->isVisible(),
                    "master output block opens its level control while the permanent output strip remains visible"))
             return false;
         activate("four-osc-node-oscillators");
