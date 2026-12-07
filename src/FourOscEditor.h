@@ -346,9 +346,11 @@ public:
             graphics.drawArrow(ju::Line<float>(float(to.getCentreX()), float(to.getY() - 11),
                 float(to.getCentreX()), float(to.getY() - 3)), 1.6f, 5, 5);
         }
-        const auto modulationPath = [&](ju::Component& source, ju::Component& target, ju::Colour colour, int bend) {
-            const auto a = source.getBounds().getRightCentre();
-            const auto b = target.getBounds().getRightCentre();
+        const auto modulationPath = [&](ju::Component* source, ju::Component* target, ju::Colour colour, int bend) {
+            const auto sourceBounds = source->getBounds();
+            const auto targetBounds = target->getBounds();
+            const ju::Point<int> a {sourceBounds.getRight(), sourceBounds.getCentreY()};
+            const ju::Point<int> b {targetBounds.getRight(), targetBounds.getCentreY()};
             ju::Path path;
             path.startNewSubPath(float(a.x), float(a.y));
             path.lineTo(float(b.x + bend), float(a.y));
