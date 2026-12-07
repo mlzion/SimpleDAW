@@ -102,7 +102,12 @@
                    "pitch undo and redo restore rendered parameter values"))
             return false;
         auto* oscTwoTune = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-oscillator-2-tune"));
-        if (!check(activate("four-osc-selector-2") && oscTwoTune && oscTwoTune->isShowing(),
+        const bool oscTwoSelected = activate("four-osc-selector-2");
+        std::fprintf(stderr, "B2R1 osc2 selector: selected=%d found=%d visible=%d showing=%d parent=%s\n",
+                     oscTwoSelected, oscTwoTune != nullptr, oscTwoTune && oscTwoTune->isVisible(),
+                     oscTwoTune && oscTwoTune->isShowing(), oscTwoTune && oscTwoTune->getParentComponent()
+                        ? oscTwoTune->getParentComponent()->getName().toRawUTF8() : "none");
+        if (!check(oscTwoSelected && oscTwoTune && oscTwoTune->isShowing(),
                    "four oscillator selectors share the same editing area"))
             return false;
         oscTwoTune->setValue(-5, ju::sendNotificationSync);
