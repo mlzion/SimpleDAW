@@ -162,9 +162,9 @@
         if (!check(lfoTwoDestination && lfoTwoTarget, "LFO 2 exposes its independent oscillator routing"))
             return false;
         lfoTwoDestination->setSelectedId(4, ju::sendNotificationSync);
-        lfoTwoTarget->triggerClick();
+        const bool lfoTwoTargetClicked = activate("four-osc-target-lfo-2-osc-2");
         auto* lfoTwoNode = dynamic_cast<ju::TextButton*>(findID(findID, *editor, "four-osc-node-global-lfo-2"));
-        if (!check(synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
+        if (!check(lfoTwoTargetClicked && synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
                    && synth->getRoutes()[1].destination == simpledaw::fourOsc::Destination::pan
                    && synth->getRoutes()[1].oscillatorMask == 2
                    && lfoTwoNode && lfoTwoNode->getButtonText().contains("Pan"),
