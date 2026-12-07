@@ -1,0 +1,26 @@
+Settings file: /root/.config/SimpleDAWSmokeTest/Settings.xml
+ALSA lib seq_hw.c:466:(snd_seq_hw_open) open /dev/snd/seq failed: No such file or directory
+Creating Default Controllers...
+4OSC hard-left pan 0.165638 / 0.000000, parameter -1.000
+4OSC spectrum legacy sine 7898.44 Hz off-harmonic -71.04 dBc
+4OSC spectrum legacy pulse 7898.44 Hz off-harmonic -71.04 dBc
+4OSC spectrum legacy saw 7898.44 Hz off-harmonic -69.00 dBc
+4OSC spectrum legacy triangle 7898.44 Hz off-harmonic -71.04 dBc
+4OSC spectrum versioned sine 7898.44 Hz off-harmonic -71.05 dBc
+4OSC spectrum versioned pulse 7898.44 Hz off-harmonic -71.04 dBc
+4OSC spectrum versioned saw 7898.44 Hz off-harmonic -69.00 dBc
+4OSC spectrum versioned triangle 7898.44 Hz off-harmonic -71.05 dBc
+4OSC filter/PWM sweep 44100 Hz peak 1.192224 max sample step 0.484069
+4OSC filter/PWM sweep 48000 Hz peak 1.158918 max sample step 0.450915
+4OSC filter/PWM sweep 96000 Hz peak 1.157030 max sample step 0.436496
+Cleaning up temp files..
+Cannot connect to server socket err = No such file or directory
+Cannot connect to server request channel
+jack server is not running or cannot be started
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock
+Cannot connect to server socket err = No such file or directory
+Cannot connect to server request channel
+jack server is not running or cannot be started
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock
+JackShmReadWritePtr::~JackShmReadWritePtr - Init not done for -1, skipping unlock

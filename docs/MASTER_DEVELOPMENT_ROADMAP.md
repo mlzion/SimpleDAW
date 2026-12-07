@@ -11,7 +11,7 @@ The scope and version of v0.26.5, the order of the next two phases, and the dedi
 | Version | Phase and scope | Dependencies and exit criteria |
 | --- | --- | --- |
 | v0.26.4 | WF3B SoundFont Player, closed on CB3 | Owner acceptance recorded. C10 carries forward as T02. [Closure](acceptance/v0.26.4-wf3b-cb3.md) |
-| **v0.26.5** | Four Oscillator, R18, R19 | Accepted CB3 baseline and A01 direction. A02 reviewed and B1 authorized in A03. Pass detailed gate below. |
+| **v0.26.5** | Four Oscillator, R18, R19 | Accepted CB3 baseline and A01 direction. A03 closed. B1 implementation and measured evidence under design review in draft PR #55. B2 requires separate authorization. |
 | v0.26.6 | WF3C MIDI Expression and controller overdubbing | v0.26.5 and detailed WF3C design approval. Pass detailed gate below. |
 | v0.27.0 | WF5D VST3 hosting and editor integration | WF3C. Qualify real instrument and effect plugins on Linux and Windows, scan failures, missing plugin preservation, editor lifetime, parameter/state restoration, MIDI routing, offline export and safe reopen. Approve hosting boundary, scan isolation, architecture and qualification set first. |
 | v0.28.0 | SoundFont resource curation and Master Drum sample resources | VST3 milestone, library inventory and rights review. Audition curated melodic patches, confirm provenance and redistribution, validate Master Drum category/velocity mapping and document measured switching behavior and resource impact. |

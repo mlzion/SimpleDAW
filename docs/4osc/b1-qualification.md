@@ -58,9 +58,19 @@ A coherent 4,096-point FFT at 48 kHz measured the 7,898.44 Hz steady-state wavef
 
 The dry render fixture covers waveform output, layering, PWM, stereo pan, each filter mode, envelope release, dual modulation, mono glide/fallback, a polyphonic chord, velocity, bend, expression and sustain. Additional direct assertions cover CC1, retrigger versus free-running phase, aligned 128/256-frame periodic output, 20 simultaneous note-ons with eventual release, clip latch/reset, route undo/redo and legacy/versioned save and reopen with edit export.
 
+One 20 Hz PWM and 9 Hz cutoff-modulation stress fixture swept cutoff, pan, filter mode and slope with maximum resonance and a pulse-to-saw switch. It remained finite at 44.1, 48 and 96 kHz. Raw peaks were 1.192, 1.159 and 1.157 respectively, so the stress case exceeds full scale at all three rates. Maximum adjacent sample steps were 0.484, 0.451 and 0.436, including the source waveform itself. Use those observations when reviewing resonant-patch headroom and transition audibility. The hard-left test measured a peak of 0.166 left and zero right. [Synthesis and stress log](evidence/b1-synthesis.txt)
+
+## Automated results
+
+The Linux x86-64 build of [implementation commit `7a18966`](https://github.com/mlzion/SimpleDAW/commit/7a18966) passed 26 tests, including both B1 suites. The two SoundFont suites skipped because their SF2 fixture was absent. The first candidate run exposed a stereo test using the wrong buffer API overload and exhausted the container filesystem during regression testing. The test now checks the channels independently. The clean rerun and final three-rate run passed with temporary files on tmpfs. [Final CTest log](evidence/b1-ctest.txt)
+
+## Audition bundle
+
+The B1 test command generated 18 stereo 48 kHz, 24-bit PCM WAVs, each 1.5 seconds. Readback checked file format, channel peaks and per-file SHA-256. No delivered sample reaches full scale. The separate overload and high-resonance stress fixtures intentionally exercise raw peaks above unity. Set `SIMPLEDAW_4OSC_AUDITION_DIR` to an absolute output directory and run `SimpleDAW --4osc-test` to regenerate the audition set. [Audition manifest](evidence/b1-audition-manifest.csv)
+
 ## Open qualification for design review
 
-- Sweep high notes, wide pitch excursions, PWM depth/rate and cutoff/resonance across 44.1, 48 and 96 kHz. Agree on tolerances for folded energy, discontinuities, headroom and both filter slopes before treating them as fully qualified. Extreme wavetable ranges above the final Tracktion band and dynamic PWM warrant specific tests.
+- Extend the high-note, wide pitch excursion, PWM depth/rate and cutoff/resonance measurements beyond the recorded test points. Agree on tolerances for folded energy, discontinuities, headroom and both filter slopes before treating them as fully qualified. Extreme wavetable ranges above the final Tracktion band and dynamic PWM warrant specific tests.
 - Quantify spectral/filter and waveform transition artifacts under edits, release quality on voice steals, repeated-note and pedal edge cases and the exact monitored-versus-exported result across differing block partitions. The current render comparison covers a periodic waveform at aligned block sizes. Noise uses the inherited generator lifetime.
 - Qualify physical MIDI capture/playback and audio, transport/seek on device, graph callback contention, underruns and Windows. Verify GUI track duplication and legacy audio against a golden project with internal effects, matrix and automation. Current duplication evidence covers re-created plugin state rather than GUI track duplication.
 - Review upper-percentile timing on reference hardware with multiple tracks, concurrent parameter changes and real devices. Review any need to preallocate JUCE note tracking after the event-path audit. No full editor, factory presets or new release are part of this review.

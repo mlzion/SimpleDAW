@@ -13,7 +13,7 @@ The owner and design reviewer approved A02 and authorized B1. The [A03 closure](
 
 Move MIDI engine behavior into B1 so live, recorded and offline response share one contract. Keep on-screen controls and audition interaction in B2. The original sequence otherwise stands. Keep WF3C controller overdubbing and VST3 outside the phase.
 
-[B1 qualification procedure](b1-qualification.md) records the baseline and comparison method.
+[B1 qualification](b1-qualification.md) records the baseline, hosted comparison, audition generation and open checks for the design review. The [B1 contract](../specifications/v0.26.5-4osc-b1.md#b2-binding) gives the editor handoff.
 
 ## Risk and verification gates
 
