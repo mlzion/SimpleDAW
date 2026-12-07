@@ -108,6 +108,13 @@
             return false;
         auto* oscTwoTune = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-oscillator-2-tune"));
         const bool oscTwoSelected = activate("four-osc-selector-2");
+        auto* oscTwoSelector = dynamic_cast<ju::Button*>(findID(findID, *editor, "four-osc-selector-2"));
+        auto* oscTwoCard = oscTwoTune && oscTwoTune->getParentComponent()
+            ? oscTwoTune->getParentComponent()->getParentComponent() : nullptr;
+        std::fprintf(stderr, "4OSC selector trace — click=%d button=%d toggled=%d slider=%d card=%d\n",
+                     oscTwoSelected, oscTwoSelector != nullptr,
+                     oscTwoSelector && oscTwoSelector->getToggleState(), oscTwoTune != nullptr,
+                     oscTwoCard && oscTwoCard->isVisible());
         if (!check(oscTwoSelected && oscTwoTune && cardVisible(oscTwoTune),
                    "four oscillator selectors share the same editing area"))
             return false;
