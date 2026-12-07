@@ -63,9 +63,10 @@
                     return found;
             return nullptr;
         };
-        const auto cardVisible = [](ju::Component* control) {
-            auto* wrapper = control ? control->getParentComponent() : nullptr;
-            auto* card = wrapper ? wrapper->getParentComponent() : nullptr;
+        const auto cardVisible = [editor](ju::Component* control) {
+            auto* card = control;
+            while (card && card->getParentComponent() != editor)
+                card = card->getParentComponent();
             return card && card->isVisible();
         };
         const auto activate = [&](const ju::String& id) {
@@ -122,10 +123,7 @@
             return false;
         const bool filterSelected = activate("four-osc-node-filter");
         auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
-        std::fprintf(stderr, "4OSC filter trace — selected=%d control=%d filterCard=%d meter=%d masterCard=%d osc1Card=%d\n",
-                     filterSelected, filterCutoff != nullptr, cardVisible(filterCutoff), meter->isShowing(),
-                     cardVisible(masterLevel), cardVisible(wave));
-        if (!check(filterCutoff && cardVisible(filterCutoff) && meter->isShowing() && cardVisible(masterLevel)
+        if (!check(filterSelected && filterCutoff && cardVisible(filterCutoff) && meter->isShowing() && cardVisible(masterLevel)
                    && !cardVisible(wave),
                    "block selection shows only its parameter panel while output metering stays visible"))
             return false;
