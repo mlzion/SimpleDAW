@@ -112,6 +112,9 @@
             return false;
         activate("four-osc-node-filter");
         auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
+        std::fprintf(stderr, "B2R1 filter visibility: cutoff=%d meter=%d master=%d wave=%d node=%d\n",
+                     filterCutoff != nullptr, meter->isVisible(), masterLevel->isVisible(), wave->isVisible(),
+                     static_cast<int>(editor->getWidth()));
         if (!check(filterCutoff && filterCutoff->isVisible() && meter->isVisible() && masterLevel->isVisible()
                    && !wave->isVisible(),
                    "block selection shows only its parameter panel while output metering stays visible"))
