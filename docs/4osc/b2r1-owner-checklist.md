@@ -6,6 +6,7 @@ Record the artifact name, source SHA, Linux distribution, desktop scale, audio d
 
 - Linux compiled the B2R1 editor successfully. The last completed regression run passed 29 of 30 tests; `four_osc_editor` stopped at a card-visibility assertion in the test harness. That run predates the current card-level assertion fix, so current-head behavior remains unverified.
 - The following Actions run ended with a GitHub startup failure before a job started. The current PR head still needs a fresh complete Linux run.
+- Startup-failure runs 12 and 13 show GitHub's generic Actions service error and no job logs. An empty retry commit (a90218655119d13bacf5b396a0f50069266f6b9d) advanced the branch but did not enqueue a new run; this checklist-only push is intended to create a fresh push event.
 - No accepted B2R1 screenshot set, AppImage, source archive or owner ZIP has been produced yet. Keep all review items below unverified until a successful run and owner review.
 
 ## Editor layout and navigation
