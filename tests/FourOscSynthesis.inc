@@ -44,7 +44,9 @@ bool runFourOscSynthesisTest(te::Engine& engine)
             while (event < events.size() && events[event].sample < offset + count)
             {
                 const auto& next = events[event++];
-                midi.addMidiMessage(next.message, next.sample, {});
+                const double timestamp = synth.usesVersionedState ? double(next.sample - offset) / sampleRate
+                                                                  : double(next.sample);
+                midi.addMidiMessage(next.message, timestamp, {});
             }
             const auto start = te::TimePosition::fromSeconds(double(offset) / sampleRate);
             const auto end = start + te::TimeDuration::fromSeconds(double(count) / sampleRate);

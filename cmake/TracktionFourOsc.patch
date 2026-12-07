@@ -726,7 +726,7 @@
 
      if (fc.destBuffer != nullptr)
      {
-@@ -1514,6 +1710,224 @@
+@@ -1514,6 +1710,231 @@
          for (int ch = 2; ch < fc.destBuffer->getNumChannels(); ch++)
              fc.destBuffer->clear (ch, fc.bufferStartSample, fc.bufferNumSamples);
      }
@@ -899,16 +899,23 @@
 +    int messageIndex = 0;
 +    const int messageCount = messages != nullptr ? messages->size() : 0;
 +    const int endSample = fc.bufferStartSample + fc.bufferNumSamples;
-+    while (messageIndex < messageCount && int ((*messages)[messageIndex].getTimeStamp()) < fc.bufferStartSample)
-+        ++messageIndex;
++    const auto eventSample = [&] (int index)
++    {
++        // Tracktion delivers block-relative seconds to plugins. Match its
++        // external plugin conversion, including events near the block edge.
++        const double seconds = (*messages)[index].getTimeStamp() + fc.midiBufferOffset;
++        const int offset = juce::jlimit (0, fc.bufferNumSamples - 1,
++                                        juce::roundToInt (seconds * renderSampleRate));
++        return fc.bufferStartSample + offset;
++    };
 +
 +    std::array<float, 2> peaks {};
 +    for (int position = fc.bufferStartSample; position < endSample;)
 +    {
-+        while (messageIndex < messageCount && int ((*messages)[messageIndex].getTimeStamp()) <= position)
++        while (messageIndex < messageCount && eventSample (messageIndex) <= position)
 +            handleMidiEvent ((*messages)[messageIndex++]);
 +
-+        const int nextEvent = messageIndex < messageCount ? int ((*messages)[messageIndex].getTimeStamp()) : endSample;
++        const int nextEvent = messageIndex < messageCount ? eventSample (messageIndex) : endSample;
 +        const int remainingInTick = controlFrames - int (renderedSamples % controlFrames);
 +        const int frames = std::min ({ remainingInTick, nextEvent - position, endSample - position });
 +
@@ -951,7 +958,7 @@
  }
 
  void FourOscPlugin::applyToBuffer (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
-@@ -1607,6 +2021,17 @@
+@@ -1607,6 +2028,17 @@
 
      for (auto p : modEnvParams)
          p->restorePluginStateFromValueTree (v);

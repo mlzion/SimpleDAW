@@ -45,7 +45,12 @@ bool runFourOscQualificationDsp(te::Engine& engine)
                 change(at);
             while (next < events.size() && events[next].first < at + length)
             {
-                midi.addMidiMessage(events[next].second, double(events[next].first), {});
+                double timestamp = events[next].first;
+#if !defined(SIMPLEDAW_B1Q_ACCEPTED)
+                if (synth.usesVersionedState)
+                    timestamp = double(events[next].first - at) / rate;
+#endif
+                midi.addMidiMessage(events[next].second, timestamp, {});
                 ++next;
             }
             const auto start = te::TimePosition::fromSeconds(double(at) / rate);
@@ -419,7 +424,7 @@ bool runFourOscQualificationDsp(te::Engine& engine)
             std::fflush(stdout);
             std::fprintf(stderr, "B1Q project graph block %d max difference %.8f residual %.3f dBc\n",
                 block, difference, 10.0 * std::log10(std::max(error, 1e-30) / signal));
-            passed &= std::isfinite(difference);
+            passed &= std::isfinite(difference) && difference < 1.0e-5f;
         }
     }
 #endif
