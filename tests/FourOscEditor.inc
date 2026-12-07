@@ -63,6 +63,11 @@
                     return found;
             return nullptr;
         };
+        const auto cardVisible = [](ju::Component* control) {
+            auto* wrapper = control ? control->getParentComponent() : nullptr;
+            auto* card = wrapper ? wrapper->getParentComponent() : nullptr;
+            return card && card->isVisible();
+        };
         const auto activate = [&](const ju::String& id) {
             auto* button = dynamic_cast<ju::Button*>(findID(findID, *editor, id));
             if (button) button->triggerClick();
@@ -83,8 +88,7 @@
         auto* keyboard = dynamic_cast<ju::MidiKeyboardComponent*>(find(find, *editor, "4OSC audition keyboard"));
         auto* masterLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-output-strip-master-level"));
         if (!check(wave && tune && destination && enabled && depth && meter && meter->channels == 2 && keyboard
-                   && masterLevel && wave->getParentComponent()->isVisible() && meter->isShowing()
-                   && masterLevel->getParentComponent()->isVisible()
+                   && masterLevel && cardVisible(wave) && meter->isShowing() && cardVisible(masterLevel)
                    && !keyboard->isShowing(),
                 "selected oscillator controls, permanent master output and hidden audition overlay"))
             return false;
@@ -104,8 +108,7 @@
             return false;
         auto* oscTwoTune = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-oscillator-2-tune"));
         const bool oscTwoSelected = activate("four-osc-selector-2");
-        if (!check(oscTwoSelected && oscTwoTune && oscTwoTune->getParentComponent()
-                   && oscTwoTune->getParentComponent()->isVisible(),
+        if (!check(oscTwoSelected && oscTwoTune && cardVisible(oscTwoTune),
                    "four oscillator selectors share the same editing area"))
             return false;
         oscTwoTune->setValue(-5, ju::sendNotificationSync);
@@ -115,26 +118,15 @@
             return false;
         activate("four-osc-node-filter");
         auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
-        for (auto* component = static_cast<ju::Component*>(filterCutoff); component; component = component->getParentComponent())
-            std::fprintf(stderr, "B2R1 filter path: id=%s name=%s visible=%d bounds=%d,%d,%d,%d\n",
-                component->getComponentID().toRawUTF8(), component->getName().toRawUTF8(), component->isVisible(),
-                component->getBounds().getX(), component->getBounds().getY(), component->getWidth(), component->getHeight());
-        for (auto* component = static_cast<ju::Component*>(wave); component; component = component->getParentComponent())
-            std::fprintf(stderr, "B2R1 osc1 ancestor: id=%s name=%s visible=%d bounds=%d,%d,%d,%d\n",
-                component->getComponentID().toRawUTF8(), component->getName().toRawUTF8(), component->isVisible(),
-                component->getBounds().getX(), component->getBounds().getY(), component->getWidth(), component->getHeight());
-        if (!check(filterCutoff && filterCutoff->getParentComponent()->isVisible() && meter->isShowing()
-                   && masterLevel->getParentComponent()->isVisible()
-                   && !wave->getParentComponent()->isVisible(),
+        if (!check(filterCutoff && cardVisible(filterCutoff) && meter->isShowing() && cardVisible(masterLevel)
+                   && !cardVisible(wave),
                    "block selection shows only its parameter panel while output metering stays visible"))
             return false;
         activate("four-osc-node-global-lfo-1");
         auto* lfoOneRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-1-rate"));
         activate("four-osc-lfo-selector-2");
         auto* lfoTwoRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-2-rate"));
-        if (!check(lfoOneRate && lfoTwoRate && lfoOneRate->getParentComponent() && lfoTwoRate->getParentComponent()
-                   && !lfoOneRate->getParentComponent()->isVisible()
-                   && lfoTwoRate->getParentComponent()->isVisible(),
+        if (!check(lfoOneRate && lfoTwoRate && !cardVisible(lfoOneRate) && cardVisible(lfoTwoRate),
                    "global LFO selector shares a common editing panel"))
             return false;
         lfoTwoRate->setValue(3.0, ju::sendNotificationSync);
@@ -147,7 +139,7 @@
             "four-osc-choice-global-lfo-1-lfo-destination"));
         auto* lfoOneEnable = dynamic_cast<ju::ComboBox*>(findID(findID, *editor,
             "four-osc-choice-global-lfo-1-lfo-enable"));
-        if (!check(lfoOneDestination && lfoOneEnable && lfoOneDestination->getParentComponent()->isVisible(),
+        if (!check(lfoOneDestination && lfoOneEnable && cardVisible(lfoOneDestination),
                    "LFO 1 route controls are focused"))
             return false;
         lfoOneEnable->setSelectedId(2, ju::sendNotificationSync);
@@ -176,8 +168,7 @@
         activate("four-osc-node-master-output");
         auto* masterPanelLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor,
             "four-osc-control-master-output-master-level"));
-        if (!check(masterPanelLevel && masterPanelLevel->getParentComponent()->isVisible()
-                   && masterLevel->getParentComponent()->isVisible(),
+        if (!check(masterPanelLevel && cardVisible(masterPanelLevel) && cardVisible(masterLevel),
                    "master output block opens its level control while the permanent output strip remains visible"))
             return false;
         activate("four-osc-node-oscillators");
