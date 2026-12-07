@@ -1,0 +1,34 @@
+name: B1Q engineering auditions
+on:
+  push:
+    branches: [dev/b1q-audition-delivery]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish the development-only audition assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: audition-delivery
+        run: |
+          set -euo pipefail
+          archive=SimpleDAW-v0.26.5-B1Q-auditions.zip
+          tag=dev-v0.26.5-b1q-auditions
+          sha256sum -c "$archive.sha256"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target 0166d7405e0b745db5b625dd3b4d7b20f9dfa0fc \
+              --draft --prerelease --latest=false --title 'SimpleDAW 4OSC B1Q engineering auditions' \
+              --notes 'Development-only engineering audio. Includes 32 dry WAVs, descriptions and checksums.'
+          fi
+          gh release upload "$tag" "$archive" "$archive.sha256" --clobber
+          gh release edit "$tag" --draft=false --prerelease --latest=false
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: SimpleDAW-v0.26.5-B1Q-auditions
+          path: audition-delivery/
+          if-no-files-found: error
+          retention-days: 90
