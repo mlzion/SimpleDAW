@@ -1,0 +1,41 @@
+name: Preserve the B2 Linux owner ZIP
+on:
+  push:
+    branches: ['dev/b2-archive-delivery']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  preserve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Download and preserve the verified Actions ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          branch=downloads/b2-owner-v0.26.5
+          bundle=SimpleDAW-v0.26.5-B2-Linux-x86_64-owner-test.zip
+          sha=7c030712c7bb5fb40f19ac2f5391ddf0a49c589da02124e2d14f61ccf52fc24a
+          directory="$RUNNER_TEMP/owner-downloads"
+          git init -b "$branch" "$directory"
+          cd "$directory"
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
+            git fetch --depth=1 origin "$branch"
+            git reset --hard FETCH_HEAD
+          fi
+          for attempt in 1 2 3; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16032597008/zip" > "$bundle"; then
+              break
+            fi
+            sleep 8
+          done
+          printf '%s  %s\n' "$sha" "$bundle" > "$bundle.sha256"
+          sha256sum -c "$bundle.sha256"
+          git add -- "$bundle" "$bundle.sha256"
+          git -c user.name=github-actions -c 'user.email=41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Preserve B2 owner artifact 16032597008 from source 4122de3"
+          git push origin "HEAD:refs/heads/$branch"
+          printf 'Archive commit: %s\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
