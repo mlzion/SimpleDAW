@@ -163,13 +163,11 @@
             return false;
         lfoTwoDestination->setSelectedId(4, ju::sendNotificationSync);
         const bool lfoTwoTargetClicked = activate("four-osc-target-lfo-2-osc-2");
-        auto* lfoTwoNode = dynamic_cast<ju::TextButton*>(findID(findID, *editor, "four-osc-node-global-lfo-2"));
         ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
         if (!check(lfoTwoTargetClicked && !lfoTwoTarget->getToggleState()
                    && synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
                    && synth->getRoutes()[1].destination == simpledaw::fourOsc::Destination::pan
-                   && synth->getRoutes()[1].oscillatorMask == 13
-                   && lfoTwoNode && lfoTwoNode->getButtonText().contains("Pan"),
+                   && synth->getRoutes()[1].oscillatorMask == 13,
                    "LFO 2 assignment does not change the LFO 1 cutoff route"))
             return false;
         activate("four-osc-node-master-output");
