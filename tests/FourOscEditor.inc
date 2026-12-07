@@ -55,6 +55,19 @@
                     return found;
             return nullptr;
         };
+        const auto findID = [](auto&& self, ju::Component& root, const ju::String& id) -> ju::Component* {
+            if (root.getComponentID() == id)
+                return &root;
+            for (int i = 0; i < root.getNumChildComponents(); ++i)
+                if (auto* found = self(self, *root.getChildComponent(i), id))
+                    return found;
+            return nullptr;
+        };
+        const auto activate = [&](const ju::String& id) {
+            auto* button = dynamic_cast<ju::Button*>(findID(findID, *editor, id));
+            if (button) button->triggerClick();
+            return button != nullptr;
+        };
         auto* cutoff = dynamic_cast<ju::Slider*>(find(find, *editor, "Cutoff"));
         auto* resonance = dynamic_cast<ju::Slider*>(find(find, *editor, "Resonance"));
         if (!check(cutoff && resonance && std::abs(cutoff->proportionOfLengthToValue(0.5) - std::sqrt(400000.0)) < 0.001
@@ -68,8 +81,11 @@
         auto* depth = dynamic_cast<ju::Slider*>(find(find, *editor, "Depth"));
         auto* meter = dynamic_cast<LevelMeter*>(find(find, *editor, "Post-master L/R"));
         auto* keyboard = dynamic_cast<ju::MidiKeyboardComponent*>(find(find, *editor, "4OSC audition keyboard"));
-        if (!check(wave && tune && destination && enabled && depth && meter && meter->channels == 2 && keyboard,
-                "waveform, tune, routes, stereo meter and audition controls"))
+        auto* masterLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-master-output-master-level"));
+        if (!check(wave && tune && destination && enabled && depth && meter && meter->channels == 2 && keyboard
+                   && masterLevel && wave->isVisible() && meter->isVisible() && masterLevel->isVisible()
+                   && !keyboard->isVisible(),
+                "selected oscillator controls, permanent master output and hidden audition overlay"))
             return false;
 
         auto* synth = editor->instrument();
@@ -85,6 +101,64 @@
                    && gui.edit->getUndoManager().redo() && synth->oscParams[0]->tune->getCurrentValue() == 7,
                    "pitch undo and redo restore rendered parameter values"))
             return false;
+        auto* oscTwoTune = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-oscillator-2-tune"));
+        if (!check(activate("four-osc-selector-2") && oscTwoTune && oscTwoTune->isVisible(),
+                   "four oscillator selectors share the same editing area"))
+            return false;
+        oscTwoTune->setValue(-5, ju::sendNotificationSync);
+        if (!check(synth->oscParams[1]->tune->getCurrentValue() == -5
+                   && synth->oscParams[0]->tune->getCurrentValue() == 7,
+                   "oscillator parameter binding is independent and survives focus changes"))
+            return false;
+        activate("four-osc-node-filter");
+        auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
+        if (!check(filterCutoff && filterCutoff->isVisible() && meter->isVisible() && masterLevel->isVisible()
+                   && !wave->isVisible(),
+                   "block selection shows only its parameter panel while output metering stays visible"))
+            return false;
+        activate("four-osc-node-global-lfo-1");
+        auto* lfoOneRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-1-rate"));
+        activate("four-osc-lfo-selector-2");
+        auto* lfoTwoRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-2-rate"));
+        if (!check(lfoOneRate && lfoTwoRate && !lfoOneRate->isVisible() && lfoTwoRate->isVisible(),
+                   "global LFO selector shares a common editing panel"))
+            return false;
+        lfoTwoRate->setValue(3.0, ju::sendNotificationSync);
+        if (!check(synth->lfoParams[1]->rate->getCurrentValue() == 3.0f
+                   && synth->lfoParams[0]->rate->getCurrentValue() != 3.0f,
+                   "global LFO parameter bindings remain independent"))
+            return false;
+        activate("four-osc-node-global-lfo-1");
+        auto* lfoOneDestination = dynamic_cast<ju::ComboBox*>(findID(findID, *editor,
+            "four-osc-choice-global-lfo-1-lfo-destination"));
+        auto* lfoOneEnable = dynamic_cast<ju::ComboBox*>(findID(findID, *editor,
+            "four-osc-choice-global-lfo-1-lfo-enable"));
+        if (!check(lfoOneDestination && lfoOneEnable && lfoOneDestination->isVisible(), "LFO 1 route controls are focused"))
+            return false;
+        lfoOneEnable->setSelectedId(2, ju::sendNotificationSync);
+        lfoOneDestination->setSelectedId(5, ju::sendNotificationSync);
+        auto* lfoOneNode = dynamic_cast<ju::TextButton*>(findID(findID, *editor, "four-osc-node-global-lfo-1"));
+        if (!check(synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
+                   && lfoOneNode && lfoOneNode->getButtonText().contains("Cutoff"),
+                   "schematic routing responds to the selected LFO destination"))
+            return false;
+        activate("four-osc-node-global-lfo-2");
+        auto* lfoTwoDestination = dynamic_cast<ju::ComboBox*>(findID(findID, *editor,
+            "four-osc-choice-global-lfo-2-lfo-destination"));
+        auto* lfoTwoTarget = dynamic_cast<ju::ToggleButton*>(findID(findID, *editor,
+            "four-osc-target-lfo-2-osc-2"));
+        if (!check(lfoTwoDestination && lfoTwoTarget, "LFO 2 exposes its independent oscillator routing"))
+            return false;
+        lfoTwoDestination->setSelectedId(4, ju::sendNotificationSync);
+        lfoTwoTarget->triggerClick();
+        auto* lfoTwoNode = dynamic_cast<ju::TextButton*>(findID(findID, *editor, "four-osc-node-global-lfo-2"));
+        if (!check(synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
+                   && synth->getRoutes()[1].destination == simpledaw::fourOsc::Destination::pan
+                   && synth->getRoutes()[1].oscillatorMask == 2
+                   && lfoTwoNode && lfoTwoNode->getButtonText().contains("Pan"),
+                   "LFO 2 assignment does not change the LFO 1 cutoff route"))
+            return false;
+        activate("four-osc-node-oscillators");
         enabled->setSelectedId(2, ju::sendNotificationSync);
         destination->setSelectedId(5, ju::sendNotificationSync);
         depth->setValue(50, ju::sendNotificationSync);
@@ -101,6 +175,11 @@
         if (!check(editor->getTitle() == nativeEditorTitle("Four Oscillator Editor", "Renamed lead"),
                    "title follows rename"))
             return false;
+        first->setName("Inspector rename");
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(160);
+        if (!check(editor->getTitle() == nativeEditorTitle("Four Oscillator Editor", "Inspector rename"),
+                   "open editor track heading follows live Inspector renames"))
+            return false;
 
         const auto directoryName = ju::SystemStats::getEnvironmentVariable("SIMPLEDAW_4OSC_SCREENSHOT_DIR", {});
         const auto screenshot = [&](const char* name) {
@@ -115,16 +194,61 @@
             ju::PNGImageFormat png;
             return stream && png.writeImageToStream(gui.createComponentSnapshot(gui.getLocalBounds()), *stream);
         };
+        gui.setSize(1920, 1080);
+        const std::array<std::pair<const char*, const char*>, 10> panels {{
+            {"Oscillators", "oscillators"}, {"Stereo Mixer", "stereo-mixer"}, {"Filter", "filter"},
+            {"Amplifier", "amplifier"}, {"Master Output", "master-output"}, {"Filter ADSR", "filter-adsr"},
+            {"Amplitude ADSR", "amplitude-adsr"}, {"Global LFO 1", "global-lfo-1"},
+            {"Global LFO 2", "global-lfo-2"}, {"MIDI Performance", "midi-performance"}
+        }};
+        for (const bool inspectorVisible : {true, false})
+        {
+            gui.panels.inspectorOpen = inspectorVisible;
+            gui.resized();
+            const auto suffix = inspectorVisible ? "Inspector-visible" : "Inspector-hidden";
+            const auto panelWidth = gui.fourOscPanel->getWidth();
+            for (const auto& [name, id] : panels)
+            {
+                if (!activate("four-osc-node-" + ju::String(id)))
+                    return check(false, "all editing panels have a schematic selector");
+                const int variants = ju::String(id) == "oscillators" ? 4 : 1;
+                for (int variant = 0; variant < variants; ++variant)
+                {
+                    if (variants > 1 && !activate("four-osc-selector-" + ju::String(variant + 1)))
+                        return check(false, "all oscillator editing panels can be selected");
+                    const auto fileName = "B2R1-1920x1080-" + ju::String(suffix) + "-"
+                        + ju::String(name).toLowerCase().replace(" ", "-")
+                        + (variants > 1 ? "-osc-" + ju::String(variant + 1) : "") + ".png";
+                    if (!screenshot(fileName.toRawUTF8()))
+                        return check(false, "panel screenshot capture");
+                }
+            }
+            if (inspectorVisible && panelWidth != gui.fourOscPanel->getWidth())
+                return check(false, "Inspector remains stable across block navigation");
+        }
+        auto* keyboardToggle = dynamic_cast<ju::Button*>(findID(findID, *editor, "four-osc-keyboard-toggle"));
+        if (!keyboardToggle)
+            return false;
         gui.panels.inspectorOpen = true;
         gui.resized();
-        const auto openWidth = gui.fourOscPanel->getWidth();
-        if (!screenshot("B2-1920x1080-Inspector-visible.png"))
+        keyboardToggle->triggerClick();
+        if (!screenshot("B2R1-1920x1080-Inspector-visible-Audition-overlay.png"))
             return false;
         gui.panels.inspectorOpen = false;
         gui.resized();
-        if (!check(gui.fourOscPanel->getWidth() > openWidth && screenshot("B2-1920x1080-Inspector-hidden.png"),
+        if (!screenshot("B2R1-1920x1080-Inspector-hidden-Audition-overlay.png"))
+            return false;
+        keyboardToggle->triggerClick();
+        gui.panels.inspectorOpen = true;
+        gui.resized();
+        const auto openWidth = gui.fourOscPanel->getWidth();
+        gui.panels.inspectorOpen = false;
+        gui.resized();
+        if (!check(gui.fourOscPanel->getWidth() > openWidth,
                    "Inspector toggling expands the editor"))
             return false;
+        gui.panels.inspectorOpen = true;
+        gui.resized();
         gui.setSize(1060, 650);
         if (!check(gui.fourOscPanel->getWidth() < FourOscEditor::minimumWidth
                   && editor->getWidth() >= FourOscEditor::minimumWidth
@@ -176,7 +300,12 @@
         gui.setProject(te::loadEditFromFile(engine, project.getFile()), project.getFile());
         auto* reopened = editableFourOsc(gui.trackForID(firstID));
         if (!check(reopened && editableFourOsc(gui.trackForID(secondID)) && reopened->getRoutes()[0].enabled
-                   && reopened->oscParams[0]->tune->getCurrentValue() == 7,
+                   && reopened->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
+                   && reopened->getRoutes()[1].destination == simpledaw::fourOsc::Destination::pan
+                   && reopened->getRoutes()[1].oscillatorMask == 2
+                   && reopened->oscParams[0]->tune->getCurrentValue() == 7
+                   && reopened->oscParams[1]->tune->getCurrentValue() == -5
+                   && reopened->lfoParams[1]->rate->getCurrentValue() == 3.0f,
                    "reopen preserves 4OSC parameters and routing"))
             return false;
 
@@ -201,10 +330,11 @@
         gui.openFourOscEditor(*liveTrack);
         auto* live = gui.fourOscEditor();
         auto* liveKeyboard = live ? dynamic_cast<ju::MidiKeyboardComponent*>(find(find, *live, "4OSC audition keyboard")) : nullptr;
+        auto* liveKeyboardToggle = live ? dynamic_cast<ju::Button*>(findID(findID, *live, "four-osc-keyboard-toggle")) : nullptr;
         auto* liveMeter = live ? dynamic_cast<LevelMeter*>(find(find, *live, "Post-master L/R")) : nullptr;
         auto* expression = live ? dynamic_cast<ju::Slider*>(find(find, *live, "Expression")) : nullptr;
         auto* resetClip = live ? dynamic_cast<ju::Button*>(find(find, *live, "Reset clip")) : nullptr;
-        if (!liveKeyboard || !liveMeter || !expression || !resetClip)
+        if (!liveKeyboard || !liveKeyboardToggle || !liveMeter || !expression || !resetClip)
             return false;
         auto& transport = gui.edit->getTransport();
         transport.ensureContextAllocated();
@@ -244,6 +374,9 @@
                 liveKeyboard, liveKeyboard, now, point, now, 1, false);
             liveKeyboard->mouseDown(event);
         };
+        liveKeyboardToggle->triggerClick();
+        if (!check(liveKeyboard->isVisible(), "audition keyboard overlay toggles open"))
+            return false;
         gui.record();
         render(16);
         if (!check(transport.isRecording() && gui.fourOscEditor() == live, "record starts with the editor open"))
@@ -253,6 +386,15 @@
         ju::MessageManager::getInstance()->runDispatchLoopUntil(60);
         if (!check(auditionPeak > 0.001f && liveMeter->reading[0].peak > -60 && liveMeter->reading[1].peak > -60,
                    "audition key renders in the track and updates both displayed peaks"))
+            return false;
+        auto* liveFilterButton = dynamic_cast<ju::Button*>(findID(findID, *live, "four-osc-node-filter"));
+        if (!liveFilterButton)
+            return false;
+        liveFilterButton->triggerClick();
+        render(4);
+        const auto* liveFilterBlock = findID(findID, *live, "four-osc-node-filter");
+        if (!check(liveFilterBlock && transport.isRecording() && render(4) > 0.001f,
+                   "block navigation keeps the sounding note and recording transport running"))
             return false;
         const auto overdrive = [&] {
             auto& instrument = *live->instrument();
@@ -279,6 +421,10 @@
             return false;
         expression->setValue(127, ju::sendNotificationSync);
         if (!check(muted < 0.00001f && render(20) > 0.001f, "audition expression sends CC11 into the hosted graph"))
+            return false;
+        liveKeyboardToggle->triggerClick();
+        if (!check(!liveKeyboard->isVisible() && render(90) < 0.00001f && transport.isRecording(),
+                   "closing the audition overlay releases notes without stopping recording"))
             return false;
         gui.closeFourOscEditor();
         if (!check(render(90) < 0.00001f && transport.isRecording(), "closing releases the held note during recording"))

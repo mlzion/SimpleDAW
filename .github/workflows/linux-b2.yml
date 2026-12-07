@@ -1,7 +1,8 @@
-name: Linux B2 owner test build
+name: Linux B2R1 owner review build
 on:
   push:
-    tags: ['dev-b2-owner-*']
+    branches: ['v0.26.5-4osc']
+    tags: ['dev-b2-owner-*', 'dev-b2r1-owner-*']
 permissions:
   contents: write
 jobs:
@@ -35,6 +36,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/delivery"
           docker run --rm -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/inputs:/inputs" \
             -v "$RUNNER_TEMP/delivery:/delivery" -w /work simpledaw-b2-linux bash -euo pipefail -c '
+              { date -u; echo; lscpu; echo; free -h; echo; df -h /tmp; } > /delivery/Linux-Resources.txt
               git config --global --add safe.directory /work
               git config --global --add safe.directory /inputs/JUCE
               git config --global --add safe.directory /inputs/Tracktion
@@ -46,10 +48,16 @@ jobs:
               scripts/linux/build.sh /tmp/build -DSIMPLEDAW_TEST_SOUNDFONT=ON \
                 -DFETCHCONTENT_SOURCE_DIR_JUCE=/inputs/JUCE -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/inputs/Tracktion \
                 | tee /delivery/Linux-CTest.txt
+              captures=(/delivery/B2R1-1920x1080-Inspector-*.png)
+              test "${#captures[@]}" -eq 28
+              for capture in "${captures[@]}"; do
+                test "$(identify -format "%wx%h" "$capture")" = 1920x1080
+              done
+              printf "PASS: %s 1920 x 1080 B2R1 panel screenshots\n" "${#captures[@]}" | tee /delivery/B2R1-Screenshots.txt
               scripts/linux/fetch-tools.sh /tmp/appimage-tools
               scripts/linux/archive-source.sh /inputs/JUCE /inputs/Tracktion /delivery
               scripts/linux/package.sh /tmp/build /tmp/appimage-tools /delivery
-              cp docs/4osc/b2-owner-checklist.md /delivery/Owner-Acceptance.md
+              cp docs/4osc/b2r1-owner-checklist.md /delivery/Owner-Acceptance.md
               cd /delivery
               sha256sum -c ./*.sha256
               appimage=(/delivery/*.AppImage)
@@ -62,10 +70,12 @@ jobs:
               "${appimage[0]}" --appimage-extract >/dev/null
               test "$(cat squashfs-root/usr/share/doc/SimpleDAW-source-commit.txt)" = "$source_commit"
               xvfb-run -a env APPIMAGE_EXTRACT_AND_RUN=1 "${appimage[0]}" --smoke-test
+              printf "\nBuild and verification finished: " >> /delivery/Linux-Resources.txt
+              date -u >> /delivery/Linux-Resources.txt
             '
       - uses: actions/upload-artifact@v4
         with:
-          name: SimpleDAW-v0.26.5-B2-Linux-x86_64-owner-test
+          name: SimpleDAW-v0.26.5-B2R1-Linux-x86_64-owner-review
           path: ${{ runner.temp }}/delivery/
           if-no-files-found: error
           retention-days: 90
@@ -74,10 +84,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          branch=downloads/b2-owner-v0.26.5
+          branch=downloads/b2r1-owner-v0.26.5
           repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           directory="$RUNNER_TEMP/durable-delivery"
-          bundle=SimpleDAW-v0.26.5-B2-Linux-x86_64-owner-test.zip
+          bundle=SimpleDAW-v0.26.5-B2R1-Linux-x86_64-owner-review.zip
           gh auth setup-git
           git init -b "$branch" "$directory"
           cd "$directory"

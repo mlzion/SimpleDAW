@@ -443,7 +443,7 @@ public:
             control.setWantsKeyboardFocus(false);
             control.setRepeatSpeed(330, 110, 65);
         };
-        auto& zoomOut = button(navigation, "Zoom −", [this] { navigateZoom(0.8); }, 0xff193c57);
+        auto& zoomOut = button(navigation, "Zoom -", [this] { navigateZoom(0.8); }, 0xff193c57);
         zoomOut.setTooltip("Zoom out in the active workspace");
         configureZoom(zoomOut);
         auto& zoomIn = button(navigation, "Zoom +", [this] { navigateZoom(1.25); }, 0xff193c57);
