@@ -415,6 +415,7 @@
         if (!check(liveFilterBlock && transport.isRecording() && render(4) > 0.001f,
                    "block navigation keeps the sounding note and recording transport running"))
             return false;
+        const float originalMasterLevel = live->instrument()->masterLevel->getCurrentValue();
         const auto overdrive = [&] {
             auto& instrument = *live->instrument();
             instrument.masterLevel->setParameter(0, ju::sendNotificationSync);
@@ -438,6 +439,7 @@
                    && live->instrument()->getStereoMeter().clippedChannels == 0,
                    "Reset clip clears the displayed and engine latches after a quiet block"))
             return false;
+        live->instrument()->masterLevel->setParameter(originalMasterLevel, ju::sendNotificationSync);
         expression->setValue(127, ju::sendNotificationSync);
         if (!check(muted < 0.00001f && render(20) > 0.001f, "audition expression sends CC11 into the hosted graph"))
             return false;
