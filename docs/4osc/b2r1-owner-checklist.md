@@ -2,6 +2,12 @@
 
 Record the artifact name, source SHA, Linux distribution, desktop scale, audio device and MIDI controller. Verify the ZIP, AppImage and source archive SHA-256 values before testing. The build is an owner/design review candidate; record pass, fail or unverified for every activity.
 
+## Automated status — 2026-12-07
+
+- Linux compiled the B2R1 editor successfully. The last completed regression run passed 29 of 30 tests; `four_osc_editor` stopped at a card-visibility assertion in the test harness. That run predates the current card-level assertion fix, so current-head behavior remains unverified.
+- The following Actions run ended with a GitHub startup failure before a job started. The current PR head still needs a fresh complete Linux run.
+- No accepted B2R1 screenshot set, AppImage, source archive or owner ZIP has been produced yet. Keep all review items below unverified until a successful run and owner review.
+
 ## Editor layout and navigation
 
 - Open Four Oscillator from the Inspector at 1920 × 1080. Review every editing panel with the Inspector visible and hidden using the matching screenshots in the build bundle. Toggle and resize the Inspector. Confirm the timeline boundaries, track list, Inspector and transport remain usable.
