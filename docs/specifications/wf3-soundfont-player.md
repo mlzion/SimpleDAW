@@ -93,7 +93,7 @@ The loading study retains whole-bank playback for CB2. A future worker-based pre
 
 ## Dedicated Four Oscillator instrument development
 
-Schedule after WF3B acceptance. The aim is a useful self-contained simple synth, with a dedicated editor, intuitive synthesis controls and existing SimpleDAW conventions. Provide instrument preset save/load, stereo metering and clipping indication, and standard MIDI performance support. The initial target is 40–60 quality factory presets for bass, leads, pads, strings, brass, plucked sounds, bells, keys, vintage analog and experimental sounds. Avoid unnecessary duplication of the DAW's effects. The final specification and preset target require owner approval following the capability review. [Tracktion capability report](../../research/wf3b-cb2/four-oscillator.md)
+The v0.26.5 phase follows WF3B acceptance. The owner-approved instrument, schematic editor and 40-patch target are recorded in [A01](v0.26.5-4osc-a01.md). See [A02](../4osc/a02-technical-investigation.md) for technical findings and the authorization gate. The [CB2 capability report](../../research/wf3b-cb2/four-oscillator.md) remains historical source evidence.
 
 ## Deferred percussion collection refinement
 

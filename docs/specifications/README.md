@@ -12,7 +12,8 @@ The topical documents below define functional and behavioral requirements. Apply
 | Musical editors and focus | [Mouse interaction standard](musical-editor-mouse-interaction.md) and [W03 focus](wf1b-w03-editing-focus.md) |
 | GUI, project folders and transport | [WF2 interface cleanup](wf2-interface-cleanup.md) and [WF4 and TC1 transport/project decisions](wf4-transport-project-gui.md) |
 | Native effects, amps, instruments and track LFO | [Effects and Instruments supplement](effects-and-instruments-supplement-2026-11-21.md) |
-| SoundFont, hybrid MIDI, expression and Four Oscillator direction | [WF3 amendments](wf3-soundfont-player.md) |
+| SoundFont, hybrid MIDI and expression | [WF3 amendments](wf3-soundfont-player.md) |
+| v0.26.5 Four Oscillator instrument, editor and patches | [A01 design decision record](v0.26.5-4osc-a01.md) |
 | Track editor titles and preset/favorite management | [R18 and R19](editor-title-and-preset-management.md) |
 
 ## Specification precedence and open conflicts

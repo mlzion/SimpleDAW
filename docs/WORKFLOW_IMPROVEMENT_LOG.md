@@ -83,7 +83,7 @@ CB1 passed 10/11 live checks on `ec7a0e5`. REG03 was the punch start exception. 
 | Work package | Decision |
 | --- | --- |
 | WF3B CB2 | CB1 owner accepted R02–R05 and R07, with R01 and R06 partial. Retest the corrected layout and editor routing and complete SF01–SF11. |
-| Four Oscillator | Dedicated synth development follows WF3B acceptance. Owner approval gates the final specification and preset target. |
+| Four Oscillator | WF3B is accepted. v0.26.5 has [A01 design decisions](specifications/v0.26.5-4osc-a01.md) and an [A02 source review](4osc/a02-technical-investigation.md). Implementation awaits explicit authorization after owner and design reviewer review. |
 | WF3C and VST3 | Schedule Expression editing after the synth, followed by instrument and effect hosting with plugin editor integration. |
 | SoundFont percussion collection | Approved future workspace extraction and separate resource package after instrument development and VST3 integration. |
 

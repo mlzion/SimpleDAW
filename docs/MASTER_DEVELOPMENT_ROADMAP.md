@@ -11,7 +11,7 @@ The scope and version of v0.26.5, the order of the next two phases, and the dedi
 | Version | Phase and scope | Dependencies and exit criteria |
 | --- | --- | --- |
 | v0.26.4 | WF3B SoundFont Player, closed on CB3 | Owner acceptance recorded. C10 carries forward as T02. [Closure](acceptance/v0.26.4-wf3b-cb3.md) |
-| **v0.26.5** | Four Oscillator, R18, R19 | Approved synth specification and CB3 baseline. Pass detailed gate below. |
+| **v0.26.5** | Four Oscillator, R18, R19 | Accepted CB3 baseline and A01 direction. A02 review and explicit authorization before implementation. Pass detailed gate below. |
 | v0.26.6 | WF3C MIDI Expression and controller overdubbing | v0.26.5 and detailed WF3C design approval. Pass detailed gate below. |
 | v0.27.0 | WF5D VST3 hosting and editor integration | WF3C. Qualify real instrument and effect plugins on Linux and Windows, scan failures, missing plugin preservation, editor lifetime, parameter/state restoration, MIDI routing, offline export and safe reopen. Approve hosting boundary, scan isolation, architecture and qualification set first. |
 | v0.28.0 | SoundFont resource curation and Master Drum sample resources | VST3 milestone, library inventory and rights review. Audition curated melodic patches, confirm provenance and redistribution, validate Master Drum category/velocity mapping and document measured switching behavior and resource impact. |
@@ -33,11 +33,11 @@ Additional effects, external MIDI and shelved experiments stay visible in the [F
 
 ## v0.26.5 — Four Oscillator, R18 and R19
 
-- **Starting point:** Latest accepted `main`, integrated through PR #54 and verified against tagged CB3 application source `13b012f`. Keep the dedicated instrument editor on the Inspector’s Four Oscillator path. Use the [capability report](../research/wf3b-cb2/four-oscillator.md) to approve the final control layout, oscillator/tuning/unison bounds, voice modes, envelopes, filter and modulation controls, performance mappings and internal effects exposure.
-- **Instrument and presets:** A useful self-contained synth with a dedicated editor, responsive controls, stereo metering and clipping indication, synth-specific preset save/load, and standard MIDI performance support. Audition a varied factory bank across bass, leads, pads, strings, brass, plucks, bells, keys, vintage analog and experimental sounds. The existing 40–60 target is provisional pending owner approval. Confirm patch levels, meaningful variety and controller response.
-- **Editor behavior:** Exercise [R18 and R19](specifications/editor-title-and-preset-management.md) across applicable editors. Verify adjacent tracks and live rename, close controls, user preset deletion cancel and confirm, factory protection, favorite removal, list refresh and persistence. Compare active settings and playback before and after deletion. Confirm scope of applicable editor families, selected-entry behavior and whether Undo is available during the design review.
-- **Acceptance:** Verify synth creation, switching and removal, playing and recording through existing hybrid MIDI, project save/reopen and offline export, factory and user preset round trips, stereo/clipping indication and a mixed SoundFont/synth/native-effects regression. Qualify supported controller response separately from capture. Record limits for physical aftertouch and platform hardware. Deliver source-paired package, checksums and owner checklist.
-- **Boundary:** This phase ends with the dedicated synth and editor refinements. WF3C, VST3, library curation and performance optimization have their own milestones.
+- **Starting point** — `v0.26.5-4osc` starts from accepted `main` at `d4f0835`, which matches the tagged CB3 application tree. The owner and design reviewer must review A02 and explicitly authorize implementation.
+- **Scope** — Four independent oscillators, dedicated schematic editor, 40 editable factory patches, user presets and favorites, and R18/R19. Dual LFOs are feasible on source evidence and still require implementation qualification. [A01 decisions](specifications/v0.26.5-4osc-a01.md) · [A02 findings](4osc/a02-technical-investigation.md)
+- **Work sequence** — B1 synth architecture/state/MIDI, B2 schematic editor and performance interaction, B3 factory patches and preset management, B4 integration and owner acceptance. [Dependencies and verification](4osc/development-plan.md)
+- **Acceptance** — Verify instrument and editor behavior, routing with track EQ/effects, recorded MIDI and offline export, legacy and new project state, factory and user presets, and R18/R19. Publish a source-paired package and hashes for owner acceptance after separate build authorization. [Preliminary checklist](4osc/development-plan.md#preliminary-owner-acceptance-checklist)
+- **Phase boundary** — WF3C, VST3, library curation and DAW-wide performance optimization retain their own milestones.
 
 ## v0.26.6 proposed — WF3C MIDI Expression and controller overdubbing
 
