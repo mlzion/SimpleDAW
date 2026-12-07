@@ -120,8 +120,11 @@
                    && synth->oscParams[0]->tune->getCurrentValue() == 7,
                    "oscillator parameter binding is independent and survives focus changes"))
             return false;
-        activate("four-osc-node-filter");
+        const bool filterSelected = activate("four-osc-node-filter");
         auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
+        std::fprintf(stderr, "4OSC filter trace — selected=%d control=%d filterCard=%d meter=%d masterCard=%d osc1Card=%d\n",
+                     filterSelected, filterCutoff != nullptr, cardVisible(filterCutoff), meter->isShowing(),
+                     cardVisible(masterLevel), cardVisible(wave));
         if (!check(filterCutoff && cardVisible(filterCutoff) && meter->isShowing() && cardVisible(masterLevel)
                    && !cardVisible(wave),
                    "block selection shows only its parameter panel while output metering stays visible"))
