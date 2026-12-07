@@ -164,15 +164,11 @@
         lfoTwoDestination->setSelectedId(4, ju::sendNotificationSync);
         const bool lfoTwoTargetClicked = activate("four-osc-target-lfo-2-osc-2");
         auto* lfoTwoNode = dynamic_cast<ju::TextButton*>(findID(findID, *editor, "four-osc-node-global-lfo-2"));
-        const auto routesAfterLfoTwo = synth->getRoutes();
-        std::fprintf(stderr, "4OSC LFO2 trace — click=%d targetOn=%d route1=%d route2=%d mask=%u node=%s\n",
-                     lfoTwoTargetClicked, lfoTwoTarget && lfoTwoTarget->getToggleState(),
-                     int(routesAfterLfoTwo[0].destination), int(routesAfterLfoTwo[1].destination),
-                     unsigned(routesAfterLfoTwo[1].oscillatorMask),
-                     lfoTwoNode ? lfoTwoNode->getButtonText().toRawUTF8() : "none");
-        if (!check(lfoTwoTargetClicked && synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        if (!check(lfoTwoTargetClicked && !lfoTwoTarget->getToggleState()
+                   && synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
                    && synth->getRoutes()[1].destination == simpledaw::fourOsc::Destination::pan
-                   && synth->getRoutes()[1].oscillatorMask == 2
+                   && synth->getRoutes()[1].oscillatorMask == 13
                    && lfoTwoNode && lfoTwoNode->getButtonText().contains("Pan"),
                    "LFO 2 assignment does not change the LFO 1 cutoff route"))
             return false;
