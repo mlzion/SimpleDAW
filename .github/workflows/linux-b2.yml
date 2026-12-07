@@ -1,5 +1,6 @@
 name: Linux B2R1 owner review build
 on:
+  workflow_dispatch:
   push:
     branches: ['v0.26.5-4osc']
     tags: ['dev-b2-owner-*', 'dev-b2r1-owner-*']
