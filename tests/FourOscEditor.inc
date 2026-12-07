@@ -393,6 +393,7 @@
             liveKeyboard->mouseDown(event);
         };
         liveKeyboardToggle->triggerClick();
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
         if (!check(liveKeyboard->isVisible(), "audition keyboard overlay toggles open"))
             return false;
         gui.record();
@@ -441,6 +442,7 @@
         if (!check(muted < 0.00001f && render(20) > 0.001f, "audition expression sends CC11 into the hosted graph"))
             return false;
         liveKeyboardToggle->triggerClick();
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
         if (!check(!liveKeyboard->isVisible() && render(90) < 0.00001f && transport.isRecording(),
                    "closing the audition overlay releases notes without stopping recording"))
             return false;
