@@ -63,3 +63,7 @@ The live Tracktion ClickNode generates metronome and count-in audio downstream o
 | Future Mixer | Shared control style | Vertical |
 
 Shared drawing preserves each native control's range, default, mapping, editing guards and Undo behavior. The Inspector uses individual effect rows for the chain, with gray bypassed rows and persistent selection highlighting. The Effects Editor uses one header row, with preset selection and Save centered and a slow yellow flash for bypass. Meter drawing shares the 0 dBFS mark, peak conventions and overload latch. Timeline rows retain their existing bounds. [CB1 retest](testing/wf5b-batch1-cb1.md)
+
+## Four Oscillator
+
+The v0.26.5 branch extends Tracktion's existing `4osc` plugin. The insertion path marks new instrument states explicitly and keeps legacy projects on their original sound path. New instances share the existing oscillator, envelope and filter code with a prepared voice pool, instrument-wide modulation and raw stereo metering. The renderer uses atomic route and discrete-control snapshots so the editor can bind without accessing voices. [B1 synthesis and MIDI contract](specifications/v0.26.5-4osc-b1.md) · [Qualification](4osc/b1-qualification.md)

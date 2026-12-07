@@ -1,6 +1,6 @@
 # SimpleDAW v0.26.5 — A02 technical investigation
 
-**Status:** Source investigation complete. Owner and design reviewer review and explicit authorization are required before implementation. [A01 decisions](../specifications/v0.26.5-4osc-a01.md) · [Requirement matrix](a02-feasibility-matrix.md) · [Development and verification plan](development-plan.md)
+**Status:** Source investigation complete. The owner and design reviewer subsequently approved A02 and authorized B1 in [A03](../specifications/v0.26.5-4osc-a03.md). [A01 decisions](../specifications/v0.26.5-4osc-a01.md) · [Requirement matrix](a02-feasibility-matrix.md) · [Development and verification plan](development-plan.md)
 
 ## Accepted starting point
 

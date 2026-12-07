@@ -1,0 +1,61 @@
+Test project /workspace/scratch/b1-build
+      Start  1: soundfont_renderer
+ 1/26 Test  #1: soundfont_renderer ...............***Skipped   0.00 sec
+      Start  2: soundfont_application
+ 2/26 Test  #2: soundfont_application ............***Skipped   0.01 sec
+      Start  3: drum_voices
+ 3/26 Test  #3: drum_voices ......................   Passed    0.00 sec
+      Start  4: project_round_trip
+ 4/26 Test  #4: project_round_trip ...............   Passed    0.79 sec
+      Start  5: main_gui
+ 5/26 Test  #5: main_gui .........................   Passed    0.33 sec
+      Start  6: gui_corrections
+ 6/26 Test  #6: gui_corrections ..................   Passed    4.31 sec
+      Start  7: universal_actions
+ 7/26 Test  #7: universal_actions ................   Passed    4.59 sec
+      Start  8: direct_editing
+ 8/26 Test  #8: direct_editing ...................   Passed    0.46 sec
+      Start  9: effects_foundation
+ 9/26 Test  #9: effects_foundation ...............   Passed    9.53 sec
+      Start 10: midi_import
+10/26 Test #10: midi_import ......................   Passed    0.32 sec
+      Start 11: midi_inspector
+11/26 Test #11: midi_inspector ...................   Passed    1.23 sec
+      Start 12: inspector_loop
+12/26 Test #12: inspector_loop ...................   Passed    0.31 sec
+      Start 13: inspector_clone
+13/26 Test #13: inspector_clone ..................   Passed    0.31 sec
+      Start 14: inspector_effects
+14/26 Test #14: inspector_effects ................   Passed    0.33 sec
+      Start 15: audio_overlap
+15/26 Test #15: audio_overlap ....................   Passed    1.75 sec
+      Start 16: effects_editor
+16/26 Test #16: effects_editor ...................   Passed    2.44 sec
+      Start 17: batch2_effects
+17/26 Test #17: batch2_effects ...................   Passed    2.64 sec
+      Start 18: combined_effects
+18/26 Test #18: combined_effects .................   Passed    3.89 sec
+      Start 19: wf5c_pilot
+19/26 Test #19: wf5c_pilot .......................   Passed    2.03 sec
+      Start 20: wf5c3_amplifiers
+20/26 Test #20: wf5c3_amplifiers .................   Passed    4.15 sec
+      Start 21: wf5c5_modulation
+21/26 Test #21: wf5c5_modulation .................   Passed    2.80 sec
+      Start 22: wf5c6b1_rat
+22/26 Test #22: wf5c6b1_rat ......................   Passed    4.28 sec
+      Start 23: drum_grid
+23/26 Test #23: drum_grid ........................   Passed    3.01 sec
+      Start 24: drum_master
+24/26 Test #24: drum_master ......................   Passed    8.84 sec
+      Start 25: device_setup
+25/26 Test #25: device_setup .....................   Passed    1.49 sec
+      Start 26: piano_roll
+26/26 Test #26: piano_roll .......................   Passed    0.56 sec
+
+100% tests passed, 0 tests failed out of 26
+
+Total Test time (real) =  60.42 sec
+
+The following tests did not run:
+	  1 - soundfont_renderer (Skipped)
+	  2 - soundfont_application (Skipped)

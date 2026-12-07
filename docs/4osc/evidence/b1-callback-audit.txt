@@ -1,0 +1,10 @@
+4OSC RT 1 osc / 1 note / 0 LFO / 1 track: 1 alloc / 0 free / 2307 lock calls
+4OSC RT 4 osc / 1 note / 0 LFO / 1 track: 1 alloc / 0 free / 2307 lock calls
+4OSC RT 4 osc / 4 note / 0 LFO / 1 track: 1 alloc / 0 free / 2316 lock calls
+4OSC RT 4 osc / 8 note / 0 LFO / 1 track: 1 alloc / 0 free / 2328 lock calls
+4OSC RT 4 osc / 16 note / 0 LFO / 1 track: 2 alloc / 0 free / 2352 lock calls
+4OSC RT 4 osc / 16 note / 1 LFO / 1 track: 2 alloc / 0 free / 2352 lock calls
+4OSC RT 4 osc / 16 note / 2 LFO / 1 track: 2 alloc / 0 free / 2352 lock calls
+4OSC RT 4 osc / 16 note / 0 LFO / 4 track: 8 alloc / 0 free / 9408 lock calls
+4OSC RT 4 osc / 16 note / 1 LFO / 4 track: 8 alloc / 0 free / 9408 lock calls
+4OSC RT 4 osc / 16 note / 2 LFO / 4 track: 8 alloc / 0 free / 9408 lock calls
