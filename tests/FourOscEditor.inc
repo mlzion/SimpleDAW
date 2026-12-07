@@ -320,7 +320,7 @@
         if (!check(reopened && editableFourOsc(gui.trackForID(secondID)) && reopened->getRoutes()[0].enabled
                    && reopened->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
                    && reopened->getRoutes()[1].destination == simpledaw::fourOsc::Destination::pan
-                   && reopened->getRoutes()[1].oscillatorMask == 2
+                   && reopened->getRoutes()[1].oscillatorMask == 13
                    && reopened->oscParams[0]->tune->getCurrentValue() == 7
                    && reopened->oscParams[1]->tune->getCurrentValue() == -5
                    && reopened->lfoParams[1]->rate->getCurrentValue() == 3.0f,
