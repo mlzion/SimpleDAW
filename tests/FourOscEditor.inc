@@ -115,6 +115,14 @@
             return false;
         activate("four-osc-node-filter");
         auto* filterCutoff = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-per-voice-filter-cutoff"));
+        for (auto* component = static_cast<ju::Component*>(filterCutoff); component; component = component->getParentComponent())
+            std::fprintf(stderr, "B2R1 filter ancestor: id=%s name=%s visible=%d bounds=%d,%d,%d,%d\n",
+                component->getComponentID().toRawUTF8(), component->getName().toRawUTF8(), component->isVisible(),
+                component->getBounds().getX(), component->getBounds().getY(), component->getWidth(), component->getHeight());
+        for (auto* component = static_cast<ju::Component*>(wave); component; component = component->getParentComponent())
+            std::fprintf(stderr, "B2R1 osc1 ancestor: id=%s name=%s visible=%d bounds=%d,%d,%d,%d\n",
+                component->getComponentID().toRawUTF8(), component->getName().toRawUTF8(), component->isVisible(),
+                component->getBounds().getX(), component->getBounds().getY(), component->getWidth(), component->getHeight());
         if (!check(filterCutoff && filterCutoff->getParentComponent()->isVisible() && meter->isShowing()
                    && masterLevel->getParentComponent()->isVisible()
                    && !wave->getParentComponent()->isVisible(),
