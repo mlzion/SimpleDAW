@@ -103,11 +103,8 @@
             return false;
         auto* oscTwoTune = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-oscillator-2-tune"));
         const bool oscTwoSelected = activate("four-osc-selector-2");
-        std::fprintf(stderr, "B2R1 osc2 selector: selected=%d found=%d visible=%d showing=%d parent=%s\n",
-                     oscTwoSelected, oscTwoTune != nullptr, oscTwoTune && oscTwoTune->isVisible(),
-                     oscTwoTune && oscTwoTune->isShowing(), oscTwoTune && oscTwoTune->getParentComponent()
-                        ? oscTwoTune->getParentComponent()->getName().toRawUTF8() : "none");
-        if (!check(oscTwoSelected && oscTwoTune && oscTwoTune->isShowing(),
+        if (!check(oscTwoSelected && oscTwoTune && oscTwoTune->getParentComponent()
+                   && oscTwoTune->getParentComponent()->isVisible(),
                    "four oscillator selectors share the same editing area"))
             return false;
         oscTwoTune->setValue(-5, ju::sendNotificationSync);
@@ -125,7 +122,9 @@
         auto* lfoOneRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-1-rate"));
         activate("four-osc-lfo-selector-2");
         auto* lfoTwoRate = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-global-lfo-2-rate"));
-        if (!check(lfoOneRate && lfoTwoRate && !lfoOneRate->isShowing() && lfoTwoRate->isShowing(),
+        if (!check(lfoOneRate && lfoTwoRate && lfoOneRate->getParentComponent() && lfoTwoRate->getParentComponent()
+                   && !lfoOneRate->getParentComponent()->isVisible()
+                   && lfoTwoRate->getParentComponent()->isVisible(),
                    "global LFO selector shares a common editing panel"))
             return false;
         lfoTwoRate->setValue(3.0, ju::sendNotificationSync);
