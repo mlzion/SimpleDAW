@@ -1,0 +1,13 @@
+build,path,edit,block,instances,lfos,allocations,releases,lock_calls
+base,direct,1,128,4,2,28,4,31296
+base,direct,1,256,4,2,28,4,145984
+base,direct,1,512,4,2,28,4,114240
+base,graph,1,128,4,2,93,29,34760
+base,graph,1,256,4,2,93,29,154568
+base,graph,1,512,4,2,93,29,117704
+b1,direct,1,128,4,2,8,0,3648
+b1,direct,1,256,4,2,8,0,8768
+b1,direct,1,512,4,2,8,0,3648
+b1,graph,1,128,4,2,73,25,7112
+b1,graph,1,256,4,2,73,25,17352
+b1,graph,1,512,4,2,73,25,7112

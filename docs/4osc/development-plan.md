@@ -7,13 +7,14 @@ The owner and design reviewer approved A02 and authorized B1. The [A03 closure](
 | Batch | Dependencies and deliverables | Relative complexity and exit |
 | --- | --- | --- |
 | B1 — Synth architecture, state and MIDI behavior | Accepted CB3 application tree and approved A02 decisions. Keep `4osc`, add versioned new-state behavior, fixed voices/routing and controller behavior, prove dry output, qualify legacy preserves and expose reusable parameter/monitoring interfaces. | High. DSP and old-project behavior have the largest regression exposure. Exit on headless wave, filter, phase, voice/MIDI, state and export tests plus callback profiling of zero, one and two LFOs. |
+| B1Q — Engine qualification | Approved B1 architecture. Repeat accepted and branch callback measurements, expand DSP and legacy/mechanical verification, rerun SoundFont regressions, and deliver dry auditions. | Exit at design review with measured limitations, proposed thresholds and a B2 readiness recommendation. |
 | B2 — Schematic editor and performance interaction | B1 parameter and routing contract. Bind editor via Inspector and track lifecycle, include audition keyboard, existing slider/meter styles, overflow behavior and accurate routing/response display. Include R18 across applicable editors. | High. Host/focus and lifecycle are the main risks. Exit on interaction verification at target and narrow sizes, routing parity, title renaming and active transport. Optional live indicators require separate performance evidence. |
 | B3 — Factory patches and preset management | B1 state schema and B2 audition workflow. Prepare the 40-patch catalog, typed user snapshots, favorites, factory protection and R19 across applicable preset-capable editors. | Medium code complexity with substantial musical review. Exit on catalog inventory/validation, level and distinctness audition, file/preference failure tests and project independence. |
 | B4 — Integration, regression and owner acceptance | B1–B3 complete. Run the agreed platform, device and test scope, document any deferred observations and publish the exact source-paired candidate under release rules after separate authorization. | Medium integration complexity. Exit after formal owner acceptance of the identified package and checksums, followed by separate closure/merge authorization. |
 
 Move MIDI engine behavior into B1 so live, recorded and offline response share one contract. Keep on-screen controls and audition interaction in B2. The original sequence otherwise stands. Keep WF3C controller overdubbing and VST3 outside the phase.
 
-[B1 qualification](b1-qualification.md) records the baseline, hosted comparison, audition generation and open checks for the design review. The [B1 contract](../specifications/v0.26.5-4osc-b1.md#b2-binding) gives the editor handoff.
+[B1 qualification](b1-qualification.md) records the initial baseline and handoff. [B1Q qualification](b1q-qualification.md) records the repeated measurements, corrections and remaining checks. The [B1 contract](../specifications/v0.26.5-4osc-b1.md#b2-binding) gives the editor handoff.
 
 ## Risk and verification gates
 

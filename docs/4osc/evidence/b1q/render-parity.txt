@@ -1,0 +1,4 @@
+B1Q offline/direct block 256 max difference 0.00000000
+B1Q offline/direct block 512 max difference 0.00000000
+B1Q project graph block 256 max difference 0.00000000 residual -316.573 dBc
+B1Q project graph block 512 max difference 0.00000000 residual -316.573 dBc
