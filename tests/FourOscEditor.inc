@@ -81,7 +81,7 @@
         auto* depth = dynamic_cast<ju::Slider*>(find(find, *editor, "Depth"));
         auto* meter = dynamic_cast<LevelMeter*>(find(find, *editor, "Post-master L/R"));
         auto* keyboard = dynamic_cast<ju::MidiKeyboardComponent*>(find(find, *editor, "4OSC audition keyboard"));
-        auto* masterLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-master-output-master-level"));
+        auto* masterLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-output-strip-master-level"));
         if (!check(wave && tune && destination && enabled && depth && meter && meter->channels == 2 && keyboard
                    && masterLevel && wave->isVisible() && meter->isVisible() && masterLevel->isVisible()
                    && !keyboard->isVisible(),
@@ -157,6 +157,12 @@
                    && synth->getRoutes()[1].oscillatorMask == 2
                    && lfoTwoNode && lfoTwoNode->getButtonText().contains("Pan"),
                    "LFO 2 assignment does not change the LFO 1 cutoff route"))
+            return false;
+        activate("four-osc-node-master-output");
+        auto* masterPanelLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor,
+            "four-osc-control-master-output-master-level"));
+        if (!check(masterPanelLevel && masterPanelLevel->isVisible() && masterLevel->isVisible(),
+                   "master output block opens its level control while the permanent output strip remains visible"))
             return false;
         activate("four-osc-node-oscillators");
         enabled->setSelectedId(2, ju::sendNotificationSync);

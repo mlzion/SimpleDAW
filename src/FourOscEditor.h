@@ -152,7 +152,7 @@ public:
             lfoSelect[size_t(i)].onClick = [this, i] { selectLfo(i); };
             addAndMakeVisible(lfoSelect[size_t(i)]);
         }
-        for (auto* card : {&mix, &filter, &filterEnv, &ampEnv, &output, &midi, &masterCard, &lfo[0], &lfo[1]})
+        for (auto* card : {&mix, &filter, &filterEnv, &ampEnv, &output, &midi, &masterCard, &masterOutputPanel, &lfo[0], &lfo[1]})
             addAndMakeVisible(*card);
         mix.title = "Stereo sum";
         mix.annotation = "Osc 1-4\nL + R";
@@ -160,13 +160,10 @@ public:
         filterEnv.title = "Filter ADSR";
         ampEnv.title = "Amplitude ADSR";
         output.title = "Amplifier";
-        masterCard.title = "Master output";
-        masterCard.annotation = "The final stereo output level is always available below.";
-        masterHint.setText("Master level and stereo output metering stay visible in the output strip.", ju::dontSendNotification);
-        masterHint.setFont(ju::FontOptions(22.0f, ju::Font::bold));
-        masterHint.setJustificationType(ju::Justification::centred);
-        masterHint.setColour(ju::Label::textColourId, ju::Colour(0xffd5e1e8));
-        addChildComponent(masterHint);
+        masterCard.title = "Output strip";
+        masterCard.annotation = "Master level and stereo output metering stay visible below.";
+        masterOutputPanel.title = "Master output";
+        masterOutputPanel.annotation = "Final output gain before the stereo meters.";
         midi.title = "MIDI performance";
         for (int i = 0; i < 4; ++i)
         {
@@ -214,6 +211,7 @@ public:
         bindEnvelope(ampEnv, synth.ampAttack, synth.ampDecay, synth.ampSustain, synth.ampRelease);
         addParameter(output, "Amp velocity", synth.ampVelocity, "%", 1);
         addParameter(masterCard, "Master level", synth.masterLevel, " dB", 0.1);
+        addParameter(masterOutputPanel, "Master level", synth.masterLevel, " dB", 0.1);
         choice(midi, "Voice mode", {"Poly (16)", "Mono"},
             [&] { return synth.voiceModeValue.get() == 2 ? 0 : 1; },
             [&](int mode) { synth.voiceModeValue = mode == 0 ? 2 : 1; });
@@ -310,7 +308,6 @@ public:
         editingPanel.setBounds(workspace.reduced(12, 2));
         layoutDiagram();
         layoutEditingPanel();
-        masterHint.setBounds(editingPanel.getBounds().reduced(24, 24));
         if (showKeyboard)
         {
             auto overlay = editingPanel.getBounds().reduced(20, 50);
@@ -457,7 +454,7 @@ private:
         lfo[1].setVisible(node == Node::lfo2);
         midi.setVisible(node == Node::midi);
         output.setVisible(node == Node::amplifier);
-        masterHint.setVisible(node == Node::masterOutput);
+        masterOutputPanel.setVisible(node == Node::masterOutput);
         layoutEditingPanel();
         repaint();
     }
@@ -491,7 +488,7 @@ private:
             case Node::mixer: mix.setBounds(bounds); break;
             case Node::filter: filter.setBounds(bounds); break;
             case Node::amplifier: output.setBounds(bounds); break;
-            case Node::masterOutput: break;
+            case Node::masterOutput: masterOutputPanel.setBounds(bounds); break;
             case Node::filterAdsr: filterEnv.setBounds(bounds); break;
             case Node::amplitudeAdsr: ampEnv.setBounds(bounds); break;
             case Node::lfo1:
@@ -503,13 +500,12 @@ private:
             case Node::midi: midi.setBounds(bounds); break;
             case Node::count: break;
         }
-        for (auto* card : {&mix, &filter, &filterEnv, &ampEnv, &output, &midi})
+        for (auto* card : {&mix, &filter, &filterEnv, &ampEnv, &output, &midi, &masterOutputPanel})
             if (card->isVisible()) card->setBounds(bounds);
         for (auto* card : {&lfo[0], &lfo[1]})
             if (card->isVisible()) card->setBounds(bounds.withTrimmedTop(44));
         if (selectedNode == Node::oscillators)
             oscillators[size_t(selectedOscillator)].setBounds(bounds.withTrimmedTop(44));
-        masterHint.setVisible(selectedNode == Node::masterOutput);
         for (size_t i = 0; i < oscSelect.size(); ++i)
             oscSelect[i].setVisible(selectedNode == Node::oscillators);
         for (size_t i = 0; i < lfoSelect.size(); ++i)
@@ -958,11 +954,11 @@ private:
     Send sendMidi;
     EffectParameterStyle style;
     ju::Label title;
-    ju::Label trackName, masterHint {"Master level and stereo output metering stay visible in the output strip."};
+    ju::Label trackName;
     ju::TextButton close {"Close"}, reset {"Reset clip"}, presetPlaceholder, keyboardToggle;
     ju::Component diagram, editingPanel;
     std::array<Card, 4> oscillators;
-    Card mix, filter, filterEnv, ampEnv, output, midi, masterCard;
+    Card mix, filter, filterEnv, ampEnv, output, midi, masterCard, masterOutputPanel;
     Card lfo[2];
     std::array<ju::TextButton, 4> oscSelect;
     std::array<ju::TextButton, 2> lfoSelect;
