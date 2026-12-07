@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include <JuceHeader.h>
+#include <tracktion_engine/playback/graph/tracktion_TracktionEngineNode.h>
+#include <tracktion_engine/playback/graph/tracktion_EditNodeBuilder.h>
+#include <tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h>
 #include "MidiPlaybackNotes.h"
 #include "LinuxAudioStartup.h"
 #include <memory>
@@ -134,6 +137,8 @@ bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
 }
 
 #include "../tests/FourOscBenchmark.inc"
+#include "../tests/FourOscQualificationBenchmark.inc"
+#include "../tests/FourOscQualificationDsp.inc"
 
 bool exportWave(te::Edit& edit, const ju::File& destination)
 {
@@ -1167,7 +1172,7 @@ public:
             command == "--soundfont-test" ||
 #endif
             command == "--smoke-test" || command == "--gui-test"
-            || command == "--4osc-benchmark" || command == "--4osc-benchmark-b1" || command == "--4osc-test"
+            || command == "--4osc-qualify-dsp" || command == "--4osc-qualify-benchmark" || command == "--4osc-benchmark" || command == "--4osc-benchmark-b1" || command == "--4osc-test"
             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
             || command == "--batch2-effects-test"
@@ -1208,7 +1213,11 @@ public:
         if (testing)
         {
             bool passed = false;
-            if (command == "--4osc-benchmark" || command == "--4osc-benchmark-b1")
+            if (command == "--4osc-qualify-dsp")
+                passed = runFourOscQualificationDsp(*engine);
+            else if (command == "--4osc-qualify-benchmark")
+                passed = runFourOscQualificationBenchmark(*engine);
+            else if (command == "--4osc-benchmark" || command == "--4osc-benchmark-b1")
                 passed = runFourOscBenchmark(*engine, command.endsWith("-b1"));
             else if (command == "--4osc-test")
                 passed = runFourOscSynthesisTest(*engine);

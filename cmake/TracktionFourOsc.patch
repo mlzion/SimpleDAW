@@ -86,7 +86,7 @@
      void applyEffects (juce::AudioBuffer<float>& buffer);
 --- a/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
 +++ b/modules/tracktion_engine/plugins/effects/tracktion_FourOscPlugin.cpp
-@@ -279,6 +279,18 @@
+@@ -279,11 +279,27 @@
  };
 
  //==============================================================================
@@ -105,7 +105,16 @@
  class FourOscVoice : public juce::MPESynthesiserVoice
  {
  public:
-@@ -292,7 +304,11 @@
+     FourOscVoice (FourOscPlugin& s) : synth (s)
+     {
++        if (synth.usesVersionedState)
++            for (auto& oscillator : oscillators)
++                oscillator.enableExtendedPitchBands();
++
+         for (auto p : synth.getAutomatableParameters())
+             smoothers[p] = {};
+     }
+@@ -292,7 +308,11 @@
      {
          if (isPlaying)
          {
@@ -118,7 +127,7 @@
              {
                  activeNote.setTargetValue (currentlyPlayingNote.initialNote);
 
-@@ -338,8 +354,22 @@
+@@ -338,8 +358,22 @@
              filterL2.reset();
              filterR2.reset();
 
@@ -143,7 +152,7 @@
 
              filterFrequencySmoother.snapToValue();
 
-@@ -384,6 +414,7 @@
+@@ -384,6 +418,7 @@
              lfo1.setSampleRate (newRate);
              lfo2.setSampleRate (newRate);
 
@@ -151,7 +160,7 @@
              lastLegato = paramValue (synth.legato);
              activeNote.reset (newRate, paramValue (synth.legato) / 1000.0f);
              filterFrequencySmoother.reset (newRate, 0.05f);
-@@ -427,15 +458,18 @@
+@@ -427,15 +462,18 @@
          renderBuffer.applyGain (velocityGain);
 
          // Apply filter
@@ -175,7 +184,7 @@
 
                  filterL2.processSamples (renderBuffer.getWritePointer (0), numSamples);
                  filterR2.processSamples (renderBuffer.getWritePointer (1), numSamples);
-@@ -444,6 +478,20 @@
+@@ -444,6 +482,20 @@
 
          // Apply ADSR
          ampAdsr.applyEnvelopeToBuffer (renderBuffer, 0, numSamples);
@@ -196,7 +205,7 @@
 
          // Add to output
          if (outputBuffer.getNumChannels() == 1)
-@@ -505,76 +553,104 @@
+@@ -505,76 +557,104 @@
 
      void updateParams (int numSamples)
      {
@@ -369,7 +378,7 @@
 
          ampAdsr.setParameters ({
              paramValue (synth.ampAttack),
-@@ -592,7 +668,7 @@
+@@ -592,7 +672,7 @@
              paramValue (synth.filterRelease)
          });
 
@@ -378,7 +387,7 @@
          float filterEnv = filterAdsr.getEnvelopeValue();
          float filterSens = paramValue (synth.filterVelocity) / 100.0f;
          filterSens = currentlyPlayingNote.noteOnVelocity.asUnsignedFloat() * filterSens + 1.0f - filterSens;
-@@ -609,6 +685,8 @@
+@@ -609,6 +689,8 @@
          float freqNote = paramValue (synth.filterFreq);
          freqNote += (currentlyPlayingNote.initialNote - 60) * paramValue (synth.filterKey) / 100.0f;
          freqNote += filterEnv * (paramValue (synth.filterAmount) * 137);
@@ -387,7 +396,7 @@
 
          filterFrequencySmoother.setValue (freqNote / 135.076232f);
          if (snapAllValues)
-@@ -617,11 +695,13 @@
+@@ -617,11 +699,13 @@
          freqNote = filterFrequencySmoother.getCurrentValue() * 135.076232f;
          filterFrequencySmoother.process (numSamples);
 
@@ -404,7 +413,7 @@
 
          if (type != 0)
          {
-@@ -662,18 +742,37 @@
+@@ -662,18 +746,37 @@
          int idx = 0;
          for (auto& o : oscillators)
          {
@@ -453,7 +462,7 @@
 
              idx++;
          }
-@@ -701,7 +800,7 @@
+@@ -701,7 +804,7 @@
          if (smoothItr == smoothers.end())
              return param->getCurrentValue();
 
@@ -462,7 +471,7 @@
          if (modItr == synth.modMatrix.end() || ! modItr->second.isModulated())
          {
              smoothItr->second.setValue (param->getCurrentNormalisedValue());
-@@ -737,6 +836,11 @@
+@@ -737,6 +840,11 @@
      }
 
      FourOscPlugin& synth;
@@ -474,7 +483,7 @@
 
      juce::AudioBuffer<float> renderBuffer {2, 512};
      MultiVoiceOscillator oscillators[4];
-@@ -781,10 +885,16 @@
+@@ -781,10 +889,16 @@
          return juce::Identifier (i.toString() + juce::String (num)).toString();
      };
 
@@ -494,7 +503,7 @@
      detune      = plugin.addParam (paramID (IDs::detune, oscNum), TRANS("Detune") + " " + juce::String (oscNum), {0.0f, 0.5f});
      spread      = plugin.addParam (paramID (IDs::spread, oscNum), TRANS("Spread") + " " + juce::String (oscNum), {-100.0f, 100.0f}, "%");
      pan         = plugin.addParam (paramID (IDs::pan, oscNum), TRANS("Pan") + " " + juce::String (oscNum), {-1.0f, 1.0f});
-@@ -792,6 +902,8 @@
+@@ -792,6 +906,8 @@
 
  void FourOscPlugin::OscParams::attach()
  {
@@ -503,7 +512,7 @@
      tune->attachToCurrentValue (tuneValue);
      fineTune->attachToCurrentValue (fineTuneValue);
      level->attachToCurrentValue (levelValue);
-@@ -803,6 +915,8 @@
+@@ -803,6 +919,8 @@
 
  void FourOscPlugin::OscParams::detach()
  {
@@ -512,7 +521,7 @@
      tune->detachFromCurrentValue();
      fineTune->detachFromCurrentValue();
      level->detachFromCurrentValue();
-@@ -833,7 +947,7 @@
+@@ -833,7 +951,7 @@
          return juce::Identifier (i.toString() + juce::String (num)).toString();
      };
 
@@ -521,7 +530,7 @@
      depth       = plugin.addParam (paramID (IDs::lfoDepth, lfoNum), TRANS("Depth") + " " + juce::String (lfoNum), {0.0f, 1.0f});
  }
 
-@@ -892,7 +1006,13 @@
+@@ -892,7 +1010,13 @@
  }
 
  //==============================================================================
@@ -536,7 +545,7 @@
  {
      auto um = getUndoManager();
 
-@@ -903,12 +1023,22 @@
+@@ -903,12 +1027,22 @@
 
      setVoiceStealingEnabled (true);
 
@@ -561,7 +570,7 @@
 
      // Amp
      ampAttackValue.referTo (state, IDs::ampAttack, um, 0.1f);
-@@ -947,7 +1077,7 @@
+@@ -947,7 +1081,7 @@
      filterDecay     = addParam ("filterDecay",      TRANS("Filter Decay"),      {0.0f, 60.0f, 0.0f, 0.2f});
      filterSustain   = addParam ("filterSustain",    TRANS("Filter Sustain"),    {0.0f, 100.0f}, "%");
      filterRelease   = addParam ("filterRelease",    TRANS("Filter Release"),    {0.0f, 60.0f, 0.0f, 0.2f});
@@ -570,7 +579,7 @@
      filterResonance = addParam ("filterResonance",  TRANS("Filter Resonance"),  {0.0f, 100.0f}, "%");
      filterAmount    = addParam ("filterAmount",     TRANS("Filter Amount"),     {-1.0f, 1.0f});
      filterKey       = addParam ("filterKey",        TRANS("Filter Key"),        {0.0f, 100.0f}, "%");
-@@ -1026,11 +1156,11 @@
+@@ -1026,11 +1160,11 @@
 
      // Master
      voiceModeValue.referTo (state, IDs::voiceMode, um, 2);
@@ -586,7 +595,7 @@
      masterLevel     = addParam ("masterLevel",      TRANS("Level"),     {-100.0f, 0.0f, 0.0f, 4.0f});
 
      legato->attachToCurrentValue (legatoValue);
-@@ -1053,10 +1183,18 @@
+@@ -1053,10 +1187,18 @@
      // Setup text functions
      setupTextFunctions();
 
@@ -609,7 +618,7 @@
  }
 
  FourOscPlugin::~FourOscPlugin()
-@@ -1283,6 +1421,13 @@
+@@ -1283,6 +1425,13 @@
  {
      Plugin::valueTreePropertyChanged (v, i);
 
@@ -623,7 +632,7 @@
      if (v.hasType (IDs::PLUGIN))
      {
          if (i == IDs::voiceMode
-@@ -1344,9 +1489,26 @@
+@@ -1344,9 +1493,26 @@
              triggerAsyncUpdate();
  }
 
@@ -653,7 +662,7 @@
  }
 
  void FourOscPlugin::handleAsyncUpdate()
-@@ -1392,6 +1554,12 @@
+@@ -1392,6 +1558,12 @@
 
  void FourOscPlugin::flushPluginStateToValueTree()
  {
@@ -666,7 +675,7 @@
      juce::ScopedValueSetter<bool> svs (flushingState, true);
 
      auto um = getUndoManager();
-@@ -1427,6 +1595,21 @@
+@@ -1427,6 +1599,21 @@
  {
      setCurrentPlaybackSampleRate (info.sampleRate);
 
@@ -688,7 +697,7 @@
      reverb.setSampleRate (info.sampleRate);
      delay->setSampleRate (info.sampleRate);
      chorus->setSampleRate (info.sampleRate);
-@@ -1446,17 +1629,26 @@
+@@ -1446,17 +1633,26 @@
  //==============================================================================
  void FourOscPlugin::reset()
  {
@@ -717,7 +726,7 @@
 
      if (fc.destBuffer != nullptr)
      {
-@@ -1514,6 +1706,224 @@
+@@ -1514,6 +1710,224 @@
          for (int ch = 2; ch < fc.destBuffer->getNumChannels(); ch++)
              fc.destBuffer->clear (ch, fc.bufferStartSample, fc.bufferNumSamples);
      }
@@ -942,7 +951,7 @@
  }
 
  void FourOscPlugin::applyToBuffer (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
-@@ -1607,6 +2017,17 @@
+@@ -1607,6 +2021,17 @@
 
      for (auto p : modEnvParams)
          p->restorePluginStateFromValueTree (v);
@@ -962,26 +971,112 @@
      if (mm.isValid())
 --- a/modules/tracktion_engine/utilities/tracktion_Oscillators.h
 +++ b/modules/tracktion_engine/utilities/tracktion_Oscillators.h
-@@ -89,6 +89,7 @@
+@@ -28,6 +28,7 @@
+     juce::OwnedArray<juce::dsp::LookupTableTransform<float>> triangleFunctions, sawUpFunctions, sawDownFunctions;
+
+     const int tablePerNumNotes = 3;
++    int legacyTableCount = 0;
+
+ private:
+     BandlimitedWaveLookupTables (double sampleRate, int tableSize);
+@@ -53,6 +54,7 @@
+
+     void start();
+     void start (float p)            { phase = p;        }
++    void enableExtendedPitchBands() { extendedPitchBands = true; }
+
+     void setSampleRate (double sr);
+     void setWave (Waves w)          { wave  = w;        }
+@@ -72,7 +74,10 @@
+                         const juce::OwnedArray<juce::dsp::LookupTableTransform<float>>& tableSet);
+
+     //==============================================================================
++    int getTableIndex (int numTables) const noexcept;
++
+     Waves wave = sine;
++    bool extendedPitchBands = false;
+     float phase = 0, gain = 1, note = 69, pulseWidth = 0.5;
+     double sampleRate = 44100.0;
+
+@@ -89,6 +94,8 @@
      MultiVoiceOscillator (int maxVoices = 8);
 
      void start();
 +    void start (float phase);
++    void enableExtendedPitchBands();
      void setSampleRate (double sr);
      void setWave (Oscillator::Waves w);
      void setNote (float n);
 --- a/modules/tracktion_engine/utilities/tracktion_Oscillators.cpp
 +++ b/modules/tracktion_engine/utilities/tracktion_Oscillators.cpp
-@@ -214,6 +214,12 @@
+@@ -124,6 +124,12 @@
      }
  }
 
++int Oscillator::getTableIndex (int numTables) const noexcept
++{
++    const int lastIndex = (extendedPitchBands ? numTables : lookupTables->legacyTableCount) - 1;
++    return juce::jlimit (0, lastIndex, int ((note - 0.5f) / lookupTables->tablePerNumNotes));
++}
++
+ void Oscillator::processLookup (juce::AudioBuffer<float>& buffer, int startSample, int numSamples,
+                                 const juce::OwnedArray<juce::dsp::LookupTableTransform<float>>& tableSet)
+ {
+@@ -135,7 +141,7 @@
+     auto* channels = buffer.getArrayOfWritePointers();
+     const int numChannels = buffer.getNumChannels();
+
+-    int tableIndex = juce::jlimit (0, tableSet.size() - 1, int ((note - 0.5) / lookupTables->tablePerNumNotes));
++    const int tableIndex = getTableIndex (tableSet.size());
+
+     auto table = tableSet[tableIndex];
+     jassert (table != nullptr);
+@@ -165,7 +171,7 @@
+     auto* channels = buffer.getArrayOfWritePointers();
+     const int numChannels = buffer.getNumChannels();
+
+-    int tableIndex = juce::jlimit (0, lookupTables->sawUpFunctions.size() - 1, int ((note - 0.5) / lookupTables->tablePerNumNotes));
++    const int tableIndex = getTableIndex (lookupTables->sawUpFunctions.size());
+
+     auto saw1 = lookupTables->sawUpFunctions[tableIndex];
+     auto saw2 = lookupTables->sawDownFunctions[tableIndex];
+@@ -212,6 +218,18 @@
+         oscillators[i + 0]->start (phase);
+         oscillators[i + 1]->start (phase);
+     }
++}
++
 +void MultiVoiceOscillator::start (float phase)
 +{
 +    oscillators[0]->start (phase);
 +    oscillators[1]->start (phase);
 +}
 +
++void MultiVoiceOscillator::enableExtendedPitchBands()
++{
++    for (auto* oscillator : oscillators)
++        oscillator->enableExtendedPitchBands();
+ }
+
  void MultiVoiceOscillator::setSampleRate (double sr)
- {
-     for (auto o : oscillators)
+@@ -339,9 +357,17 @@
+
+     auto start = juce::Time::getCurrentTime();
+
+-    for (float note = tablePerNumNotes + 0.5f; note < 127; note += tablePerNumNotes)
+-    {
+-        const float freq = getMidiNoteInHertz (note);
++    const float highestVersionedNote = 69.0f + 12.0f * std::log2 (float (sr) * 0.45f / 440.0f);
++    const float tableLimit = std::max (127.0f, highestVersionedNote + tablePerNumNotes);
++    for (float note = tablePerNumNotes + 0.5f; note < tableLimit; note += tablePerNumNotes)
++    {
++        const bool legacyBand = note < 127.0f;
++        if (legacyBand)
++            ++legacyTableCount;
++
++        // The highest band must still contain the fundamental below Nyquist.
++        const float bandFrequency = getMidiNoteInHertz (note);
++        const float freq = legacyBand ? bandFrequency : std::min (bandFrequency, float (sr) * 0.49f);
+
+         triangleFunctions.add (new juce::dsp::LookupTableTransform<float> ([freq, sr] (float value)
+                                { return triangle (value, freq, sr); }, 0.0f, 1.0f, (size_t) tableSize));
