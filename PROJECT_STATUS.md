@@ -2,7 +2,7 @@
 
 **Accepted and closed** — v0.26.4 WF3B CB3, Linux x86-64, application `13b012fb7c48324479fcf32d120159086369873d`. The owner recorded 65 PASS, 0 FAIL and 1 UNVERIFIED (C10 aftertouch). The accepted application and reorganized documentation are integrated into `main` via [PR #54](https://github.com/mlzion/SimpleDAW/pull/54). The [v0.26.4 tag](https://github.com/mlzion/SimpleDAW/tree/v0.26.4) identifies the exact packaged source. [Closure and downloads](docs/acceptance/v0.26.4-wf3b-cb3.md)
 
-**Next development baseline** — Start every subsequent phase from the latest accepted `main`. Next phase is v0.26.5, covering the dedicated Four Oscillator editor and factory presets, R18 and R19. Following phases are MIDI Expression and controller overdubbing, then VST3 hosting. Start v0.26.5 after the owner approves the detailed synth specification and authorizes implementation. [Roadmap and decision gates](docs/MASTER_DEVELOPMENT_ROADMAP.md)
+**Next development baseline** — Workflow 2.0 recovery first; then MX0 Mixer integration, track management/editing, automation, finished song export and integrated workflow qualification. 4OSC v0.26.5 is suspended at `37f4d187818f05856f1c9c58b12f01ea4db72e2e` ([PR #55](https://github.com/mlzion/SimpleDAW/pull/55)); B2R2 unverified, B3 deferred. Preserve branch and accepted baseline. Mixer audit deferred until recovery is complete. Windows qualification deferred; Linux active.
 
 **Open qualification** — Aftertouch, physical audio/MIDI, direct hardware ALSA, the intermittent hosted count-in timing investigation, and Windows integration for the Linux development line. [Technical Issue Register](docs/TECHNICAL_ISSUE_REGISTER.md)
 
