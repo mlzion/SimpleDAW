@@ -128,14 +128,29 @@
             }
         };
         const auto waitForPatch = [&] {
+            const auto& display = *track->soundFontDisplay;
             for (int retry = 0; retry < 1000; ++retry)
             {
+                // The worker prepares the patch and the graph activates it on an
+                // audio block. Dispatch pending device and graph work between blocks.
                 render(1);
-                if (track->soundFontDisplay->active.load(std::memory_order_acquire)
-                    == track->soundFontDisplay->request.load(std::memory_order_acquire))
+                const auto request = display.request.load(std::memory_order_acquire);
+                if (request != 0 && display.active.load(std::memory_order_acquire) == request)
                     return true;
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                if (request != 0 && display.failed.load(std::memory_order_acquire) == request)
+                    break;
+                pump(2);
             }
+
+            const auto* context = gui.edit->getCurrentPlaybackContext();
+            std::fprintf(stderr, "WF3B: patch activation failed for bank %d program %d (request=%llu, active=%llu, "
+                         "failed=%llu, playback context=%d)\n",
+                         int(track->state.getProperty("simpleDawSoundFontBank", -1)),
+                         int(track->state.getProperty("simpleDawSoundFontProgram", -1)),
+                         static_cast<unsigned long long>(display.request.load(std::memory_order_acquire)),
+                         static_cast<unsigned long long>(display.active.load(std::memory_order_acquire)),
+                         static_cast<unsigned long long>(display.failed.load(std::memory_order_acquire)),
+                         static_cast<int>(context != nullptr));
             return false;
         };
         if (!waitForPatch())

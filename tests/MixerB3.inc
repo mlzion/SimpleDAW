@@ -43,7 +43,29 @@
                 wave->setEnabled(true);
         manager.deviceManager.dispatchPendingMessages();
         manager.dispatchPendingUpdates();
+
+        // Mirror testPlaybackOutput's device restart so the hosted callback is
+        // reopened and its message-thread preparation completes before playback.
+        auto& audioDevices = manager.deviceManager;
+        const auto setup = audioDevices.createStateXml();
+        if (!check(setup != nullptr, "stage 1: capture hosted audio device setup"))
+            return false;
+        audioDevices.closeAudioDevice();
+        const auto reopenError = audioDevices.initialise(parameters.inputChannels, parameters.outputChannels,
+                                                        setup.get(), false);
+        if (!reopenError.isEmpty())
+        {
+            std::fprintf(stderr, "Mixer B3: stage 1: reopen hosted device: %s\n", reopenError.toRawUTF8());
+            return false;
+        }
         ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        manager.dispatchPendingUpdates();
+        const auto* device = audioDevices.getCurrentAudioDevice();
+        if (!check(device && audioDevices.getCurrentAudioDeviceType() == "Hosted Device"
+                   && device->getActiveOutputChannels().countNumberOfSetBits() == 2
+                   && device->getCurrentBufferSizeSamples() == parameters.blockSize,
+                   "stage 1: confirm the active hosted stereo device and block size"))
+            return false;
 
         const auto directory = ju::File::getSpecialLocation(ju::File::tempDirectory)
             .getNonexistentChildFile("SimpleDAW-mixer-b3", {});
@@ -173,26 +195,34 @@
         gui.edit->dispatchPendingUpdatesSynchronously();
         transport.ensureContextAllocated();
         gui.pollMeters();
+        gui.seek(0.0, false);
+        const auto start = transport.getPosition();
         gui.play();
-        if (!check(transport.isPlaying(), "start hosted playback"))
-            return false;
-        if (!check(waitFor([&] { return leftDominant(*strip) && leftDominant(master); }),
-                   "R23/R24/R28 asymmetric stereo playback reaches track and output taps"))
+        if (!check(transport.isPlaying() && waitFor([&] {
+                return transport.isPlaying() && transport.getPosition() > start
+                    && block.getMagnitude(0, 0, block.getNumSamples()) > 0.01f
+                    && block.getMagnitude(1, 0, block.getNumSamples()) > 0.01f;
+            }), "stage 1: hosted transport advances and both output channels carry audio"))
         {
-            auto* context = gui.edit->getCurrentPlaybackContext();
-            const auto trackMeter = gui.meters.find(audio->itemID);
-            std::fprintf(stderr, "Mixer B3: position %.3f s, output %.4f/%.4f, track %.1f/%.1f dBFS (%d ch, audible=%d), "
-                         "Master %.1f/%.1f dBFS (%d ch, context=%d)\n",
-                         transport.getPosition().inSeconds(), block.getMagnitude(0, 0, block.getNumSamples()),
-                         block.getMagnitude(1, 0, block.getNumSamples()),
-                         strip->level.reading[0].level, strip->level.reading[1].level,
-                         trackMeter != gui.meters.end() ? trackMeter->second->client.getNumChannelsUsed() : 0,
-                         static_cast<int>(audio->shouldBePlayed()),
-                         master.level.reading[0].level, master.level.reading[1].level,
-                         gui.masterMixerMeter ? gui.masterMixerMeter->client.getNumChannelsUsed() : 0,
-                         static_cast<int>(context != nullptr));
+            const auto* context = gui.edit->getCurrentPlaybackContext();
+            const auto* head = context ? context->getNodePlayHead() : nullptr;
+            std::fprintf(stderr, "Mixer B3: position %.3f s, output %.4f/%.4f, transport playing=%d, graph playing=%d, "
+                         "count-in pending=%d, status=%s\n", transport.getPosition().inSeconds(),
+                         block.getMagnitude(0, 0, block.getNumSamples()), block.getMagnitude(1, 0, block.getNumSamples()),
+                         static_cast<int>(transport.isPlaying()), static_cast<int>(head && head->isPlaying()),
+                         static_cast<int>(gui.countInPending()), gui.status.getText().toRawUTF8());
             return false;
         }
+        const auto checkStereo = [&](const MixerStrip& channel, const char* message) {
+            const bool passed = waitFor([&] { return leftDominant(channel); });
+            if (!passed)
+                std::fprintf(stderr, "Mixer B3: %s level %.1f/%.1f dBFS\n", channel.name.toRawUTF8(),
+                             channel.level.reading[0].level, channel.level.reading[1].level);
+            return check(passed, message);
+        };
+        if (!checkStereo(*strip, "stage 2: R23/R28 track tap shows asymmetric stereo playback")
+            || !checkStereo(master, "stage 3: R24/R28 Master tap shows asymmetric stereo playback"))
+            return false;
         auto* context = gui.edit->getCurrentPlaybackContext();
         auto* shared = gui.meters.at(audio->itemID).get();
         if (!check(context && gui.masterMixerMeter && gui.masterMixerMeter->source.get() == &context->masterLevels,
@@ -214,7 +244,7 @@
         if (!check(waitFor([&] {
                 return master.level.reading[0].level <= -59 && master.level.reading[1].level > -36
                     && leftDominant(*strip);
-            }), "R24/R27 Master pan affects the output tap only"))
+            }), "stage 4: R24/R27 Master pan affects the output tap only"))
             return false;
         master.pan.setValue(0, ju::sendNotificationSync);
 
@@ -224,36 +254,27 @@
         if (!check(waitFor([&] {
                 const auto& lr = strip->level.reading;
                 return lr[0].level < trackLeft - 8 && lr[0].level > -40 && lr[1].level <= -59;
-            }), "R27 track fader and pan affect the stereo tap"))
+            }), "stage 4: R27 track fader and pan affect the stereo tap"))
             return false;
         const auto masterLeft = master.level.reading[0].level;
         master.volume.setValue(-12, ju::sendNotificationSync);
         if (!check(waitFor([&] {
                 return master.level.reading[0].level < masterLeft - 8 && master.level.reading[0].level > -50
                     && strip->level.reading[0].level > master.level.reading[0].level + 8;
-            }), "R24/R27 Master fader attenuates the output tap only"))
+            }), "stage 4: R24/R27 Master fader attenuates the output tap only"))
             return false;
 
         strip->controls[MixerStrip::mute].onClick();
-        if (!check(waitFor([&] { return silent(*strip) && silent(master); }), "R27 track mute settles to silence"))
+        if (!check(waitFor([&] { return silent(*strip) && silent(master); }), "stage 4: R27 track mute settles to silence"))
             return false;
         strip->controls[MixerStrip::mute].onClick();
         if (!check(waitFor([&] { return strip->level.reading[0].level > -40 && master.level.reading[0].level > -50; }),
-                   "R27 unmuting restores both taps before the solo check"))
+                   "stage 4: R27 unmuting restores both taps before the solo check"))
             return false;
         liveStrip->controls[MixerStrip::solo].onClick();
-        if (!check(waitFor([&] { return silent(*strip) && silent(master); }), "R27 another track's solo suppresses the channel"))
+        if (!check(waitFor([&] { return silent(*strip) && silent(master); }), "stage 4: R27 another track's solo suppresses the channel"))
             return false;
         liveStrip->controls[MixerStrip::solo].onClick();
-
-        master.volume.setValue(0, ju::sendNotificationSync);
-        drumStrip->pan.setValue(100, ju::sendNotificationSync);
-        gui.seek(14.0, false);
-        if (!check(waitFor([&] {
-                const auto& lr = drumStrip->level.reading;
-                return lr[0].level <= -59 && lr[1].level > -36 && master.level.reading[1].level > -36;
-            }), "R25/R34 panned Drum Master playback reaches track and output taps"))
-            return false;
 
         gui.stop();
         transport.ensureContextAllocated();
@@ -266,18 +287,18 @@
                 break;
             }
         if (!check(stereoInput && stereoInput->setTarget(live->itemID, false, nullptr, 0),
-                   "assign the hosted stereo input"))
+                   "stage 5: assign the hosted stereo input"))
             return false;
         gui.armTrackInput(*live);
         gui.edit->dispatchPendingUpdatesSynchronously();
         if (!check(waitFor([&] {
                 const auto& lr = liveStrip->level.reading;
                 return lr[0].level > -36 && lr[1].level > -24 && lr[1].level - lr[0].level > 8;
-            }, true), "R28 native Automatic monitoring meters stereo input in stop"))
+            }, true), "stage 5: R28 native Automatic monitoring meters stereo input in stop"))
             return false;
         gui.seek(17.0, false);
         gui.record();
-        if (!check(transport.isRecording(), "start hosted recording"))
+        if (!check(transport.isRecording(), "stage 5: start hosted recording"))
             return false;
         const auto recordContext = gui.edit->getCurrentPlaybackContext();
         gui.mixerButton->onClick();
@@ -285,21 +306,32 @@
         gui.mixerButton->onClick();
         step(true);
         if (!check(transport.isRecording() && gui.edit->getCurrentPlaybackContext() == recordContext,
-                   "R31 workspace switching keeps recording and context"))
+                   "stage 5: R31 workspace switching keeps recording and context"))
             return false;
         transport.stop(true, false);
-        if (!check(waitFor([&] { return silent(*liveStrip) && silent(master); }), "R29 silent input returns to idle"))
+        if (!check(waitFor([&] { return silent(*liveStrip) && silent(master); }), "stage 5: R29 silent input returns to idle"))
             return false;
 
+        master.volume.setValue(0, ju::sendNotificationSync);
+        drumStrip->pan.setValue(100, ju::sendNotificationSync);
+        gui.seek(14.0, false);
+        gui.play();
+        if (!check(waitFor([&] {
+                const auto& lr = drumStrip->level.reading;
+                return lr[0].level <= -59 && lr[1].level > -36 && master.level.reading[1].level > -36;
+            }), "stage 6: R25/R34 panned Drum Master playback reaches track and output taps"))
+            return false;
+
+        gui.stop();
         gui.mixerButton->onClick();
         gui.openDrumEditor(*pattern);
         gui.mixerButton->onClick();
         if (!check(!gui.editingPanelArea.isVisible() && gui.selectedDrumPattern() == pattern.get(),
-                   "R34 Mixer hides the Drum Pattern Editor without losing its target"))
+                   "stage 6: R34 Mixer hides the Drum Pattern Editor without losing its target"))
             return false;
         gui.mixerButton->onClick();
         if (!check(gui.editingPanelArea.isVisible() && gui.drumEditor.isVisible()
-                   && gui.selectedDrumPattern() == pattern.get(), "R34 closing Mixer restores the Drum Pattern Editor"))
+                   && gui.selectedDrumPattern() == pattern.get(), "stage 6: R34 closing Mixer restores the Drum Pattern Editor"))
             return false;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         gui.addTrack(true);
@@ -314,7 +346,7 @@
         const auto* editor = gui.soundFontPanel->getViewedComponent();
         gui.mixerButton->onClick();
         auto* soundFontStrip = stripFor(soundFont->itemID);
-        if (!check(soundFontStrip && !gui.editingPanelArea.isVisible(), "R32/R33 SoundFont track has a Mixer strip"))
+        if (!check(soundFontStrip && !gui.editingPanelArea.isVisible(), "stage 6: R32/R33 SoundFont track has a Mixer strip"))
             return false;
         soundFontStrip->volume.setValue(-10, ju::sendNotificationSync);
         gui.mixerButton->onClick();
@@ -322,7 +354,7 @@
                    && gui.soundFontPanel->getViewedComponent() == editor
                    && double(soundFont->state["simpleDawSoundFontGain"]) == -7.0
                    && std::abs(soundFont->getVolumePlugin()->getVolumeDb() + 10.0f) < 0.1f,
-                   "R32/R33 Mixer restores the SoundFont editor and preserves instrument settings"))
+                   "stage 6: R32/R33 Mixer restores the SoundFont editor and preserves instrument settings"))
             return false;
 #endif
         return true;
