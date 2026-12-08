@@ -1,14 +1,14 @@
 # SimpleDAW
 
-SimpleDAW is a beginner-friendly recording workstation. The accepted v0.25.1 release adds the Master Drum Track (MD0) to the accepted Piano Roll P0 baseline.
+SimpleDAW is a beginner-friendly recording workstation. The accepted Linux baseline is v0.26.4 WF3B CB3. See [Project Status](PROJECT_STATUS.md) and [Workflow 2.0](AGENTS.md).
 
 SimpleDAW is free and open-source software. Its original code is released under the GNU Affero General Public License, version 3. See [LICENSE](LICENSE), [COPYRIGHT](COPYRIGHT), and the [third-party notices](THIRD_PARTY_NOTICES.md).
 
-## Linux v0.26.4 integration candidate
+## Accepted Linux v0.26.4
 
-[AppImage build and launch](docs/build/linux-appimage.md) · [WF1A owner acceptance](docs/testing/wf1a-integration.md#owner-live-acceptance)
+[AppImage build and launch](docs/build/linux-appimage.md) · [CB3 acceptance and downloads](docs/acceptance/v0.26.4-wf3b-cb3.md)
 
-## Accepted v0.25.1 download for Windows x64
+## Historical v0.25.1 Windows x64 download (development deferred)
 
 1. Download the accepted Windows x64 Release `/MD` ZIP. GitHub may ask you to sign in. [SimpleDAW-v0.25.1-Windows-x64.zip](https://github.com/mlzion/SimpleDAW/actions/runs/45701407785/artifacts/15063758284)
 2. Install the Microsoft x64 Visual C++ v14 Redistributable if a compatible version is absent. [Official Microsoft x64 download](https://aka.ms/vc14/vc_redist.x64.exe)
@@ -16,7 +16,7 @@ SimpleDAW is free and open-source software. Its original code is released under 
 
 The download also contains the exact corresponding source archive, build instructions, revision list and notices. Keep the source archive if you want to rebuild this exact version. The distributed build uses `/MD`, the system runtime, and Windows audio backends. It can host separately installed x64 VST3 plugins. [Licence and distribution details](docs/licensing.md)
 
-## Build on Windows 11
+## Historical Windows 11 build instructions
 
 Install Git, CMake 3.22 or newer, and Visual Studio 2022 or Build Tools with **Desktop development with C++**, MSVC v143, and the Windows SDK. Run these commands in PowerShell from the repository root. CMake downloads Tracktion Engine v3.2.0 and the JUCE revision pinned by that release on the first configure.
 
@@ -41,4 +41,4 @@ The default build uses JUCE's Windows audio backends, including WASAPI. For ASIO
 
 Open a Master Drum Track MIDI clip by double-clicking it. The Drum Pattern Editor opens in the slide-up workspace. To loop a clip, use Loop ON/OFF and repeat count in the clip Inspector. [MD0 acceptance and final controls](docs/testing/md0-drum-master.md#final-acceptance)
 
-Windows x64 development, acceptance and distribution use `/MD`. The manually dispatched Windows workflow requires explicit approval and runs CTest, inspects DLL imports, and checks isolated startup. Linux CTests remain available through CMake. [Windows build policy](docs/build/windows-build-policy.md) See the [v0.24.1 acceptance record](docs/research/piano-roll-p0.md#acceptance) and [project status](PROJECT_STATUS.md).
+Linux is the active development platform. Future Windows x64 qualification retains `/MD`. The manually dispatched Windows workflow requires explicit approval and runs CTest, inspects DLL imports, and checks isolated startup. Linux CTests remain available through CMake. [Windows build policy](docs/build/windows-build-policy.md) See the [v0.24.1 acceptance record](docs/research/piano-roll-p0.md#acceptance) and [project status](PROJECT_STATUS.md).
