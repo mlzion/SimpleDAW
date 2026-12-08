@@ -55,6 +55,56 @@
             MixerStrip& strip;
         };
 
+        struct StripMeter final : ju::Component
+        {
+            explicit StripMeter(MixerStrip& stripIn) : strip(stripIn)
+            {
+                setTitle("Left and right output level");
+                setDescription("Stereo peak level in dBFS. Click to reset peak and overload.");
+            }
+
+            void setReading(const std::array<MeterReading, 2>& next)
+            {
+                if (next != reading)
+                {
+                    reading = next;
+                    repaint();
+                }
+            }
+
+            void paint(ju::Graphics& g) override
+            {
+                auto area = getLocalBounds().reduced(2, 0);
+                g.setFont(ju::FontOptions(11.0f));
+                for (size_t ch = 0; ch < reading.size(); ++ch)
+                {
+                    auto lane = area.removeFromLeft(ch == 0 ? area.getWidth() / 2 : area.getWidth()).reduced(1, 0);
+                    const auto label = lane.removeFromBottom(12);
+                    const auto& channel = reading[ch];
+                    channel.paint(g, lane, true);
+                    g.setColour(channel.overload ? ju::Colours::salmon : ju::Colours::white);
+                    g.drawText(ch == 0 ? "L" : "R", label, ju::Justification::centred);
+                    if (!lane.isEmpty() && channel.peak > -60.0f)
+                    {
+                        const int peakY = ju::jlimit(lane.getY(), lane.getBottom() - 1, lane.getBottom()
+                            - ju::roundToInt(MeterReading::position(channel.peak) * lane.getHeight()));
+                        g.fillRect(lane.getX(), peakY, lane.getWidth(), 1);
+                    }
+                }
+            }
+
+            void mouseDown(const ju::MouseEvent& event) override
+            {
+                if (event.mods.isPopupMenu())
+                    strip.mouseDown(event);
+                else if (event.mods.isLeftButtonDown())
+                    strip.owner.resetMixerPeak(strip);
+            }
+
+            MixerStrip& strip;
+            std::array<MeterReading, 2> reading;
+        };
+
         MixerStrip(MainGui& gui, Kind kindIn, te::EditItemID trackID = {})
             : owner(gui), kind(kindIn), id(trackID)
         {
@@ -65,6 +115,7 @@
                 return;
             }
 
+            addAndMakeVisible(level);
             volume.setName(kind == master ? "Master volume" : "Track volume");
             volume.setSliderStyle(ju::Slider::LinearVertical);
             volume.setRange(floorDb, ceilingDb, 0.1);
@@ -154,6 +205,7 @@
         {
             auto bounds = getLocalBounds().reduced(4);
             bounds.removeFromTop(32);
+            level.setBounds(bounds.removeFromRight(38));
             if (kind == track)
             {
                 for (size_t i = controls.size(); i > 0; i -= 2)
@@ -163,8 +215,8 @@
                     controls[i - 1].setBounds(row.reduced(1));
                 }
             }
-            auto panArea = bounds.removeFromRight(34);
-            pan.setBounds(panArea.removeFromBottom(34));
+            auto panArea = bounds.removeFromRight(26);
+            pan.setBounds(panArea.removeFromBottom(26));
             volume.setBounds(bounds);
         }
 
@@ -199,6 +251,7 @@
         const Kind kind;
         const te::EditItemID id;
         StripSlider volume { *this }, pan { *this };
+        StripMeter level { *this };
         std::array<StripButton, 4> controls { StripButton(*this), StripButton(*this),
                                              StripButton(*this), StripButton(*this) };
         bool selected = false;
@@ -233,7 +286,11 @@
             return;
         panels.mixerOpen = open;
         if (!open)
+        {
             finishMixerGesture();
+            masterMixerMeter.reset();
+            mixerMaster.level.setReading({});
+        }
         if (open)
         {
             auto* focused = ju::Component::getCurrentlyFocusedComponent();
@@ -389,6 +446,20 @@
                                      : ju::String(pan < 0 ? "Pan: L" : "Pan: R") + ju::String(std::abs(pan)));
     }
 
+    void resetMixerPeak(MixerStrip& strip)
+    {
+        if (strip.kind == MixerStrip::master)
+        {
+            if (masterMixerMeter)
+                masterMixerMeter->resetPeak();
+        }
+        else if (auto found = meters.find(strip.id); found != meters.end())
+        {
+            found->second->resetPeak();
+        }
+        updateControls();
+    }
+
     void refreshMixer()
     {
         if (!panels.mixerOpen)
@@ -436,6 +507,9 @@
             strip.controls[MixerStrip::arm].setEnabled(editingStopped() && !drumMaster::isDrum(*track)
                                                          && trackHasEnabledInput(*track));
             refreshMixerStrip(strip, track->getVolumePlugin());
+            const auto meter = meters.find(strip.id);
+            strip.level.setReading(meter != meters.end() && meter->second->source != nullptr
+                                       ? meter->second->stereo : std::array<MeterReading, 2>{});
         }
         if (index != mixerStrips.size())
         {
@@ -454,6 +528,8 @@
             layoutMixer();
         const auto master = mixerVolume(mixerMaster);
         refreshMixerStrip(mixerMaster, master.get());
+        mixerMaster.level.setReading(masterMixerMeter && masterMixerMeter->source != nullptr
+                                         ? masterMixerMeter->stereo : std::array<MeterReading, 2>{});
     }
 
     struct MixerViewport final : ju::Viewport
@@ -474,3 +550,4 @@
     ItemSelection mixerSelection;
     std::map<te::EditItemID, float> mixerFaderStart;
     ju::Component::SafePointer<ju::Component> mixerPreviousFocus;
+    std::unique_ptr<Meter> masterMixerMeter;

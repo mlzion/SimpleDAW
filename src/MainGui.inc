@@ -306,11 +306,35 @@
 
     struct Meter
     {
-        explicit Meter(te::LevelMeterPlugin& plugin) : source(&plugin.measurer) { source->addClient(client); }
+        explicit Meter(te::LevelMeterPlugin& plugin) : Meter(plugin.measurer) {}
+        explicit Meter(te::LevelMeasurer& measurer) : source(&measurer) { measurer.addClient(client); }
         ~Meter() { if (source != nullptr) source->removeClient(client); }
+
+        void poll(float elapsed, bool outputAudible)
+        {
+            const int channels = client.getNumChannelsUsed();
+            float maximum = -100.0f;
+            for (int ch = 0; ch < std::max(channels, 2); ++ch)
+            {
+                const auto db = ch < channels ? client.getAndClearAudioLevel(ch).dB : -100.0f;
+                maximum = std::max(maximum, db);
+                if (ch < 2)
+                    stereo[static_cast<size_t>(ch)].update(outputAudible && ch < channels ? db : -100.0f, elapsed);
+            }
+            reading.update(maximum, elapsed);
+        }
+
+        void resetPeak()
+        {
+            reading.resetPeak();
+            for (auto& channel : stereo)
+                channel.resetPeak();
+        }
+
         ju::WeakReference<te::LevelMeasurer> source;
         te::LevelMeasurer::Client client;
         MeterReading reading;
+        std::array<MeterReading, 2> stereo;
     };
 
 public:
@@ -523,7 +547,7 @@ public:
         inspectorControls.addAndMakeVisible(inspectorMeter);
         inspectorMeter.onReset = [this] {
             if (auto found = meters.find(inspectorMeterTrack); found != meters.end())
-                found->second->reading.resetPeak();
+                found->second->resetPeak();
             arrangement.repaint();
         };
         for (auto* control : inspectorButtons)
@@ -1041,6 +1065,7 @@ public:
     #include "PianoRollTest.inc"
     #include "../tests/Mixer.inc"
     #include "../tests/MixerB2.inc"
+    #include "../tests/MixerB3.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
@@ -6424,6 +6449,7 @@ private:
             hideEffectsEditor();
         slideEditorOut({});
         meters.clear();
+        masterMixerMeter.reset();
         trackHeightOverrides.clear();
         finishMixerGesture();
         mixerSelection.clear();
@@ -7206,6 +7232,10 @@ private:
 
     void pollMeters()
     {
+        const auto now = ju::Time::getMillisecondCounterHiRes();
+        const auto elapsed = static_cast<float>((now - lastMeterPoll) / 1000.0);
+        lastMeterPoll = now;
+
         std::erase_if(meters, [](const auto& entry) { return entry.second->source == nullptr; });
         for (auto* track : visibleTracks())
             if (auto* plugin = track->getLevelMeterPlugin())
@@ -7213,11 +7243,19 @@ private:
                 auto& meter = meters[track->itemID];
                 if (!meter || meter->source.get() != &plugin->measurer)
                     meter = std::make_unique<Meter>(*plugin);
-                auto db = -100.0f;
-                for (int ch = 0; ch < meter->client.getNumChannelsUsed(); ++ch)
-                    db = ju::jmax(db, meter->client.getAndClearAudioLevel(ch).dB);
-                meter->reading.update(db, 1.0f / 30.0f);
+                // The channel tap follows the fader but precedes Tracktion's final muting node.
+                meter->poll(elapsed, track->shouldBePlayed());
             }
+
+        auto* context = panels.mixerOpen ? edit->getCurrentPlaybackContext() : nullptr;
+        if (!context)
+            masterMixerMeter.reset();
+        else
+        {
+            if (!masterMixerMeter || masterMixerMeter->source.get() != &context->masterLevels)
+                masterMixerMeter = std::make_unique<Meter>(context->masterLevels);
+            masterMixerMeter->poll(elapsed, true);
+        }
     }
 
     te::EditItemID inspectorPulseTarget() const
@@ -8237,7 +8275,7 @@ private:
             if (meterBounds.removeFromBottom(8).contains(event.getPosition()))
                 if (auto found = meters.find(track->itemID); found != meters.end() && found->second->reading.overload)
                 {
-                    found->second->reading.resetPeak();
+                    found->second->resetPeak();
                     updateControls();
                     return;
                 }
@@ -9316,6 +9354,7 @@ private:
     std::optional<TrackSnapshot> trackClipboard;
     std::optional<TrackSettings> inspectorClipboard;
     std::map<te::EditItemID, std::unique_ptr<Meter>> meters;
+    double lastMeterPoll = ju::Time::getMillisecondCounterHiRes();
     te::EditItemID dragItem, rightArrangementItem;
     EditingArea rightArrangementArea = EditingArea::timeline;
     bool arrangementRightPress = false, arrangementRightWheel = false;
