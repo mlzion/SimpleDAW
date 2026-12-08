@@ -1,6 +1,16 @@
 name: Linux owner evaluation
 on:
   workflow_dispatch:
+    inputs:
+      verification:
+        description: Verification level
+        type: choice
+        options: ['1', '2', '3']
+        default: '2'
+      test_regex:
+        description: Approved CTest regex (blank = full; required for level 1)
+        type: string
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -9,6 +19,15 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
+      - name: Validate requested scope
+        env:
+          LEVEL: ${{ inputs.verification }}
+          TEST_REGEX: ${{ inputs.test_regex }}
+        run: |
+          if [[ "$LEVEL" == 3 && -n "$TEST_REGEX" ]] || [[ "$LEVEL" == 1 && -z "$TEST_REGEX" ]]; then
+            echo "Invalid test scope for verification level"
+            exit 1
+          fi
       - name: Build pinned Linux packaging container
         run: docker build -t simpledaw-linux scripts/linux
       - name: Fetch pinned sources and licensed test fixture
@@ -29,10 +48,13 @@ jobs:
           printf '74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0  %s\n' \
             "$inputs/bank/usr/share/sounds/sf2/FluidR3_GM.sf2" | sha256sum -c
       - name: Build, test and package
+        env:
+          SIMPLEDAW_TEST_REGEX: ${{ inputs.test_regex }}
+          SIMPLEDAW_LEVEL: ${{ inputs.verification }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/delivery"
-          docker run --rm -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/inputs:/inputs" \
+          docker run --rm -e SIMPLEDAW_TEST_REGEX -e SIMPLEDAW_LEVEL -v "$GITHUB_WORKSPACE:/work" -v "$RUNNER_TEMP/inputs:/inputs" \
             -v "$RUNNER_TEMP/delivery:/delivery" -w /work simpledaw-linux bash -euo pipefail -c '
               { date -u; echo; lscpu; echo; free -h; echo; df -h /tmp; } > /delivery/Linux-Resources.txt
               git config --global --add safe.directory /work
@@ -46,6 +68,9 @@ jobs:
               scripts/linux/build.sh /tmp/build -DSIMPLEDAW_TEST_SOUNDFONT=ON \
                 -DFETCHCONTENT_SOURCE_DIR_JUCE=/inputs/JUCE -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/inputs/Tracktion \
                 2>&1 | tee /delivery/Linux-CTest.txt
+              cp /tmp/build/SimpleDAW-test-scope.txt /delivery/Test-Scope.txt
+              git rev-parse HEAD > /delivery/Source-Commit.txt
+              if [[ "$SIMPLEDAW_LEVEL" == 1 ]]; then exit 0; fi
               scripts/linux/fetch-tools.sh /tmp/appimage-tools
               scripts/linux/archive-source.sh /inputs/JUCE /inputs/Tracktion /delivery
               scripts/linux/package.sh /tmp/build /tmp/appimage-tools /delivery
@@ -75,8 +100,13 @@ jobs:
             ${{ runner.temp }}/delivery/*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
+        id: delivery
         with:
-          name: SimpleDAW-Linux-owner-evaluation-${{ github.sha }}
+          name: SimpleDAW-Linux-level-${{ inputs.verification }}-${{ github.sha }}
           path: ${{ runner.temp }}/delivery/
           if-no-files-found: error
           retention-days: 90
+      - name: Link delivery
+        env:
+          ARTIFACT_URL: ${{ steps.delivery.outputs.artifact-url }}
+        run: printf '[Download Linux results](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
