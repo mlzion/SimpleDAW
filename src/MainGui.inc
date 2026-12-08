@@ -6109,7 +6109,8 @@ private:
                     if (auto* instance = editableFourOsc(target); instance && instance->itemID == instrumentID)
                         target->injectLiveMidiMessage(message, source);
             },
-            [safe] { if (safe) safe->closeFourOscEditor(); });
+            [safe] { if (safe) safe->closeFourOscEditor(); },
+            resourceRoot().getChildFile("Presets").getChildFile("4OSC.xml"));
         editor->setTrackTitle(track.getName());
         fourOscTrack = trackID;
         fourOscPanel = std::make_unique<ju::Viewport>();

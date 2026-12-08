@@ -3,13 +3,73 @@
 #pragma once
 
 #include <complex>
+#include <set>
 
 class FourOscEditor final : public ju::Component, private ju::Timer, private ju::MidiKeyboardState::Listener
 {
+    friend class MainGui;
+
     using Synth = te::FourOscPlugin;
     using Route = simpledaw::fourOsc::Route;
     using Destination = simpledaw::fourOsc::Destination;
     using Waveform = simpledaw::fourOsc::Waveform;
+
+    class AuditionKeyboard final : public ju::MidiKeyboardComponent
+    {
+    public:
+        explicit AuditionKeyboard(ju::MidiKeyboardState& state)
+            : ju::MidiKeyboardComponent(state, horizontalKeyboard), auditionState(state) {}
+
+        void mouseDown(const ju::MouseEvent& event) override { mouseDrag(event); }
+        void mouseDrag(const ju::MouseEvent& event) override
+        {
+            const auto note = getNoteAndVelocityAtPosition(event.position).note;
+            if (!ju::isPositiveAndBelow(event.source.getIndex(), int(heldNotes.size()))) return;
+            auto& held = heldNotes[size_t(event.source.getIndex())];
+            if (note == held) return;
+            release(held);
+            if (note >= 0 && std::find(heldNotes.begin(), heldNotes.end(), note) == heldNotes.end())
+            {
+                held = note;
+                const auto key = getRectangleForKey(note);
+                const float travel = std::max(1.0f, key.getHeight() - 1.0f);
+                const auto fraction = ju::jlimit(0.0f, 1.0f, (event.position.y - key.getY()) / travel);
+                auditionState.noteOn(1, note, float(1 + ju::roundToInt(126 * fraction)) / 127.0f);
+            }
+        }
+
+        void mouseUp(const ju::MouseEvent& event) override
+        {
+            if (!ju::isPositiveAndBelow(event.source.getIndex(), int(heldNotes.size()))) return;
+            release(heldNotes[size_t(event.source.getIndex())]);
+        }
+
+        void clearHeldNotes() { heldNotes.fill(-1); }
+
+    private:
+        void release(int& held)
+        {
+            if (held >= 0) auditionState.noteOff(1, held, 0);
+            held = -1;
+        }
+
+        ju::MidiKeyboardState& auditionState;
+        std::array<int, 128> heldNotes = [] { std::array<int, 128> notes; notes.fill(-1); return notes; }();
+    };
+
+    void setKeyboardOctave(int octave)
+    {
+        keyboardOctave = ju::jlimit(-1, 5, octave);
+        for (int note = 0; note < 128; ++note)
+            if (keys.isNoteOn(1, note)) keys.noteOff(1, note, 0);
+        keyboard.clearHeldNotes();
+        const int start = (keyboardOctave + 1) * 12;
+        keyboard.setAvailableRange(start, start + 47);
+        keyboard.setLowestVisibleKey(start);
+        octaveDown.setEnabled(keyboardOctave > -1);
+        octaveUp.setEnabled(keyboardOctave < 5);
+        repaint();
+    }
 
     struct SliderControl : ju::Component
     {
@@ -19,7 +79,7 @@ class FourOscEditor final : public ju::Component, private ju::Timer, private ju:
         SliderControl(const ju::String& name, EffectParameterStyle& style)
         {
             label.setText(name, ju::dontSendNotification);
-            label.setFont(ju::FontOptions(12.0f));
+            label.setFont(ju::FontOptions(13.0f));
             label.setJustificationType(ju::Justification::centred);
             label.setTooltip(name);
             slider.setSliderStyle(ju::Slider::LinearVertical);
@@ -27,7 +87,9 @@ class FourOscEditor final : public ju::Component, private ju::Timer, private ju:
             slider.setTooltip(name);
             slider.setTextBoxStyle(ju::Slider::TextBoxBelow, false, 94, 26);
             slider.setLookAndFeel(&style);
-            slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff457a91));
+            slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff4c99bd));
+            slider.setColour(ju::Slider::textBoxBackgroundColourId, ju::Colour(0xff171f27));
+            slider.setColour(ju::Slider::textBoxOutlineColourId, ju::Colour(0xff46555e));
             addAndMakeVisible(label);
             addAndMakeVisible(slider);
         }
@@ -37,18 +99,21 @@ class FourOscEditor final : public ju::Component, private ju::Timer, private ju:
         void resized() override
         {
             auto area = getLocalBounds();
-            label.setBounds(area.removeFromTop(18));
-            slider.setBounds(area.reduced(1, 0));
+            if (label.isVisible())
+                label.setBounds(area.removeFromTop(22));
+            slider.setTextBoxStyle(slider.isHorizontal() ? ju::Slider::TextBoxRight : ju::Slider::TextBoxBelow,
+                                   false, slider.isHorizontal() ? 74 : std::min(92, area.getWidth() - 4), 26);
+            slider.setBounds(area.reduced(2, 0));
         }
     };
 
     struct Card : ju::Component
     {
         ju::String title;
-        std::vector<ju::Component*> selectors, sliders;
+        std::vector<ju::Component*> selectors, sliders, switches;
         std::function<double(double)> curve;
-        ju::String annotation;
         bool active = true;
+        bool compact = false;
         ju::Rectangle<int> graph;
 
         void paint(ju::Graphics& graphics) override
@@ -59,14 +124,8 @@ class FourOscEditor final : public ju::Component, private ju::Timer, private ju:
             graphics.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 5, 1);
             graphics.setColour(ju::Colours::white);
             graphics.setFont(ju::FontOptions(14.0f, ju::Font::bold));
-            graphics.drawText(title, getLocalBounds().reduced(12, 0).removeFromTop(32), ju::Justification::centredLeft);
-            if (annotation.isNotEmpty())
-            {
-                graphics.setFont(ju::FontOptions(12.0f));
-                graphics.setColour(ju::Colour(0xffa2c1d1));
-                graphics.drawFittedText(annotation, getLocalBounds().withTrimmedTop(38).reduced(12, 8),
-                                        ju::Justification::centred, 3);
-            }
+            graphics.drawText(compact ? "MASTER OUTPUT" : title,
+                              getLocalBounds().reduced(12, 0).removeFromTop(32), ju::Justification::centredLeft);
             if (!curve || graph.isEmpty())
                 return;
             graphics.setColour(ju::Colour(0xff172026));
@@ -89,45 +148,55 @@ class FourOscEditor final : public ju::Component, private ju::Timer, private ju:
 
         void resized() override
         {
-            auto area = getLocalBounds().reduced(16, 10).withTrimmedTop(32);
+            if (compact)
+            {
+                sliders.front()->setBounds(getLocalBounds().reduced(10, 0).withTrimmedTop(22));
+                return;
+            }
+            auto area = getLocalBounds().reduced(12, 10).withTrimmedTop(25);
             if (!selectors.empty())
             {
-                auto row = area.removeFromTop(34);
+                auto row = area.removeFromTop(30);
                 for (size_t i = 0; i < selectors.size(); ++i)
                     selectors[i]->setBounds(row.removeFromLeft(row.getWidth() / int(selectors.size() - i)).reduced(2, 0));
-                area.removeFromTop(3);
+                area.removeFromTop(8);
             }
-            graph = curve ? area.removeFromTop(std::min(142, area.getHeight() / 2)).reduced(4, 5) : ju::Rectangle<int>{};
+            if (!switches.empty())
+            {
+                auto row = area.removeFromBottom(26);
+                for (size_t i = 0; i < switches.size(); ++i)
+                    switches[i]->setBounds(row.removeFromLeft(row.getWidth() / int(switches.size() - i)));
+                area.removeFromBottom(6);
+            }
+            graph = curve ? area.removeFromTop(std::clamp(area.getHeight() / 3, 28, 130)).reduced(2, 3)
+                          : ju::Rectangle<int>{};
+            if (curve) area.removeFromTop(5);
+            area.setHeight(std::min(area.getHeight(), 250));
             for (size_t i = 0; i < sliders.size(); ++i)
-                sliders[i]->setBounds(area.removeFromLeft(area.getWidth() / int(sliders.size() - i)).reduced(1, 1));
+                sliders[i]->setBounds(area.removeFromLeft(area.getWidth() / int(sliders.size() - i)).reduced(4, 0));
         }
     };
 
 public:
-    static constexpr int minimumWidth = 1120;
-    static constexpr int minimumHeight = 760;
+    static constexpr int minimumWidth = 990;
+    static constexpr int minimumHeight = 690;
     using Send = std::function<void(const ju::MidiMessage&)>;
 
-    FourOscEditor(Synth& instrument, Send send, std::function<void()> closeEditor)
-        : lifetime(&instrument), synth(instrument), sendMidi(std::move(send)), keyboard(keys, ju::MidiKeyboardComponent::horizontalKeyboard)
+    FourOscEditor(Synth& instrument, Send send, std::function<void()> closeEditor, ju::File presetFileIn)
+        : lifetime(&instrument), synth(instrument), sendMidi(std::move(send)), keyboard(keys)
     {
+        presetFile = std::move(presetFileIn);
         jassert(synth.usesVersionedState);
         title.setFont(ju::FontOptions(20.0f, ju::Font::bold));
         addAndMakeVisible(title);
-        trackName.setFont(ju::FontOptions(15.0f));
-        trackName.setColour(ju::Label::textColourId, ju::Colour(0xff9eacb6));
-        addAndMakeVisible(trackName);
-        presetPlaceholder.setButtonText("‹  PRESET  ›     SAVE  ·  B3 RESERVED");
-        presetPlaceholder.setTooltip("Preset management will be added in B3");
-        presetPlaceholder.setEnabled(false);
-        addAndMakeVisible(presetPlaceholder);
         addAndMakeVisible(keyboardToggle);
-        keyboardToggle.setButtonText("AUDITION KEYBOARD");
+        keyboardToggle.setButtonText("Keys");
         keyboardToggle.setClickingTogglesState(true);
         keyboardToggle.setTooltip("Show audition keyboard");
         keyboardToggle.onClick = [this] {
             showKeyboard = keyboardToggle.getToggleState();
             if (!showKeyboard) releaseKeyboardNotes();
+            keyboardToggle.setTooltip(showKeyboard ? "Hide audition keyboard" : "Show audition keyboard");
             resized();
         };
         addAndMakeVisible(close);
@@ -152,18 +221,14 @@ public:
             lfoSelect[size_t(i)].onClick = [this, i] { selectLfo(i); };
             addAndMakeVisible(lfoSelect[size_t(i)]);
         }
-        for (auto* card : {&mix, &filter, &filterEnv, &ampEnv, &output, &midi, &masterCard, &masterOutputPanel, &lfo[0], &lfo[1]})
+        for (auto* card : {&mix, &filter, &filterEnv, &ampEnv, &output, &midi, &masterCard, &lfo[0], &lfo[1]})
             addAndMakeVisible(*card);
-        mix.title = "Stereo sum";
-        mix.annotation = "Osc 1-4\nL + R";
+        mix.title = "Stereo Mixer";
         filter.title = "Per-voice filter";
         filterEnv.title = "Filter ADSR";
         ampEnv.title = "Amplitude ADSR";
         output.title = "Amplifier";
         masterCard.title = "Output strip";
-        masterCard.annotation = "Master level and stereo output metering stay visible below.";
-        masterOutputPanel.title = "Master output";
-        masterOutputPanel.annotation = "Final output gain before the stereo meters.";
         midi.title = "MIDI performance";
         for (int i = 0; i < 4; ++i)
         {
@@ -210,8 +275,17 @@ public:
         bindEnvelope(filterEnv, synth.filterAttack, synth.filterDecay, synth.filterSustain, synth.filterRelease);
         bindEnvelope(ampEnv, synth.ampAttack, synth.ampDecay, synth.ampSustain, synth.ampRelease);
         addParameter(output, "Amp velocity", synth.ampVelocity, "%", 1);
-        addParameter(masterCard, "Master level", synth.masterLevel, " dB", 0.1);
-        addParameter(masterOutputPanel, "Master level", synth.masterLevel, " dB", 0.1);
+        addParameter(masterCard, "Master level", synth.masterLevel, " dB", 0.1)
+            .setSliderStyle(ju::Slider::LinearHorizontal);
+        masterCard.compact = true;
+        static_cast<SliderControl*>(masterCard.sliders.front())->label.setVisible(false);
+        for (int i = 0; i < 4; ++i)
+        {
+            auto& osc = *synth.oscParams[i];
+            const auto name = "Osc " + ju::String(i + 1);
+            addParameter(mix, name + " level", osc.level, "%", 1, 1, Transform::gain);
+            addParameter(mix, name + " pan", osc.pan, "%", 1, 100);
+        }
         choice(midi, "Voice mode", {"Poly (16)", "Mono"},
             [&] { return synth.voiceModeValue.get() == 2 ? 0 : 1; },
             [&](int mode) { synth.voiceModeValue = mode == 0 ? 2 : 1; });
@@ -226,8 +300,17 @@ public:
             bindLfo(i);
 
         addAndMakeVisible(keyboard);
-        keyboard.setAvailableRange(36, 83);
-        keyboard.setVelocity(1.0f, true);
+        keyboard.setBlackNoteLengthProportion(0.63f);
+        keyboard.setBlackNoteWidthProportion(0.62f);
+        keyboard.setOctaveForMiddleC(4);
+        keyboard.setColour(ju::MidiKeyboardComponent::whiteNoteColourId, ju::Colour(0xfff3f1eb));
+        keyboard.setColour(ju::MidiKeyboardComponent::blackNoteColourId, ju::Colour(0xff14171a));
+        keyboard.setColour(ju::MidiKeyboardComponent::keyDownOverlayColourId, ju::Colour(0xff4d9dc5));
+        for (auto* button : {&octaveDown, &octaveUp})
+            addChildComponent(button);
+        octaveDown.onClick = [this] { setKeyboardOctave(keyboardOctave - 1); };
+        octaveUp.onClick = [this] { setKeyboardOctave(keyboardOctave + 1); };
+        setKeyboardOctave(2);
         keyboard.clearKeyMappings();
         keyboard.setScrollButtonsVisible(false);
         keyboard.setTitle("4OSC audition keyboard");
@@ -252,6 +335,7 @@ public:
         performance.front()->slider.onDragEnd = [this] { performance.front()->slider.setValue(8192, ju::sendNotificationSync); };
         auditionControl("Mod wheel", 0, 127, 0, [this](int value) { controller(1, value); });
         auditionControl("Expression", 0, 127, 127, [this](int value) { controller(11, value); });
+        initialisePresets();
         refresh();
         startTimerHz(24);
     }
@@ -278,53 +362,84 @@ public:
     void setTrackTitle(const ju::String& track)
     {
         const auto name = nativeEditorTitle("Four Oscillator Editor", track);
-        title.setText("Four Oscillator Editor", ju::dontSendNotification);
-        trackName.setText(track, ju::dontSendNotification);
+        title.setText(name, ju::dontSendNotification);
+        title.setTooltip(name);
         setTitle(name);
     }
 
     void resized() override
     {
-        auto area = getLocalBounds().reduced(16);
-        auto header = area.removeFromTop(42);
-        close.setBounds(header.removeFromRight(84).reduced(2));
-        keyboardToggle.setBounds(header.removeFromRight(144).reduced(2));
-        presetPlaceholder.setBounds(header.removeFromRight(310).reduced(2));
-        trackName.setBounds(header.removeFromRight(220).reduced(2));
-        title.setBounds(header.removeFromLeft(std::min(270, header.getWidth())));
-        area.removeFromTop(12);
-        auto footer = area.removeFromBottom(150);
-        footer.removeFromTop(6);
-        masterCard.setBounds(footer.removeFromLeft(std::min(430, footer.getWidth() / 3)).reduced(2));
-        auto meters = footer.removeFromRight(360).reduced(2);
-        reset.setBounds(meters.removeFromRight(112).removeFromBottom(30));
-        meter.setBounds(meters.reduced(2));
+        auto area = getLocalBounds().reduced(12);
+        headerBounds = area.removeFromTop(42);
+        auto header = headerBounds;
+        close.setBounds(header.removeFromRight(60).reduced(3, 5));
+        keyboardToggle.setBounds(header.removeFromRight(58).reduced(3, 5));
+        presetActions.setBounds(header.removeFromRight(88).reduced(3, 5));
+        presetChoice.setBounds(header.removeFromRight(235).reduced(3, 5));
+        presetCategory.setBounds(header.removeFromRight(144).reduced(3, 5));
+        title.setBounds(header.reduced(4, 0));
+        area.removeFromTop(8);
+        outputBounds = area.removeFromBottom(82);
+        auto footer = outputBounds.reduced(12, 8);
+        reset.setBounds(footer.removeFromRight(90).withSizeKeepingCentre(86, 32));
+        clipBounds = footer.removeFromRight(64);
+        masterCard.setBounds(footer.removeFromLeft(footer.getWidth() / 2).reduced(4, 0));
+        meter.setBounds(footer.reduced(10, 5));
+        area.removeFromBottom(8);
+        for (auto* button : {&octaveDown, &octaveUp}) button->setVisible(showKeyboard);
         sustain.setVisible(showKeyboard);
         keyboard.setVisible(showKeyboard);
         for (auto& control : performance) control->setVisible(showKeyboard);
-        auto workspace = area;
-        auto diagramArea = workspace.removeFromLeft(std::min(292, workspace.getWidth() / 3)).reduced(2);
-        diagram.setBounds(diagramArea);
-        editingPanel.setBounds(workspace.reduced(12, 2));
-        layoutDiagram();
-        layoutEditingPanel();
         if (showKeyboard)
         {
-            auto overlay = editingPanel.getBounds().reduced(20, 50);
-            sustain.setBounds(overlay.removeFromTop(34).removeFromRight(110));
-            auto auditionControls = overlay.removeFromRight(int(performance.size()) * 68);
-            for (auto& control : performance)
-                control->setBounds(auditionControls.removeFromLeft(68).reduced(2, 0));
-            keyboard.setBounds(overlay.reduced(4));
-            keyboard.setKeyWidth(float(keyboard.getWidth()) / 48.0f);
-            sustain.toFront(false);
-            keyboard.toFront(false);
+            keyboardBounds = area.removeFromBottom(220);
+            auto audition = keyboardBounds.reduced(12, 8);
+            auto row = audition.removeFromTop(34);
+            sustain.setBounds(row.removeFromRight(88));
+            octaveUp.setBounds(row.removeFromRight(34).reduced(2));
+            octaveLabel = row.removeFromRight(86);
+            octaveDown.setBounds(row.removeFromRight(34).reduced(2));
+            auto wheels = audition.removeFromBottom(47);
+            for (size_t i = 0; i < performance.size(); ++i)
+                performance[i]->setBounds(wheels.removeFromLeft(wheels.getWidth() / int(performance.size() - i)).reduced(5, 0));
+            keyboard.setBounds(audition.withTrimmedLeft(70).reduced(0, 4));
+            keyboard.setKeyWidth(float(keyboard.getWidth()) / 28.0f);
+            area.removeFromBottom(8);
         }
+        diagram.setBounds(area.removeFromLeft(area.getWidth() * 27 / 100));
+        area.removeFromLeft(8);
+        editingPanel.setBounds(area);
+        layoutDiagram();
+        layoutEditingPanel();
     }
 
     void paint(ju::Graphics& graphics) override
     {
         graphics.fillAll(ju::Colour(0xff161f27));
+        graphics.setColour(ju::Colour(0xff25313a));
+        graphics.fillRoundedRectangle(headerBounds.toFloat(), 6);
+        graphics.fillRoundedRectangle(outputBounds.toFloat(), 6);
+        if (showKeyboard)
+        {
+            graphics.fillRoundedRectangle(keyboardBounds.toFloat(), 6);
+            graphics.setFont(ju::FontOptions(14.0f, ju::Font::bold));
+            graphics.setColour(ju::Colours::white);
+            graphics.drawText("Audition Keyboard", keyboardBounds.reduced(12, 8).removeFromTop(34),
+                              ju::Justification::centredLeft);
+            graphics.setFont(ju::FontOptions(12.0f));
+            graphics.drawText("C" + ju::String(keyboardOctave) + " – B" + ju::String(keyboardOctave + 3),
+                              octaveLabel, ju::Justification::centred);
+            auto velocity = keyboard.getBounds().translated(-70, 0).withWidth(66);
+            graphics.setColour(ju::Colour(0xffa2c1d1));
+            graphics.drawText("Soft  1", velocity.removeFromTop(22), ju::Justification::centredLeft);
+            graphics.drawText("↓", velocity, ju::Justification::centredLeft);
+            graphics.drawText("Hard  127", velocity.removeFromBottom(22), ju::Justification::centredLeft);
+        }
+        graphics.setColour((meter.reading[0].overload || meter.reading[1].overload)
+                          ? ju::Colours::salmon : ju::Colour(0xff9eacb6));
+        graphics.setFont(ju::FontOptions(13.0f, ju::Font::bold));
+        graphics.drawText("● CLIP", clipBounds, ju::Justification::centred);
+
         graphics.setColour(ju::Colour(0xff1d2830));
         graphics.fillRoundedRectangle(diagram.getBounds().toFloat(), 7.0f);
         graphics.fillRoundedRectangle(editingPanel.getBounds().toFloat(), 7.0f);
@@ -346,20 +461,20 @@ public:
             graphics.drawArrow(ju::Line<float>(float(to.getCentreX()), float(to.getY() - 11),
                 float(to.getCentreX()), float(to.getY() - 3)), 1.6f, 5, 5);
         }
-        const auto modulationPath = [&](ju::Component* source, ju::Component* target, ju::Colour colour, int bend) {
+        const auto modulationPath = [&](ju::Component* source, ju::Component* target, ju::Colour colour, int bend, int targetOffset = 0) {
             const auto sourceBounds = source->getBounds();
             const auto targetBounds = target->getBounds();
-            const ju::Point<int> a {sourceBounds.getRight(), sourceBounds.getCentreY()};
-            const ju::Point<int> b {targetBounds.getRight(), targetBounds.getCentreY()};
+            const ju::Point<int> a {sourceBounds.getX(), sourceBounds.getCentreY()};
+            const ju::Point<int> b {targetBounds.getRight(), targetBounds.getCentreY() + targetOffset};
             ju::Path path;
             path.startNewSubPath(float(a.x), float(a.y));
             path.lineTo(float(b.x + bend), float(a.y));
             path.lineTo(float(b.x + bend), float(b.y));
-            path.lineTo(float(b.x + 8), float(b.y));
+            path.lineTo(float(b.x + 2), float(b.y));
             strokeWire(graphics, path, colour, true);
-            graphics.drawArrow(ju::Line<float>(float(b.x + 16), float(b.y), float(b.x + 8), float(b.y)), 1.5f, 5, 5);
+            graphics.drawArrow(ju::Line<float>(float(b.x + 7), float(b.y), float(b.x + 2), float(b.y)), 1.5f, 5, 5);
         };
-        modulationPath(modulationNodes[0], diagramNodes[size_t(Node::filter)], ju::Colour(0xffaab98b), 10);
+        if (filter.active) modulationPath(modulationNodes[0], diagramNodes[size_t(Node::filter)], ju::Colour(0xffaab98b), 10);
         modulationPath(modulationNodes[1], diagramNodes[size_t(Node::amplifier)], ju::Colour(0xff98c789), 18);
         const auto routes = synth.getRoutes();
         for (int i = 0; i < 2; ++i)
@@ -371,19 +486,17 @@ public:
             auto& source = modulationNodes[size_t(i + 2)];
             if (route.destination == Destination::cutoff)
             {
-                if (filter.active) modulationPath(source, diagramNodes[size_t(Node::filter)], colour, 28 + i * 8);
+                if (filter.active) modulationPath(source, diagramNodes[size_t(Node::filter)], colour, 26 + i * 6, 6 + i * 7);
                 continue;
             }
-            for (int osc = 0; osc < 4; ++osc)
-                if (route.oscillatorMask & (1u << osc))
-                    modulationPath(source, diagramNodes[size_t(Node::oscillators)], colour, 42 + i * 10 + osc * 3);
+            if (route.oscillatorMask != 0)
+                modulationPath(source, diagramNodes[size_t(Node::oscillators)], colour, 36 + i * 6, i == 0 ? -5 : 5);
         }
-        const auto modTitle = diagram.getBounds().withY(modulationNodes[0]->getY() - 22).withHeight(20).reduced(10, 0);
+        const auto legend = diagram.getBounds().reduced(10, 0).removeFromBottom(30);
         graphics.setColour(ju::Colour(0xff9eacb6));
-        graphics.drawText("MODULATION SOURCES", modTitle, ju::Justification::centredLeft);
-        const auto performanceTitle = diagram.getBounds().withY(diagramNodes[size_t(Node::midi)]->getY() - 21)
-                                                    .withHeight(18).reduced(10, 0);
-        graphics.drawText("PERFORMANCE", performanceTitle, ju::Justification::centredLeft);
+        graphics.setFont(ju::FontOptions(12.0f));
+        graphics.drawText("Solid  Audio     Dashed  Modulation", legend, ju::Justification::centred);
+
     }
 
 private:
@@ -407,7 +520,8 @@ private:
             button->setComponentID("four-osc-node-" + ju::String(names[i]).toLowerCase().replace(" ", "-"));
             button->setWantsKeyboardFocus(false);
             button->setClickingTogglesState(false);
-            button->setTooltip("Edit " + ju::String(names[i]));
+            button->setTooltip(i == size_t(Node::masterOutput) ? "Master output controls are in the bottom strip"
+                                                               : "Edit " + ju::String(names[i]));
             button->onClick = [this, i] { selectNode(Node(i)); };
             addAndMakeVisible(*button);
             diagramNodes[i] = button.get();
@@ -423,100 +537,87 @@ private:
 
     void selectNode(Node node)
     {
+        if (node == Node::masterOutput)
+        {
+            static_cast<SliderControl*>(masterCard.sliders.front())->slider.grabKeyboardFocus();
+            return;
+        }
         selectedNode = node;
-        switch (node)
-        {
-            case Node::oscillators: break;
-            case Node::mixer: break;
-            case Node::filter: break;
-            case Node::amplifier: break;
-            case Node::masterOutput: break;
-            case Node::filterAdsr: break;
-            case Node::amplitudeAdsr: break;
-            case Node::lfo1: selectedLfo = 0; break;
-            case Node::lfo2: selectedLfo = 1; break;
-            case Node::midi: break;
-            case Node::count: return;
-        }
-        for (size_t i = 0; i < diagramButtons.size(); ++i)
-        {
-            const auto selected = i == size_t(node);
-            diagramButtons[i]->setColour(ju::TextButton::buttonColourId,
-                ju::Colour(selected ? 0xff31566c : 0xff242f38));
-            diagramButtons[i]->setColour(ju::TextButton::textColourOffId,
-                ju::Colour(selected ? 0xfff2fbff : 0xffcbd5dc));
-        }
-        for (int i = 0; i < 4; ++i)
-            oscillators[size_t(i)].setVisible(node == Node::oscillators && i == selectedOscillator);
-        mix.setVisible(node == Node::mixer);
-        filter.setVisible(node == Node::filter);
-        filterEnv.setVisible(node == Node::filterAdsr);
-        ampEnv.setVisible(node == Node::amplitudeAdsr);
-        lfo[0].setVisible(node == Node::lfo1);
-        lfo[1].setVisible(node == Node::lfo2);
-        midi.setVisible(node == Node::midi);
-        output.setVisible(node == Node::amplifier);
-        masterOutputPanel.setVisible(node == Node::masterOutput);
+        if (node == Node::lfo1 || node == Node::lfo2)
+            selectedLfo = node == Node::lfo1 ? 0 : 1;
         layoutEditingPanel();
         repaint();
     }
 
+    static Node panelFor(Node node)
+    {
+        if (node == Node::filterAdsr) return Node::filter;
+        if (node == Node::amplitudeAdsr) return Node::amplifier;
+        if (node == Node::lfo2) return Node::lfo1;
+        return node;
+    }
+
     void layoutDiagram()
     {
-        auto bounds = diagram.getBounds().reduced(6, 26);
-        const int x1 = bounds.getX();
-        const int x2 = bounds.getX() + bounds.getWidth() / 2 + 2;
-        const int col = bounds.getWidth() / 2 - 5;
-        const int cell = 38;
-        const int gap = 9;
+        auto bounds = diagram.getBounds().reduced(10, 0).withTrimmedTop(34).withTrimmedBottom(34);
+        const int gutter = 52;
+        const int width = (bounds.getWidth() - gutter) / 2;
+        const int height = 34;
+        const int pitch = std::clamp((bounds.getHeight() - height) / 4, 42, 76);
+        const int top = bounds.getCentreY() - (4 * pitch + height) / 2;
         for (size_t i = 0; i < audioNodes.size(); ++i)
-            audioNodes[i]->setBounds(x1, bounds.getY() + int(i) * (cell + gap), col, cell);
-        const int modY = bounds.getY() + 5 * (cell + gap) + 1;
+            audioNodes[i]->setBounds(bounds.getX(), top + int(i) * pitch, width, height);
         for (size_t i = 0; i < modulationNodes.size(); ++i)
-            modulationNodes[i]->setBounds(x2, modY + int(i) * (cell + 5), col, cell);
-        diagramNodes[size_t(Node::midi)]->setBounds(x2, modY + 4 * (cell + 5) + 2, col, cell);
+            modulationNodes[i]->setBounds(bounds.getX() + width + gutter, top + int(i) * pitch, width, height);
+        diagramNodes[size_t(Node::midi)]->setBounds(bounds.getX() + width + gutter, top + 4 * pitch, width, height);
     }
 
     void layoutEditingPanel()
     {
-        const auto bounds = editingPanel.getBounds().reduced(8);
-        switch (selectedNode)
+        const auto panel = panelFor(selectedNode);
+        auto bounds = editingPanel.getBounds().reduced(8);
+        for (size_t i = 0; i < diagramButtons.size(); ++i)
         {
-            case Node::oscillators:
-                for (int i = 0; i < 4; ++i)
-                    oscSelect[size_t(i)].setBounds(bounds.getX() + i * bounds.getWidth() / 4, bounds.getY(), bounds.getWidth() / 4, 38);
-                oscillators[size_t(selectedOscillator)].setBounds(bounds.withTrimmedTop(44));
-                break;
-            case Node::mixer: mix.setBounds(bounds); break;
-            case Node::filter: filter.setBounds(bounds); break;
-            case Node::amplifier: output.setBounds(bounds); break;
-            case Node::masterOutput: masterOutputPanel.setBounds(bounds); break;
-            case Node::filterAdsr: filterEnv.setBounds(bounds); break;
-            case Node::amplitudeAdsr: ampEnv.setBounds(bounds); break;
-            case Node::lfo1:
-            case Node::lfo2:
-                for (int i = 0; i < 2; ++i)
-                    lfoSelect[size_t(i)].setBounds(bounds.getX() + i * bounds.getWidth() / 2, bounds.getY(), bounds.getWidth() / 2, 38);
-                lfo[size_t(selectedLfo)].setBounds(bounds.withTrimmedTop(44));
-                break;
-            case Node::midi: midi.setBounds(bounds); break;
-            case Node::count: break;
+            const bool selected = i == size_t(selectedNode);
+            const bool related = panelFor(Node(i)) == panel;
+            const bool modulation = i >= size_t(Node::filterAdsr) && i <= size_t(Node::lfo2);
+            diagramButtons[i]->setColour(ju::TextButton::buttonColourId,
+                ju::Colour(selected ? 0xff315f79 : related ? 0xff31485b : modulation ? 0xff393046 : 0xff26323b));
+            diagramButtons[i]->setColour(ju::TextButton::textColourOffId,
+                ju::Colour(related ? 0xfff2fbff : 0xffcbd5dc));
         }
-        for (auto* card : {&mix, &filter, &filterEnv, &ampEnv, &output, &midi, &masterOutputPanel})
-            if (card->isVisible()) card->setBounds(bounds);
-        for (auto* card : {&lfo[0], &lfo[1]})
-            if (card->isVisible()) card->setBounds(bounds.withTrimmedTop(44));
-        if (selectedNode == Node::oscillators)
-            oscillators[size_t(selectedOscillator)].setBounds(bounds.withTrimmedTop(44));
-        for (size_t i = 0; i < oscSelect.size(); ++i)
-            oscSelect[i].setVisible(selectedNode == Node::oscillators);
+        for (size_t i = 0; i < oscillators.size(); ++i)
+            oscillators[i].setVisible(panel == Node::oscillators && int(i) == selectedOscillator);
+        mix.setVisible(panel == Node::mixer);
+        filter.setVisible(panel == Node::filter);
+        filterEnv.setVisible(panel == Node::filter);
+        output.setVisible(panel == Node::amplifier);
+        ampEnv.setVisible(panel == Node::amplifier);
+        midi.setVisible(panel == Node::midi);
         for (size_t i = 0; i < lfoSelect.size(); ++i)
+            lfo[i].setVisible(panel == Node::lfo1 && int(i) == selectedLfo);
+        const auto selectors = [&](auto& buttons, bool visible, int selection) {
+            auto row = visible ? bounds.removeFromTop(38) : ju::Rectangle<int>{};
+            for (size_t i = 0; i < buttons.size(); ++i)
+            {
+                buttons[i].setVisible(visible);
+                buttons[i].setToggleState(int(i) == selection, ju::dontSendNotification);
+                if (visible)
+                    buttons[i].setBounds(row.removeFromLeft(row.getWidth() / int(buttons.size() - i)).reduced(3, 3));
+            }
+        };
+        selectors(oscSelect, panel == Node::oscillators, selectedOscillator);
+        selectors(lfoSelect, panel == Node::lfo1, selectedLfo);
+        if (panel == Node::oscillators) oscillators[size_t(selectedOscillator)].setBounds(bounds);
+        if (panel == Node::lfo1) lfo[selectedLfo].setBounds(bounds);
+        if (panel == Node::mixer) mix.setBounds(bounds);
+        if (panel == Node::filter) layoutRow(bounds, {&filter, &filterEnv});
+        if (panel == Node::amplifier)
         {
-            lfoSelect[i].setVisible(selectedNode == Node::lfo1 || selectedNode == Node::lfo2);
-            lfoSelect[i].setToggleState(int(i) == selectedLfo, ju::dontSendNotification);
+            output.setBounds(bounds.removeFromLeft(bounds.getWidth() / 4).withTrimmedRight(8));
+            ampEnv.setBounds(bounds);
         }
-        for (size_t i = 0; i < oscSelect.size(); ++i)
-            oscSelect[i].setToggleState(int(i) == selectedOscillator, ju::dontSendNotification);
+        if (panel == Node::midi) midi.setBounds(bounds);
     }
 
     void selectOscillator(int index)
@@ -585,17 +686,6 @@ private:
         }
     }
 
-    static void wire(ju::Graphics& g, ju::Point<int> a, int x, int y, ju::Colour colour, bool modulation)
-    {
-        const float middle = float(a.y + (modulation && y < a.y ? -7 : 7));
-        ju::Path path;
-        path.startNewSubPath(a.toFloat());
-        path.lineTo(float(a.x), middle);
-        path.lineTo(float(x), middle);
-        path.lineTo(float(x), float(y));
-        strokeWire(g, path, colour, modulation);
-    }
-
     static void strokeWire(ju::Graphics& g, const ju::Path& path, ju::Colour colour, bool modulation)
     {
         g.setColour(colour);
@@ -609,15 +699,6 @@ private:
         }
         else
             g.strokePath(path, stroke);
-    }
-
-    static void arrow(ju::Graphics& g, int from, int to, int y)
-    {
-        if (from < to)
-        {
-            g.setColour(ju::Colour(audioColour));
-            g.drawArrow(ju::Line<float>(float(from), float(y), float(to), float(y)), 1.6f, 5, 5);
-        }
     }
 
     void beginEdit(const ju::String& name)
@@ -715,6 +796,7 @@ private:
                 else
                     parameter->setParameter(next, ju::sendNotificationSync);
             }, centre);
+        presetParameters.insert(parameter->paramID);
         slider.setComponentID("four-osc-control-" + group.title.toLowerCase().replace(" ", "-") + "-"
                               + name.toLowerCase().replace(" ", "-"));
         if (transform == Transform::frequency)
@@ -797,7 +879,7 @@ private:
                 target.setTooltip(global ? "Cutoff uses the shared filter base" : "Modulate this oscillator");
                 target.setToggleState(!global && (route().oscillatorMask & bit), ju::dontSendNotification);
             });
-            card.sliders.push_back(&target);
+            card.switches.push_back(&target);
             card.addAndMakeVisible(target);
             targets.push_back(std::move(button));
         }
@@ -842,6 +924,7 @@ private:
     {
         auto item = std::make_unique<SliderControl>(label, style);
         auto& slider = item->slider;
+        slider.setSliderStyle(ju::Slider::LinearHorizontal);
         slider.setRange(low, high, 1);
         slider.setValue(initial, ju::dontSendNotification);
         slider.onValueChange = [this, &slider, initial, callback] {
@@ -877,8 +960,8 @@ private:
         filter.active = filterEnv.active = synth.filterTypeValue.get() != 0;
         filter.title = filter.active ? "Per-voice filter" : "Filter bypass";
         const auto activeOscillators = std::count_if(oscillators.begin(), oscillators.end(), [](const auto& osc) { return osc.active; });
-        diagramNodes[size_t(Node::oscillators)]->setButtonText("Oscillators · " + ju::String(int(activeOscillators)) + "/4 active");
-        diagramNodes[size_t(Node::filter)]->setButtonText(filter.active ? "Filter · " + ju::String(synth.filterSlopeValue.get()) + " dB/oct"
+        diagramNodes[size_t(Node::oscillators)]->setTooltip(ju::String(int(activeOscillators)) + " of 4 oscillators active");
+        diagramNodes[size_t(Node::filter)]->setButtonText(filter.active ? "Filter"
                                                                        : "Filter · Bypass");
         const auto routes = synth.getRoutes();
         for (int i = 0; i < 2; ++i)
@@ -886,7 +969,7 @@ private:
         for (int i = 0; i < 2; ++i)
         {
             const auto& route = routes[size_t(i)];
-            const auto name = "Global LFO " + ju::String(i + 1);
+            const auto name = "LFO " + ju::String(i + 1);
             auto* node = diagramNodes[size_t(i == 0 ? Node::lfo1 : Node::lfo2)];
             if (!route.enabled)
             {
@@ -900,18 +983,13 @@ private:
             }
             else
             {
-                ju::String targetList;
-                for (int osc = 0; osc < 4; ++osc)
-                    if (route.oscillatorMask & (1u << osc))
-                        targetList += (targetList.isEmpty() ? ju::String{} : ",") + ju::String(osc + 1);
                 constexpr const char* destinations[] {"Pitch", "Pulse width", "Amplitude", "Pan"};
                 constexpr const char* shortDestinations[] {"Pitch", "PW", "Amp", "Pan"};
                 ju::String targets;
                 for (int osc = 0; osc < 4; ++osc)
                     if (route.oscillatorMask & (1u << osc))
                         targets += (targets.isEmpty() ? ju::String{} : ", ") + "Oscillator " + ju::String(osc + 1);
-                node->setButtonText("LFO " + ju::String(i + 1) + " → " + shortDestinations[int(route.destination)]
-                    + (targetList.isEmpty() ? ju::String{} : " / " + targetList));
+                node->setButtonText(name + " → " + shortDestinations[int(route.destination)]);
                 node->setTooltip(name + " modulates " + destinations[int(route.destination)]
                     + (targets.isEmpty() ? ju::String{} : " on " + targets) + ".");
             }
@@ -924,6 +1002,7 @@ private:
     void timerCallback() override
     {
         refresh();
+        if (currentPresetId() != displayedPresetId) refreshPresetChoices();
         const auto peaks = synth.getStereoMeter();
         for (unsigned i = 0; i < 2; ++i)
         {
@@ -936,6 +1015,7 @@ private:
 
     void releaseKeyboardNotes()
     {
+        keyboard.clearHeldNotes();
         if (sustain.getToggleState())
         {
             sustain.setToggleState(false, ju::dontSendNotification);
@@ -951,16 +1031,17 @@ private:
             performance[i]->slider.setValue(i == 0 ? 8192 : i == 1 ? 0 : 127, ju::dontSendNotification);
     }
 
+    #include "FourOscPresets.inc"
+
     te::Plugin::Ptr lifetime;
     Synth& synth;
     Send sendMidi;
     EffectParameterStyle style;
     ju::Label title;
-    ju::Label trackName;
-    ju::TextButton close {"Close"}, reset {"Reset clip"}, presetPlaceholder, keyboardToggle;
+    ju::TextButton close {"Close"}, reset {"Reset clip"}, keyboardToggle;
     ju::Component diagram, editingPanel;
     std::array<Card, 4> oscillators;
-    Card mix, filter, filterEnv, ampEnv, output, midi, masterCard, masterOutputPanel;
+    Card mix, filter, filterEnv, ampEnv, output, midi, masterCard;
     Card lfo[2];
     std::array<ju::TextButton, 4> oscSelect;
     std::array<ju::TextButton, 2> lfoSelect;
@@ -972,9 +1053,12 @@ private:
     int selectedOscillator = 0, selectedLfo = 0;
     bool showKeyboard = false;
     ju::MidiKeyboardState keys;
-    ju::MidiKeyboardComponent keyboard;
+    AuditionKeyboard keyboard;
+    ju::TextButton octaveDown {"−"}, octaveUp {"+"};
+    int keyboardOctave = 2;
+    ju::Rectangle<int> headerBounds, keyboardBounds, octaveLabel, outputBounds, clipBounds;
     ju::ToggleButton sustain {"Sustain"};
-    LevelMeter meter {"Post-master L/R", true};
+    LevelMeter meter {"Post-master L/R", false};
     bool wheelChanged = false, modChanged = false, expressionChanged = false;
     std::vector<std::unique_ptr<ju::ComboBox>> boxes;
     std::vector<std::unique_ptr<ju::ToggleButton>> targets;

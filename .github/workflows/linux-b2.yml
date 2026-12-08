@@ -1,9 +1,9 @@
-name: Linux B2R1 owner review build
+name: Linux B2R2 owner review build
 on:
   workflow_dispatch:
   push:
     branches: ['v0.26.5-4osc']
-    tags: ['dev-b2-owner-*', 'dev-b2r1-owner-*']
+    tags: ['dev-b2-owner-*', 'dev-b2r2-owner-*']
 permissions:
   contents: write
 jobs:
@@ -49,16 +49,16 @@ jobs:
               scripts/linux/build.sh /tmp/build -DSIMPLEDAW_TEST_SOUNDFONT=ON \
                 -DFETCHCONTENT_SOURCE_DIR_JUCE=/inputs/JUCE -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/inputs/Tracktion \
                 2>&1 | tee /delivery/Linux-CTest.txt
-              captures=(/delivery/B2R1-1920x1080-Inspector-*.png)
-              test "${#captures[@]}" -eq 28
+              captures=(/delivery/B2R2-1920x1080-Inspector-*.png)
+              test "${#captures[@]}" -eq 25
               for capture in "${captures[@]}"; do
                 test "$(identify -format "%wx%h" "$capture")" = 1920x1080
               done
-              printf "PASS: %s 1920 x 1080 B2R1 panel screenshots\n" "${#captures[@]}" | tee /delivery/B2R1-Screenshots.txt
+              printf "PASS: %s 1920 x 1080 B2R2 panel screenshots\n" "${#captures[@]}" | tee /delivery/B2R2-Screenshots.txt
               scripts/linux/fetch-tools.sh /tmp/appimage-tools
               scripts/linux/archive-source.sh /inputs/JUCE /inputs/Tracktion /delivery
               scripts/linux/package.sh /tmp/build /tmp/appimage-tools /delivery
-              cp docs/4osc/b2r1-owner-checklist.md /delivery/Owner-Acceptance.md
+              cp docs/4osc/b2r2-owner-checklist.md /delivery/Owner-Acceptance.md
               cd /delivery
               sha256sum -c ./*.sha256
               cat ./*.sha256
@@ -79,13 +79,13 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: B2R1-Linux-verification-logs
+          name: B2R2-Linux-verification-logs
           path: |
             ${{ runner.temp }}/delivery/*.txt
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
-          name: SimpleDAW-v0.26.5-B2R1-Linux-x86_64-owner-review
+          name: SimpleDAW-v0.26.5-B2R2-Linux-x86_64-owner-review
           path: ${{ runner.temp }}/delivery/
           if-no-files-found: error
           retention-days: 90
@@ -94,10 +94,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          branch=downloads/b2r1-owner-v0.26.5
+          branch=downloads/b2r2-owner-v0.26.5
           repo_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           directory="$RUNNER_TEMP/durable-delivery"
-          bundle=SimpleDAW-v0.26.5-B2R1-Linux-x86_64-owner-review.zip
+          bundle=SimpleDAW-v0.26.5-B2R2-Linux-x86_64-owner-review.zip
           gh auth setup-git
           git init -b "$branch" "$directory"
           cd "$directory"
@@ -116,4 +116,11 @@ jobs:
           git -c user.name github-actions -c user.email 41898282+github-actions[bot]@users.noreply.github.com \
             commit -m "Preserve B2 Linux owner test for $GITHUB_SHA"
           git push origin "HEAD:refs/heads/$branch"
-          printf 'Archive commit: %s\n' "$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          archive_commit=$(git rev-parse HEAD)
+          test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$archive_commit"
+          url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$archive_commit/$bundle"
+          curl -fLsS --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/published-owner.zip"
+          cmp "$bundle" "$RUNNER_TEMP/published-owner.zip"
+          printf '[Download the verified owner ZIP](%s)\n\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Archive commit: %s\n' "$archive_commit" >> "$GITHUB_STEP_SUMMARY"
+          cat "$bundle.sha256" >> "$GITHUB_STEP_SUMMARY"

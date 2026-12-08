@@ -3,8 +3,11 @@
 
     static bool testFourOscEditor(te::Engine& engine)
     {
-        const ju::TemporaryFile project(".tracktionedit"), settings(".settings"), wav(".wav");
+        const ju::TemporaryFile project(".tracktionedit"), settings(".settings"), wav(".wav"), resources(".resources");
+        const ju::ScopeGuard removeResources { [&] { resources.getFile().deleteRecursively(); } };
         MainGui gui(engine, settings.getFile());
+        gui.settings.setValue(resourceRootKey, resources.getFile().getFullPathName());
+        gui.settings.saveIfNeeded();
         gui.setSize(1920, 1080);
         gui.addToDesktop(0);
         const ju::ScopeGuard removePeer { [&] { gui.removeFromDesktop(); } };
@@ -179,11 +182,25 @@
                    && synth->getRoutes()[1].oscillatorMask == 13,
                    "LFO 2 assignment does not change the LFO 1 cutoff route"))
             return false;
-        activate("four-osc-node-master-output");
-        auto* masterPanelLevel = dynamic_cast<ju::Slider*>(findID(findID, *editor,
-            "four-osc-control-master-output-master-level"));
-        if (!check(masterPanelLevel && cardVisible(masterPanelLevel) && cardVisible(masterLevel),
-                   "master output block opens its level control while the permanent output strip remains visible"))
+        if (!check(activate("four-osc-node-master-output") && cardVisible(lfoTwoRate) && cardVisible(masterLevel),
+                   "master output keeps the context and focuses the permanent strip"))
+            return false;
+        if (!check(activate("four-osc-node-filter-adsr") && cardVisible(filterCutoff)
+                    && editor->filterEnv.isVisible()
+                    && activate("four-osc-node-amplitude-adsr") && editor->output.isVisible() && editor->ampEnv.isVisible(),
+                   "envelopes open their shared main parameter panels"))
+            return false;
+        if (!check(activate("four-osc-node-stereo-mixer"), "mixer opens"))
+            return false;
+        auto* pan = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-stereo-mixer-osc-1-pan"));
+        auto* oscillatorPan = dynamic_cast<ju::Slider*>(findID(findID, *editor, "four-osc-control-oscillator-1-pan"));
+        if (!check(pan && oscillatorPan && cardVisible(pan), "mixer and oscillator expose shared pan"))
+            return false;
+        pan->setValue(35, ju::sendNotificationSync);
+        if (!check(waitFor([&] { return oscillatorPan->getValue() == 35; }), "mixer pan synchronizes to oscillator"))
+            return false;
+        oscillatorPan->setValue(0, ju::sendNotificationSync);
+        if (!check(waitFor([&] { return pan->getValue() == 0; }), "oscillator pan synchronizes to mixer"))
             return false;
         activate("four-osc-node-oscillators");
         enabled->setSelectedId(2, ju::sendNotificationSync);
@@ -223,11 +240,10 @@
             return stream && png.writeImageToStream(gui.createComponentSnapshot(gui.getLocalBounds()), *stream);
         };
         gui.setSize(1920, 1080);
-        const std::array<std::pair<const char*, const char*>, 10> panels {{
+        const std::array<std::pair<const char*, const char*>, 7> panels {{
             {"Oscillators", "oscillators"}, {"Stereo Mixer", "stereo-mixer"}, {"Filter", "filter"},
-            {"Amplifier", "amplifier"}, {"Master Output", "master-output"}, {"Filter ADSR", "filter-adsr"},
-            {"Amplitude ADSR", "amplitude-adsr"}, {"Global LFO 1", "global-lfo-1"},
-            {"Global LFO 2", "global-lfo-2"}, {"MIDI Performance", "midi-performance"}
+            {"Amplifier", "amplifier"}, {"Modulation LFO 1", "global-lfo-1"},
+            {"Modulation LFO 2", "global-lfo-2"}, {"MIDI Performance", "midi-performance"}
         }};
         for (const bool inspectorVisible : {true, false})
         {
@@ -244,7 +260,7 @@
                 {
                     if (variants > 1 && !activate("four-osc-selector-" + ju::String(variant + 1)))
                         return check(false, "all oscillator editing panels can be selected");
-                    const auto fileName = "B2R1-1920x1080-" + ju::String(suffix) + "-"
+                    const auto fileName = "B2R2-1920x1080-" + ju::String(suffix) + "-"
                         + ju::String(name).toLowerCase().replace(" ", "-")
                         + (variants > 1 ? "-osc-" + ju::String(variant + 1) : "") + ".png";
                     if (!screenshot(fileName.toRawUTF8()))
@@ -260,18 +276,79 @@
         gui.panels.inspectorOpen = true;
         gui.resized();
         if (!check(click(keyboardToggle) && keyboard->isShowing()
-                   && screenshot("B2R1-1920x1080-Inspector-visible-Audition-overlay.png"),
+                   && screenshot("B2R2-1920x1080-Inspector-visible-Audition-keyboard.png"),
                    "capture open audition overlay with Inspector visible"))
+            return false;
+        struct VelocityProbe final : ju::MidiKeyboardState::Listener
+        {
+            void handleNoteOn(ju::MidiKeyboardState*, int, int note, float velocity) override
+            {
+                lastNote = note;
+                lastVelocity = ju::roundToInt(velocity * 127);
+            }
+            void handleNoteOff(ju::MidiKeyboardState*, int, int, float) override {}
+            int lastNote = -1, lastVelocity = 0;
+        } velocity;
+        editor->keys.addListener(&velocity);
+        bool velocityPass = true;
+        for (const int note : {36, 37})
+        {
+            const auto key = keyboard->getRectangleForKey(note);
+            for (const int target : {1, 64, 127})
+            {
+                const ju::Point<float> point(key.getCentreX(), key.getY() + (key.getHeight() - 1) * (target - 1) / 126.0f);
+                const auto time = ju::Time::getCurrentTime();
+                const ju::MouseEvent event(ju::Desktop::getInstance().getMainMouseSource(), point,
+                    ju::ModifierKeys(ju::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0,
+                    keyboard, keyboard, time, point, time, 1, false);
+                keyboard->mouseDown(event);
+                velocityPass &= velocity.lastNote == note && velocity.lastVelocity == target;
+                keyboard->mouseUp(event);
+            }
+        }
+        editor->keys.removeListener(&velocity);
+        if (!check(velocityPass && click(&editor->octaveUp) && keyboard->getRangeStart() == 48
+                   && click(&editor->octaveDown) && keyboard->getRangeStart() == 36,
+                   "white and black key velocity 1, 64, 127 and four-octave navigation"))
             return false;
         gui.panels.inspectorOpen = false;
         gui.resized();
-        if (!check(keyboard->isShowing() && screenshot("B2R1-1920x1080-Inspector-hidden-Audition-overlay.png"),
+        if (!check(keyboard->isShowing() && screenshot("B2R2-1920x1080-Inspector-hidden-Audition-keyboard.png"),
                    "capture open audition overlay with Inspector hidden"))
             return false;
         if (!check(click(keyboardToggle) && !keyboard->isShowing(), "close audition overlay after capture"))
             return false;
         gui.panels.inspectorOpen = true;
         gui.resized();
+        editor->savePreset({}, "B2R2 verification");
+        const auto presetID = editor->currentPresetId();
+        if (!check(presetID != "factory.initial" && editor->presetChoice.getText() == "B2R2 verification",
+                   "Save As creates a user preset from edited factory settings"))
+            return false;
+        editor->togglePresetFavorite(presetID);
+        editor->presetCategory.setSelectedId(9, ju::sendNotificationSync);
+        if (!check(editor->presetChoice.getNumItems() == 1 && editor->isFavorite(presetID)
+                    && screenshot("B2R2-1920x1080-Inspector-visible-preset-favorites.png"),
+                   "favorites filter shows the saved preset"))
+            return false;
+        editor->presetCategory.setSelectedId(1, ju::sendNotificationSync);
+        editor->presetChoice.setSelectedId(2, ju::sendNotificationSync);
+        if (!check(editor->currentPresetId() == "factory.testBass" && synth->oscParams[0]->octave->getCurrentValue() == -1
+                    && screenshot("B2R2-1920x1080-Inspector-visible-preset-factory.png"),
+                   "factory preset choice loads the expected settings"))
+            return false;
+        editor->savePreset("factory.testBass", {});
+        editor->deletePreset("factory.testBass");
+        if (!check(editor->presetChoice.getNumItems() == 4 && editor->currentPresetId() == "factory.testBass",
+                   "factory preset rejects save and delete"))
+            return false;
+        editor->presetChoice.setSelectedId(4, ju::sendNotificationSync);
+        if (!check(editor->currentPresetId() == presetID && synth->oscParams[0]->tune->getCurrentExplicitValue() == 7,
+                   "user preset recalls edited oscillator settings"))
+            return false;
+        editor->savePreset(presetID, {});
+        if (!check(screenshot("B2R2-1920x1080-Inspector-visible-preset-user.png"), "capture the active user preset"))
+            return false;
         const auto openWidth = gui.fourOscPanel->getWidth();
         gui.panels.inspectorOpen = false;
         gui.resized();
@@ -339,6 +416,32 @@
                    && reopened->lfoParams[1]->rate->getCurrentValue() == 3.0f,
                    "reopen preserves 4OSC parameters and routing"))
             return false;
+
+        {
+            MainGui restarted(engine, settings.getFile());
+            restarted.setProject(te::loadEditFromFile(engine, project.getFile()), project.getFile());
+            auto* track = restarted.trackForID(firstID);
+            if (!track) return false;
+            restarted.openFourOscEditor(*track);
+            auto* restored = restarted.fourOscEditor();
+            if (!check(restored && restored->currentPresetId() == presetID && restored->isFavorite(presetID)
+                       && restored->presetChoice.getText() == "B2R2 verification",
+                       "fresh application settings and project restore the preset identity and favorite"))
+                return false;
+            restored->togglePresetFavorite(presetID);
+            if (!check(!restored->isFavorite(presetID), "R19 removes a favorite without deleting the preset"))
+                return false;
+            restored->confirmPresetDeletion(presetID);
+            auto* confirmation = ju::Component::getCurrentlyModalComponent();
+            if (!check(confirmation && confirmation->getName() == "Delete 4OSC preset", "R19 requires deletion confirmation"))
+                return false;
+            confirmation->exitModalState(1);
+            if (!check(waitFor([&] { return restored->currentPresetId().isEmpty(); })
+                       && restored->presetChoice.getNumItems() == 3
+                       && restored->instrument()->oscParams[0]->tune->getCurrentExplicitValue() == 7,
+                       "R19 confirmed user deletion preserves active settings"))
+                return false;
+        }
 
         auto& devices = engine.getDeviceManager();
         auto& host = devices.getHostedAudioDeviceInterface();
