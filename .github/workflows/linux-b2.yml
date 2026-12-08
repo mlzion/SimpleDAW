@@ -46,6 +46,7 @@ jobs:
               verify_fluidsynth_archive
               export SIMPLEDAW_TEST_SF2=/inputs/bank/usr/share/sounds/sf2/FluidR3_GM.sf2
               export SIMPLEDAW_4OSC_SCREENSHOT_DIR=/delivery
+              trap "if test -f /tmp/build/Testing/Temporary/LastTest.log; then cp /tmp/build/Testing/Temporary/LastTest.log /delivery/Linux-CTest-Detail.txt; fi" EXIT
               scripts/linux/build.sh /tmp/build -DSIMPLEDAW_TEST_SOUNDFONT=ON \
                 -DFETCHCONTENT_SOURCE_DIR_JUCE=/inputs/JUCE -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/inputs/Tracktion \
                 2>&1 | tee /delivery/Linux-CTest.txt
@@ -75,13 +76,14 @@ jobs:
               printf "\nBuild and verification finished: " >> /delivery/Linux-Resources.txt
               date -u >> /delivery/Linux-Resources.txt
             '
-      - name: Retain verification logs on failure
+      - name: Retain verification evidence on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: B2R2-Linux-verification-logs
           path: |
             ${{ runner.temp }}/delivery/*.txt
+            ${{ runner.temp }}/delivery/*.png
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
