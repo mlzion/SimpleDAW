@@ -4,7 +4,7 @@
 
 **Next development baseline** — Workflow 2.0 recovery first; then MX0 Mixer integration, track management/editing, automation, finished song export and integrated workflow qualification. 4OSC v0.26.5 is suspended at `37f4d187818f05856f1c9c58b12f01ea4db72e2e` ([PR #55](https://github.com/mlzion/SimpleDAW/pull/55)); B2R2 unverified, B3 deferred. Preserve branch and accepted baseline. Mixer audit deferred until recovery is complete. Windows qualification deferred; Linux active.
 
-**Open qualification** — Aftertouch, physical audio/MIDI, direct hardware ALSA, the intermittent hosted count-in timing investigation, and Windows integration for the Linux development line. [Technical Issue Register](docs/TECHNICAL_ISSUE_REGISTER.md)
+**Open qualification** — Aftertouch, physical audio/MIDI, direct hardware ALSA, the intermittent hosted count-in timing investigation, and deferred Windows integration for the Linux development line. [Technical Issue Register](docs/TECHNICAL_ISSUE_REGISTER.md)
 
 ## Documentation
 
