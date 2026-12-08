@@ -169,10 +169,30 @@
             return lr[0].level <= -59 && lr[1].level <= -59;
         };
 
+        // Settle the fixture's deferred graph edits before posting the transport start.
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        transport.ensureContextAllocated();
+        gui.pollMeters();
         gui.play();
-        if (!check(transport.isPlaying() && waitFor([&] { return leftDominant(*strip) && leftDominant(master); }),
-                   "R23/R24/R28 asymmetric stereo playback reaches track and output taps"))
+        if (!check(transport.isPlaying(), "start hosted playback"))
             return false;
+        if (!check(waitFor([&] { return leftDominant(*strip) && leftDominant(master); }),
+                   "R23/R24/R28 asymmetric stereo playback reaches track and output taps"))
+        {
+            auto* context = gui.edit->getCurrentPlaybackContext();
+            const auto trackMeter = gui.meters.find(audio->itemID);
+            std::fprintf(stderr, "Mixer B3: position %.3f s, output %.4f/%.4f, track %.1f/%.1f dBFS (%d ch, audible=%d), "
+                         "Master %.1f/%.1f dBFS (%d ch, context=%d)\n",
+                         transport.getPosition().inSeconds(), block.getMagnitude(0, 0, block.getNumSamples()),
+                         block.getMagnitude(1, 0, block.getNumSamples()),
+                         strip->level.reading[0].level, strip->level.reading[1].level,
+                         trackMeter != gui.meters.end() ? trackMeter->second->client.getNumChannelsUsed() : 0,
+                         static_cast<int>(audio->shouldBePlayed()),
+                         master.level.reading[0].level, master.level.reading[1].level,
+                         gui.masterMixerMeter ? gui.masterMixerMeter->client.getNumChannelsUsed() : 0,
+                         static_cast<int>(context != nullptr));
+            return false;
+        }
         auto* context = gui.edit->getCurrentPlaybackContext();
         auto* shared = gui.meters.at(audio->itemID).get();
         if (!check(context && gui.masterMixerMeter && gui.masterMixerMeter->source.get() == &context->masterLevels,
