@@ -20,7 +20,7 @@ The topical documents below define functional and behavioral requirements. Apply
 | Topic | Reconciliation |
 | --- | --- |
 | UAT and contextual experiment | Later v0.22.2, MD0, WF1B, WF2 and WF4 decisions govern their features. CUT replaced CREATE in the permanent EDIT group. Use current mouse/focus conventions where defined; pending mixed-object actions and Move removal require review (D05/D08). CUI remains experimental. |
-| Legacy clips and projects | [AGENTS compatibility policy](../../AGENTS.md#pre-v10-project-compatibility) supersedes pre-v1.0 obligations for legacy channel migration and conversions in dated MIDI, MD0 and project documents. Preserve current-version data, explicit error behavior, and note breaking changes. |
+| Legacy clips and projects | [AGENTS compatibility policy](../../AGENTS.md#compatibility-and-closure) supersedes pre-v1.0 obligations for legacy channel migration and conversions in dated MIDI, MD0 and project documents. Preserve current-version data, explicit error behavior, and note breaking changes. |
 | MIDI routing and import | Approved track-owned routing supersedes older clip-channel UI and allows track creation for lossless multichannel import. WF3B hybrid monitoring governs live routing within its scope. Reconcile arm/monitor semantics, output remapping, pressure/MPE and external MIDI in D03. |
 | Bus and aux | Master PDF and MX1 describe FX1/FX2 sends/returns; v0.23.1 describes exclusive Bus 1/2 destinations and no aux returns. Add MD0/parent routing to the owner decision in D04. |
 | Overlap, Glue, group SIZE | Legacy REPLACE compatibility and overlap visualization have evidence. Full Glue rendering with REPLACE and linked group resize around existing SIZE behavior require D05. |
@@ -30,7 +30,7 @@ The topical documents below define functional and behavioral requirements. Apply
 | Native effects | Native JUCE and five-amp acceptance supersede the preliminary lineup and temporary B comparisons. Track LFO remains approved, with design gaps. IDEA-003 shapeable/clip modulation is proposed. |
 | Numbering | Master PDF Review 83 (FX routing proposal) and v0.22 decision Review 83 (open Add Takes rule) are independent. Likewise WF1A numbering and later WF1B/WF2/WF4 labels cover distinct historical scopes. |
 
-The [Mandatory Build Publication Standard](build-publication-standard.md) governs provenance, GitHub delivery, verification and acceptance tags. See [AGENTS.md](../../AGENTS.md#pre-v10-project-compatibility) for the pre-v1.0 compatibility policy.
+The [Workflow 2.0 Build Publication Standard](build-publication-standard.md) governs provenance, GitHub delivery, verification and acceptance tags. See [AGENTS.md](../../AGENTS.md#compatibility-and-closure) for the pre-v1.0 compatibility policy.
 
 ## Historical planning inputs
 

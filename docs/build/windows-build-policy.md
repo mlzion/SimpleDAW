@@ -1,6 +1,6 @@
 # SimpleDAW — Windows Build Policy
 
-**Status:** Accepted — effective immediately (2026-11-21)  
+**Status:** Historical accepted configuration (2026-11-21); routine Windows development deferred under Workflow 2.0 (2026-12-08). The following policy applies only to separately authorized future Windows qualification.  
 **Scope:** Windows build configurations, CI, acceptance testing, and distribution.  
 **Owner:** SimpleDAW project.
 
@@ -14,7 +14,7 @@
 6. Preserve application behavior and existing licensing/source-distribution obligations.
 7. Keep the currently open acceptance PR open and unmerged until acceptance testing is completed and approved.
 
-## Codex implementation checklist
+## Historical implementation checklist
 
 - Inspect Windows build scripts, CMake defaults/presets, GitHub Actions workflows, acceptance instructions, distribution packaging, and project status documents.
 - Change Windows defaults and routine test paths to x64 /MD; remove routine /MT matrix jobs and redundant /MT checks without deleting diagnostic support.
