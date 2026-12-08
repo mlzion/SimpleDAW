@@ -48,7 +48,7 @@ jobs:
               export SIMPLEDAW_4OSC_SCREENSHOT_DIR=/delivery
               scripts/linux/build.sh /tmp/build -DSIMPLEDAW_TEST_SOUNDFONT=ON \
                 -DFETCHCONTENT_SOURCE_DIR_JUCE=/inputs/JUCE -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/inputs/Tracktion \
-                | tee /delivery/Linux-CTest.txt
+                2>&1 | tee /delivery/Linux-CTest.txt
               captures=(/delivery/B2R1-1920x1080-Inspector-*.png)
               test "${#captures[@]}" -eq 28
               for capture in "${captures[@]}"; do
@@ -61,6 +61,7 @@ jobs:
               cp docs/4osc/b2r1-owner-checklist.md /delivery/Owner-Acceptance.md
               cd /delivery
               sha256sum -c ./*.sha256
+              cat ./*.sha256
               appimage=(/delivery/*.AppImage)
               archive=(/delivery/*-source.tar.gz)
               source_commit=$(git -C /work rev-parse HEAD)
@@ -74,6 +75,14 @@ jobs:
               printf "\nBuild and verification finished: " >> /delivery/Linux-Resources.txt
               date -u >> /delivery/Linux-Resources.txt
             '
+      - name: Retain verification logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: B2R1-Linux-verification-logs
+          path: |
+            ${{ runner.temp }}/delivery/*.txt
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: SimpleDAW-v0.26.5-B2R1-Linux-x86_64-owner-review
@@ -100,6 +109,9 @@ jobs:
           rm -f "$bundle"
           zip -q -0 -j "$bundle" "$RUNNER_TEMP"/delivery/*
           sha256sum "$bundle" > "$bundle.sha256"
+          unzip -tq "$bundle"
+          sha256sum -c "$bundle.sha256"
+          cat "$bundle.sha256"
           git add -- "$bundle" "$bundle.sha256"
           git -c user.name github-actions -c user.email 41898282+github-actions[bot]@users.noreply.github.com \
             commit -m "Preserve B2 Linux owner test for $GITHUB_SHA"

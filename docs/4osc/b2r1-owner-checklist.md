@@ -4,10 +4,10 @@ Record the artifact name, source SHA, Linux distribution, desktop scale, audio d
 
 ## Automated status — 2026-12-07
 
-- Linux compiled the B2R1 editor successfully. The last completed regression run passed 29 of 30 tests; `four_osc_editor` stopped at a card-visibility assertion in the test harness. That run predates the current card-level assertion fix, so current-head behavior remains unverified.
-- The following Actions run ended with a GitHub startup failure before a job started. The current PR head still needs a fresh complete Linux run.
-- Startup-failure runs 12 and 13 show GitHub's generic Actions service error and no job logs. An empty retry commit (a90218655119d13bacf5b396a0f50069266f6b9d) advanced the branch but did not enqueue a new run; this checklist-only push is intended to create a fresh push event.
-- No accepted B2R1 screenshot set, AppImage, source archive or owner ZIP has been produced yet. Keep all review items below unverified until a successful run and owner review.
+- Linux build succeeded at PR head `4ff921038e930d5a39323bb35bb8bcf8dec4c78c` (Actions run #26, `47922390631`). CTest passed 29/30 tests; `four_osc_editor` fails at the hosted CC11 expression check. See `docs/4osc/b2r1-technical-handoff.md` for the exact assertion and harness corrections.
+- Earlier GUI checks in that test pass through block navigation during a sounding note, stereo overload display, and clipping reset. The remaining expression assertion checks silence at CC11=0 and restored audio at CC11=127 in one combined condition; the log does not show which side failed. The owner authorized B2R1 recovery on 2026-12-08. Use the build provenance and regression report included in the owner bundle for the delivery result.
+- Run `47900851319` (Actions run #13) ended in `startup_failure` before job startup. The web page showed GitHub's generic unexpected-service-error notice with no job logs. Retry was refused by the UI and API. An empty commit on the same branch triggered a fresh push workflow; subsequent Actions runs started normally.
+- The workflow stopped at CTest, so no screenshots, AppImage, source archive, checksums or durable owner ZIP were uploaded. There is no downloadable build artifact yet.
 
 ## Editor layout and navigation
 

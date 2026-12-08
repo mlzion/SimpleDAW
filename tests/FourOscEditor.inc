@@ -69,14 +69,24 @@
                 card = card->getParentComponent();
             return card && card->isVisible();
         };
+        const auto waitFor = [](auto ready) {
+            const auto deadline = ju::Time::getMillisecondCounterHiRes() + 1000;
+            while (!ready() && ju::Time::getMillisecondCounterHiRes() < deadline)
+                ju::MessageManager::getInstance()->runDispatchLoopUntil(5);
+            return ready();
+        };
+        const auto click = [&](ju::Button* button) {
+            if (!button || !button->isShowing() || !button->isEnabled())
+                return false;
+            // triggerClick queues the callback. Queue a barrier behind that callback.
+            auto dispatched = std::make_shared<bool>(false);
+            button->triggerClick();
+            if (!ju::MessageManager::callAsync([dispatched] { *dispatched = true; }))
+                return false;
+            return waitFor([&] { return *dispatched; });
+        };
         const auto activate = [&](const ju::String& id) {
-            auto* button = dynamic_cast<ju::Button*>(findID(findID, *editor, id));
-            if (button)
-            {
-                button->triggerClick();
-                ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
-            }
-            return button != nullptr;
+            return click(dynamic_cast<ju::Button*>(findID(findID, *editor, id)));
         };
         auto* cutoff = dynamic_cast<ju::Slider*>(find(find, *editor, "Cutoff"));
         auto* resonance = dynamic_cast<ju::Slider*>(find(find, *editor, "Resonance"));
@@ -163,7 +173,6 @@
             return false;
         lfoTwoDestination->setSelectedId(4, ju::sendNotificationSync);
         const bool lfoTwoTargetClicked = activate("four-osc-target-lfo-2-osc-2");
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
         if (!check(lfoTwoTargetClicked && !lfoTwoTarget->getToggleState()
                    && synth->getRoutes()[0].destination == simpledaw::fourOsc::Destination::cutoff
                    && synth->getRoutes()[1].destination == simpledaw::fourOsc::Destination::pan
@@ -194,8 +203,9 @@
                    "title follows rename"))
             return false;
         first->setName("Inspector rename");
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(160);
-        if (!check(editor->getTitle() == nativeEditorTitle("Four Oscillator Editor", "Inspector rename"),
+        if (!check(waitFor([&] {
+                       return editor->getTitle() == nativeEditorTitle("Four Oscillator Editor", "Inspector rename");
+                   }),
                    "open editor track heading follows live Inspector renames"))
             return false;
 
@@ -249,14 +259,17 @@
             return false;
         gui.panels.inspectorOpen = true;
         gui.resized();
-        keyboardToggle->triggerClick();
-        if (!screenshot("B2R1-1920x1080-Inspector-visible-Audition-overlay.png"))
+        if (!check(click(keyboardToggle) && keyboard->isShowing()
+                   && screenshot("B2R1-1920x1080-Inspector-visible-Audition-overlay.png"),
+                   "capture open audition overlay with Inspector visible"))
             return false;
         gui.panels.inspectorOpen = false;
         gui.resized();
-        if (!screenshot("B2R1-1920x1080-Inspector-hidden-Audition-overlay.png"))
+        if (!check(keyboard->isShowing() && screenshot("B2R1-1920x1080-Inspector-hidden-Audition-overlay.png"),
+                   "capture open audition overlay with Inspector hidden"))
             return false;
-        keyboardToggle->triggerClick();
+        if (!check(click(keyboardToggle) && !keyboard->isShowing(), "close audition overlay after capture"))
+            return false;
         gui.panels.inspectorOpen = true;
         gui.resized();
         const auto openWidth = gui.fourOscPanel->getWidth();
@@ -384,72 +397,98 @@
             }
             return audio.getMagnitude(0, audio.getNumSamples());
         };
-        const auto pressKey = [&] {
+        const auto keyEvent = [&](bool down) {
             const ju::Point<float> point(float(liveKeyboard->getWidth()) / 2, float(liveKeyboard->getHeight() - 8));
             const auto now = ju::Time::getCurrentTime();
             const ju::MouseEvent event(ju::Desktop::getInstance().getMainMouseSource(), point,
-                ju::ModifierKeys(ju::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0,
+                ju::ModifierKeys(down ? ju::ModifierKeys::leftButtonModifier : 0), 0, 0, 0, 0, 0,
                 liveKeyboard, liveKeyboard, now, point, now, 1, false);
-            liveKeyboard->mouseDown(event);
+            if (down)
+                liveKeyboard->mouseDown(event);
+            else
+                liveKeyboard->mouseUp(event);
         };
-        liveKeyboardToggle->triggerClick();
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
-        if (!check(liveKeyboard->isVisible(), "audition keyboard overlay toggles open"))
+        if (!check(click(liveKeyboardToggle) && liveKeyboard->isShowing(), "audition keyboard overlay toggles open"))
             return false;
         gui.record();
         render(16);
         if (!check(transport.isRecording() && gui.fourOscEditor() == live, "record starts with the editor open"))
             return false;
-        pressKey();
+        keyEvent(true);
         const auto auditionPeak = render(45);
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(60);
-        if (!check(auditionPeak > 0.001f && liveMeter->reading[0].peak > -60 && liveMeter->reading[1].peak > -60,
-                   "audition key renders in the track and updates both displayed peaks"))
+        if (!check(auditionPeak > 0.001f, "audition key renders in the track"))
             return false;
-        auto* liveFilterButton = dynamic_cast<ju::Button*>(findID(findID, *live, "four-osc-node-filter"));
-        if (!liveFilterButton)
-            return false;
-        liveFilterButton->triggerClick();
-        render(4);
-        const auto* liveFilterBlock = findID(findID, *live, "four-osc-node-filter");
-        if (!check(liveFilterBlock && transport.isRecording() && render(4) > 0.001f,
-                   "block navigation keeps the sounding note and recording transport running"))
-            return false;
-        const float originalMasterLevel = live->instrument()->masterLevel->getCurrentValue();
-        const auto overdrive = [&] {
-            auto& instrument = *live->instrument();
-            instrument.masterLevel->setParameter(0, ju::sendNotificationSync);
-            for (auto* osc : instrument.oscParams)
-            {
-                osc->waveShapeValue = 2;
-                osc->pan->setParameter(-1, ju::sendNotificationSync);
-            }
-            render(60);
-            ju::MessageManager::getInstance()->runDispatchLoopUntil(60);
-            return liveMeter->reading[0].overload && !liveMeter->reading[1].overload;
-        };
-        if (!check(overdrive(), "left-only overload is shown independently"))
-            return false;
+
+        // Check expression against the same held voice on the normal patch, before
+        // changing oscillator state or dispatching GUI work for the clipping test.
         expression->setValue(0, ju::sendNotificationSync);
         const auto muted = render(20);
-        const bool heldClip = liveMeter->reading[0].overload;
-        resetClip->triggerClick();
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(90);
-        if (!check(heldClip && !liveMeter->reading[0].overload && !liveMeter->reading[1].overload
-                   && live->instrument()->getStereoMeter().clippedChannels == 0,
-                   "Reset clip clears the displayed and engine latches after a quiet block"))
-            return false;
-        live->instrument()->masterLevel->setParameter(originalMasterLevel, ju::sendNotificationSync);
+        const auto mutedMeter = live->instrument()->getStereoMeter();
         expression->setValue(127, ju::sendNotificationSync);
-        if (!check(muted < 0.00001f && render(20) > 0.001f, "audition expression sends CC11 into the hosted graph"))
+        const auto restored = render(20);
+        std::fprintf(stderr, "4OSC hosted CC11 peaks: baseline=%.9g muted=%.9g restored=%.9g synthMutedL=%.9g synthMutedR=%.9g\n",
+                     double(auditionPeak), double(muted), double(restored), double(mutedMeter.left), double(mutedMeter.right));
+        const bool goesQuiet = check(muted < 0.00001f && mutedMeter.left < 0.00001f && mutedMeter.right < 0.00001f,
+                                     "audition CC11 0 silences the held note");
+        const bool comesBack = check(restored > 0.001f, "audition CC11 127 restores the held note");
+        if (!goesQuiet || !comesBack)
             return false;
-        liveKeyboardToggle->triggerClick();
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
-        if (!check(!liveKeyboard->isVisible() && render(90) < 0.00001f && transport.isRecording(),
+
+        if (!check(waitFor([&] { return liveMeter->reading[0].peak > -60 && liveMeter->reading[1].peak > -60; }),
+                   "audition updates both displayed peaks"))
+            return false;
+        auto* liveFilterButton = dynamic_cast<ju::Button*>(findID(findID, *live, "four-osc-node-filter"));
+        auto* liveCutoff = findID(findID, *live, "four-osc-control-per-voice-filter-cutoff");
+        if (!check(click(liveFilterButton) && liveCutoff && liveCutoff->isShowing()
+                   && transport.isRecording() && render(8) > 0.001f,
+                   "block navigation keeps the sounding note and recording transport running"))
+            return false;
+        if (!check(click(liveKeyboardToggle) && !liveKeyboard->isShowing()
+                   && render(90) < 0.00001f && transport.isRecording(),
                    "closing the audition overlay releases notes without stopping recording"))
             return false;
+        // End the synthetic mouse gesture before pressing the same key again.
+        keyEvent(false);
+
+        auto& instrument = *live->instrument();
+        const auto originalMasterLevel = instrument.masterLevel->getCurrentExplicitValue();
+        std::array<int, 4> originalWaves {};
+        std::array<float, 4> originalPans {};
+        for (size_t i = 0; i < originalWaves.size(); ++i)
+        {
+            auto& osc = *instrument.oscParams[int(i)];
+            originalWaves[i] = osc.waveShapeValue.get();
+            originalPans[i] = osc.pan->getCurrentExplicitValue();
+            osc.waveShapeValue = 2;
+            osc.pan->setParameter(-1, ju::sendNotificationSync);
+        }
+        instrument.masterLevel->setParameter(0, ju::sendNotificationSync);
+        if (!click(liveKeyboardToggle))
+            return false;
+        keyEvent(true);
+        render(60);
+        if (!check(waitFor([&] { return liveMeter->reading[0].overload && !liveMeter->reading[1].overload; }),
+                   "left-only overload is shown independently"))
+            return false;
+        keyEvent(false);
+        if (!check(render(90) < 0.00001f && liveMeter->reading[0].overload && click(resetClip)
+                   && !liveMeter->reading[0].overload && !liveMeter->reading[1].overload
+                   && instrument.getStereoMeter().clippedChannels == 0,
+                   "Reset clip clears the displayed and engine latches after a quiet block"))
+            return false;
+        instrument.masterLevel->setParameter(originalMasterLevel, ju::sendNotificationSync);
+        for (size_t i = 0; i < originalWaves.size(); ++i)
+        {
+            auto& osc = *instrument.oscParams[int(i)];
+            osc.waveShapeValue = originalWaves[i];
+            osc.pan->setParameter(originalPans[i], ju::sendNotificationSync);
+        }
+        keyEvent(true);
+        if (!check(render(45) > 0.001f, "a fresh audition note is sounding before closing the editor"))
+            return false;
         gui.closeFourOscEditor();
-        if (!check(render(90) < 0.00001f && transport.isRecording(), "closing releases the held note during recording"))
+        if (!check(!gui.fourOscEditor() && render(90) < 0.00001f && transport.isRecording(),
+                   "closing releases the held note during recording"))
             return false;
 
         const auto externalOn = ju::MidiMessage::noteOn(1, 65, ju::uint8(97));
