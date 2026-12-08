@@ -28,13 +28,20 @@ jobs:
             echo "Invalid test scope for verification level"
             exit 1
           fi
+      - uses: docker/setup-buildx-action@v3
       - name: Build pinned Linux packaging container
-        run: docker build -t simpledaw-linux scripts/linux
+        uses: docker/build-push-action@v6
+        with:
+          context: scripts/linux
+          load: true
+          tags: simpledaw-linux
+          cache-from: type=gha,scope=simpledaw-linux-container
+          cache-to: type=gha,mode=max,scope=simpledaw-linux-container
       - name: Restore pinned input cache
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/inputs
-          key: linux-inputs-v1-19edd538-0a5f4e6a-74594e8f
+          key: linux-inputs-v1-${{ hashFiles('.github/workflows/linux.yml', 'CMakeLists.txt') }}
       - name: Fetch pinned sources and licensed test fixture
         run: |
           set -euo pipefail
