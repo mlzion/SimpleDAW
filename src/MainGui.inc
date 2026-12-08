@@ -571,19 +571,11 @@ public:
         };
         auto& mute = button(trackInspectorToggles, "MUTE", [this] {
             if (auto* track = actionTrack())
-            {
-                edit->getUndoManager().beginNewTransaction("Mute track");
-                track->setMute(!track->isMuted(false));
-                updateControls();
-            }
+                toggleTrackMute(*track);
         });
         auto& solo = button(trackInspectorToggles, "SOLO", [this] {
             if (auto* track = actionTrack())
-            {
-                edit->getUndoManager().beginNewTransaction("Solo track");
-                track->setSolo(!track->isSolo(false));
-                updateControls();
-            }
+                toggleTrackSolo(*track);
         });
         inspectorControls.addChildComponent(mute);
         inspectorControls.addChildComponent(solo);
@@ -993,7 +985,7 @@ public:
         if (panels.mixerOpen)
         {
             const int maximum = ju::jlimit(0, 410, area.getHeight() - rulerHeight - 24);
-            const int minimum = ju::jmin(160, maximum * 4 / 5);
+            const int minimum = ju::jmin(160, maximum - ju::jmin(12, maximum / 5));
             mixerHeight.setButtonText(panels.tallMixer ? "MAX" : "MIN");
             mixerPanel.setBounds(arrangementArea.removeFromBottom(panels.tallMixer ? maximum : minimum));
             layoutMixer();
@@ -1048,6 +1040,7 @@ public:
 
     #include "PianoRollTest.inc"
     #include "../tests/Mixer.inc"
+    #include "../tests/MixerB2.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
@@ -4738,13 +4731,16 @@ private:
                 edit->getUndoManager().beginNewTransaction(slider.getName());
             }
         };
-        slider.onDragEnd = [this, &slider] {
-            if (edit && parameterGesture == &slider)
-            {
-                parameterGesture = nullptr;
-                edit->getUndoManager().beginNewTransaction();
-            }
-        };
+        slider.onDragEnd = [this, &slider] { finishParameterGesture(slider); };
+    }
+
+    void finishParameterGesture(const ju::Slider& slider)
+    {
+        if (edit && parameterGesture == &slider)
+        {
+            parameterGesture = nullptr;
+            edit->getUndoManager().beginNewTransaction();
+        }
     }
 
     void beginParameterChange(const ju::Slider& slider, const char* name)
@@ -6429,6 +6425,8 @@ private:
         slideEditorOut({});
         meters.clear();
         trackHeightOverrides.clear();
+        finishMixerGesture();
+        mixerSelection.clear();
         mixerStrips.clear();
         layoutMixer();
         mixerViewport.setViewPosition(0, 0);
@@ -7151,13 +7149,40 @@ private:
         updateControls();
     }
 
+    void toggleTrackMute(te::AudioTrack& track)
+    {
+        edit->getUndoManager().beginNewTransaction("Mute track");
+        track.setMute(!track.isMuted(false));
+        updateControls();
+    }
+
+    void toggleTrackSolo(te::AudioTrack& track)
+    {
+        edit->getUndoManager().beginNewTransaction("Solo track");
+        track.setSolo(!track.isSolo(false));
+        updateControls();
+    }
+
     void armInspectorInput()
     {
-        auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-        if (!editingStopped() || !track)
+        if (auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr)
+            armTrackInput(*track);
+    }
+
+    bool trackHasEnabledInput(const te::AudioTrack& track) const
+    {
+        for (auto* input : edit->getAllInputDevices())
+            if (input->getInputDevice().isEnabled() && input->getTargets().contains(track.itemID))
+                return true;
+        return false;
+    }
+
+    void armTrackInput(te::AudioTrack& track)
+    {
+        if (!editingStopped() || drumMaster::isDrum(track) || !trackHasEnabledInput(track))
             return;
-        const auto id = track->itemID;
-        const bool armed = trackIsArmed(*track);
+        const auto id = track.itemID;
+        const bool armed = trackIsArmed(track);
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction(armed ? "Disarm track" : "Arm track");
         for (auto* input : edit->getAllInputDevices())
@@ -8682,6 +8707,13 @@ private:
         updateControls();
     }
 
+    static bool isHybridMidiInput(const te::InputDevice& device)
+    {
+        const auto* midi = dynamic_cast<const te::MidiInputDevice*>(&device);
+        return midi && (device.getDeviceType() == te::InputDevice::physicalMidiDevice
+                       || te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*midi));
+    }
+
     void updateLiveMidiTarget()
     {
         if (!edit)
@@ -8693,11 +8725,7 @@ private:
                 continue;
             for (auto* input : edit->getAllInputDevices())
             {
-                const auto& device = input->getInputDevice();
-                const auto* midi = dynamic_cast<const te::MidiInputDevice*>(&device);
-                if (midi && (device.getDeviceType() == te::InputDevice::physicalMidiDevice
-                             || te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*midi))
-                    && isArmed(*input, track->itemID))
+                if (isHybridMidiInput(input->getInputDevice()) && isArmed(*input, track->itemID))
                 {
                     if (armed.isValid() && armed != track->itemID)
                     {
@@ -8914,7 +8942,7 @@ private:
                 assigned.isEmpty() ? ju::String("INPUT") : assigned.joinIntoString(", "));
             static_cast<ju::Button*>(trackInputButtons[1])->setToggleState(trackIsArmed(*inspectorTrack),
                                                                            ju::dontSendNotification);
-            trackInputButtons[1]->setEnabled(canEditInspector && !assigned.isEmpty());
+            trackInputButtons[1]->setEnabled(canEditInspector && !isDrum && trackHasEnabledInput(*inspectorTrack));
         }
         const auto* eq = trackEQ(inspectorTrack);
         const std::array<double, 3> gains { eq ? eq->loGainValue.get() : 0.0, eq ? eq->midGainValue1.get() : 0.0,

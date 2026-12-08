@@ -79,18 +79,6 @@
                    && !gui.mixerFX1.isEnabled() && !gui.mixerFX2.isEnabled(), "R03/R04 scroll with pinned inactive returns"))
             return false;
 
-        for (const auto& strip : gui.mixerStrips)
-        {
-            if (!check(!strip->volume.isEnabled() && !strip->pan.isEnabled()
-                       && std::none_of(strip->controls.begin(), strip->controls.end(),
-                                      [](const auto& control) { return control.isEnabled(); }),
-                       "unimplemented strip controls are disabled"))
-                return false;
-        }
-        if (!check(!gui.mixerMaster.volume.isEnabled() && !gui.mixerMaster.pan.isEnabled(),
-                   "Master controls are disabled"))
-            return false;
-
         gui.setSize(1060, 580);
         const auto compact = gui.mixerPanel.getHeight();
         gui.mixerHeight.onClick();
