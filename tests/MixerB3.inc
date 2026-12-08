@@ -60,7 +60,7 @@
         }
         ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
         manager.dispatchPendingUpdates();
-        const auto* device = audioDevices.getCurrentAudioDevice();
+        auto* device = audioDevices.getCurrentAudioDevice();
         if (!check(device && audioDevices.getCurrentAudioDeviceType() == "Hosted Device"
                    && device->getActiveOutputChannels().countNumberOfSetBits() == 2
                    && device->getCurrentBufferSizeSamples() == parameters.blockSize,
