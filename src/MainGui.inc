@@ -141,19 +141,23 @@
         explicit PanelState(ju::PropertiesFile& settings)
             : props(settings), inspectorWidth(ju::jlimit(200, 600, props.getIntValue("inspectorWidth", 270))),
               inspectorOpen(props.getBoolValue("inspectorOpen", true)),
-              tallTracks(props.getBoolValue("tallTracks", false)) {}
+              tallTracks(props.getBoolValue("tallTracks", false)),
+              mixerOpen(props.getBoolValue("mixerOpen", false)),
+              tallMixer(props.getBoolValue("tallMixer", false)) {}
 
         void save() const
         {
             props.setValue("inspectorWidth", inspectorWidth);
             props.setValue("inspectorOpen", inspectorOpen);
             props.setValue("tallTracks", tallTracks);
+            props.setValue("mixerOpen", mixerOpen);
+            props.setValue("tallMixer", tallMixer);
             props.saveIfNeeded();
         }
 
         ju::PropertiesFile& props;
         int inspectorWidth;
-        bool inspectorOpen, tallTracks;
+        bool inspectorOpen, tallTracks, mixerOpen, tallMixer;
     };
 
     static ju::PropertiesFile::Options settingsOptions()
@@ -323,6 +327,7 @@ public:
         addAndMakeVisible(inspector);
         addAndMakeVisible(inspectorDivider);
         addAndMakeVisible(editingPanelArea);
+        initializeMixer();
         editingPanelArea.setInterceptsMouseClicks(false, true);
         editingPanelArea.addChildComponent(outgoingEditor);
         editingPanelArea.addChildComponent(effectsEditor);
@@ -430,10 +435,18 @@ public:
         addAndMakeVisible(historySummary);
         snap.onChange = [this] { updateControls(); };
         inspectorButton = &button(inspectorToggle, "INSPECTOR", [this] {
+            if (panels.mixerOpen)
+            {
+                panels.inspectorOpen = true;
+                setMixerOpen(false);
+                return;
+            }
             panels.inspectorOpen = !panels.inspectorOpen;
             saveLayout();
         });
         inspectorButton->setWantsKeyboardFocus(false);
+        mixerButton = &button(inspectorToggle, "MIXER", [this] { setMixerOpen(!panels.mixerOpen); });
+        mixerButton->setWantsKeyboardFocus(false);
 
         navigationButton(Arrow::screenLeft, "Scroll left one screen", [this] { navigateTime(-1, true); });
         navigationButton(Arrow::screenRight, "Scroll right one screen", [this] { navigateTime(1, true); });
@@ -835,6 +848,7 @@ public:
             report("This effect editor is unavailable");
             return false;
         }
+        setMixerOpen(false);
         closeSoundFontEditor();
         hidePianoRoll();
         hideDrumEditor();
@@ -908,9 +922,12 @@ public:
         navigationBounds = area.removeFromBottom(40);
         layoutNavigation(navigationBounds);
 
-        inspector.setVisible(panels.inspectorOpen);
-        inspectorDivider.setVisible(panels.inspectorOpen);
-        if (panels.inspectorOpen)
+        const bool showInspector = panels.inspectorOpen && !panels.mixerOpen;
+        inspector.setVisible(showInspector);
+        inspectorDivider.setVisible(showInspector);
+        editingPanelArea.setVisible(!panels.mixerOpen);
+        mixerPanel.setVisible(panels.mixerOpen);
+        if (showInspector)
         {
             inspector.setBounds(area.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
             inspectorDivider.setBounds(area.removeFromRight(8));
@@ -970,9 +987,19 @@ public:
 
         auto arrangementArea = area;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        if (soundFontPanel && (pianoRoll.isVisible() || drumEditor.isVisible()))
+        if (!panels.mixerOpen && soundFontPanel && (pianoRoll.isVisible() || drumEditor.isVisible()))
             soundFontPanel.reset();
-        if (soundFontPanel)
+#endif
+        if (panels.mixerOpen)
+        {
+            const int maximum = ju::jlimit(0, 410, area.getHeight() - rulerHeight - 24);
+            const int minimum = ju::jmin(160, maximum * 4 / 5);
+            mixerHeight.setButtonText(panels.tallMixer ? "MAX" : "MIN");
+            mixerPanel.setBounds(arrangementArea.removeFromBottom(panels.tallMixer ? maximum : minimum));
+            layoutMixer();
+        }
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        else if (soundFontPanel)
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
             const auto height = ju::jmin(simpleDaw::SoundFontEditor::dockHeight, ju::roundToInt(0.8 * timeline.getHeight()));
@@ -981,9 +1008,8 @@ public:
             if (auto* editor = soundFontPanel->getViewedComponent())
                 editor->setSize(ju::jmax(478, soundFontPanel->getMaximumVisibleWidth()), editor->getHeight());
         }
-        else
 #endif
-        if (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible())
+        else if (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible())
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
             ju::Component* editor = drumEditor.isVisible() ? static_cast<ju::Component*>(&drumEditor)
@@ -1007,13 +1033,13 @@ public:
         }
         arrangement.setBounds(arrangementArea);
         layoutRow(trackCreationButtons, { 7, 57, headerWidth - 14, 32 });
-        if (drumEditor.isVisible())
+        if (!panels.mixerOpen && drumEditor.isVisible())
         {
             fitDrumViewport(drumViewStart);
             scrollDrumRows(0);
         }
         scrollRows(0);
-        if (edit && (pianoRoll.isVisible() || drumEditor.isVisible()))
+        if (!panels.mixerOpen && edit && (pianoRoll.isVisible() || drumEditor.isVisible()))
             if (const auto* clip = drumEditor.isVisible() ? static_cast<te::Clip*>(selectedDrumPattern())
                     : te::findClipForID(*edit, pianoRollClip))
                 if (const auto row = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack())); row >= 0)
@@ -1021,6 +1047,7 @@ public:
     }
 
     #include "PianoRollTest.inc"
+    #include "../tests/Mixer.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
@@ -3881,6 +3908,7 @@ private:
     {
         heightButton->setBounds(bounds.removeFromLeft(headerWidth));
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
+        mixerButton->setBounds(bounds.removeFromRight(88).reduced(2));
         layoutRow(navigation, bounds, { 8, 8, 8, 8, 12, 12, 8, 8 }, { 4, 6 });
     }
 
@@ -4295,8 +4323,9 @@ private:
 
     EditingArea activeEditingArea() const
     {
-        return actionSelection.activeArea(effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible(),
-                                          panels.inspectorOpen);
+        return actionSelection.activeArea(!panels.mixerOpen
+                                              && (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible()),
+                                          panels.inspectorOpen && !panels.mixerOpen);
     }
 
     bool editingStopped() const
@@ -6136,6 +6165,7 @@ private:
         hideEffectsEditor();
         hidePianoRoll();
         hideDrumEditor();
+        setMixerOpen(false);
         soundFontPanel = std::make_unique<ju::Viewport>();
         soundFontPanel->setViewedComponent(editor.release(), true);
         soundFontPanel->setTitle("SoundFont Player");
@@ -6399,6 +6429,10 @@ private:
         slideEditorOut({});
         meters.clear();
         trackHeightOverrides.clear();
+        mixerStrips.clear();
+        layoutMixer();
+        mixerViewport.setViewPosition(0, 0);
+        mixerPreviousFocus = nullptr;
         arrangement.waves.clear();
         parameterGesture = nullptr;
         edit = std::move(next);
@@ -6562,11 +6596,12 @@ private:
 
     void selectTrack(int index)
     {
-        if (selection != index)
+        if (!panels.mixerOpen && selection != index)
             closeSoundFontEditor();
         selection = index;
         auto* track = trackAt(index);
-        if (effectsEditor.isVisible() && effectsEditor.target && track && effectsEditor.target->track != track->itemID)
+        if (!panels.mixerOpen && effectsEditor.isVisible() && effectsEditor.target && track
+            && effectsEditor.target->track != track->itemID)
             closeEffectsEditor();
         actionSelection.selectTrack(track ? track->itemID : te::EditItemID{});
         selectDrumVelocityLane(track);
@@ -7971,6 +8006,7 @@ private:
             if (!midi)
                 return;
 
+            setMixerOpen(false);
             if (drumMaster::isMaster(*track))
             {
                 selection = row;
@@ -8230,7 +8266,7 @@ private:
         {
             if (hitTrack)
             {
-                if (effectsEditor.target && effectsEditor.target->track != track->itemID)
+                if (!panels.mixerOpen && effectsEditor.target && effectsEditor.target->track != track->itemID)
                     closeEffectsEditor();
                 if (editingStopped() && event.x < headerWidth - 24)
                     trackDragAnchor = track->itemID;
@@ -8249,7 +8285,7 @@ private:
         }
         else if (auto* clip = arrangementClipAt(event.getPosition()))
         {
-            if (effectsEditor.isVisible())
+            if (!panels.mixerOpen && effectsEditor.isVisible())
             {
                 if (dynamic_cast<te::MidiClip*>(clip))
                 {
@@ -8296,7 +8332,7 @@ private:
             for (auto* clip : tracks[row]->getClips())
                 if (clipBounds(clip->getPosition().time, y, rowHeight(row)).intersects(selectionBox))
                     items.insert(clip->itemID);
-        if (!items.empty() && effectsEditor.isVisible())
+        if (!panels.mixerOpen && !items.empty() && effectsEditor.isVisible())
             closeEffectsEditor();
     }
 
@@ -8573,7 +8609,7 @@ private:
             }
             else if (auto* track = trackForID(rightArrangementItem))
             {
-                if (effectsEditor.target && effectsEditor.target->track != track->itemID)
+                if (!panels.mixerOpen && effectsEditor.target && effectsEditor.target->track != track->itemID)
                     closeEffectsEditor();
                 actionSelection.selectTrack(rightArrangementItem, true);
                 if (auto* single = actionTrack())
@@ -8700,7 +8736,8 @@ private:
             control->setEnabled(editingStopped() && canAddTrack());
         recordButton->setToggleState(edit && (edit->getTransport().isRecording()
                                       || pendingTransport == PendingTransport::recording), ju::dontSendNotification);
-        inspectorButton->setToggleState(panels.inspectorOpen, ju::dontSendNotification);
+        inspectorButton->setToggleState(panels.inspectorOpen && !panels.mixerOpen, ju::dontSendNotification);
+        mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
         updateTransportAppearance();
         if (edit)
         {
@@ -8723,13 +8760,14 @@ private:
         }
         const auto active = activeEditingArea();
         const bool pianoFocused = pianoRollHasFocus();
-        pianoRoll.refresh(editedMidiClip, pianoRoll.isVisible() && editingStopped(), pianoFocused);
+        pianoRoll.refresh(editedMidiClip, !panels.mixerOpen && pianoRoll.isVisible() && editingStopped(), pianoFocused);
         const auto playing = edit && edit->getTransport().isPlaying();
-        pianoRoll.updatePlayback(playing ? std::optional { edit->getTransport().getPosition() } : std::nullopt,
-                                 true, ju::Time::getMillisecondCounterHiRes());
-        if (actionSelection.requestedArea && actionSelection.requestedArea != active)
+        if (!panels.mixerOpen)
+            pianoRoll.updatePlayback(playing ? std::optional { edit->getTransport().getPosition() } : std::nullopt,
+                                     true, ju::Time::getMillisecondCounterHiRes());
+        if (!panels.mixerOpen && actionSelection.requestedArea && actionSelection.requestedArea != active)
             actionSelection.requestedArea = active;
-        if (active != EditingArea::inspector && active != EditingArea::window)
+        if (!panels.mixerOpen && active != EditingArea::inspector && active != EditingArea::window)
         {
             const auto oldContext = inspectorContext;
             inspectorContext = active;
@@ -9045,6 +9083,7 @@ private:
             signature.setText("4/4", ju::dontSendNotification);
             recordMode.setSelectedId(1, ju::dontSendNotification);
         }
+        refreshMixer();
         arrangement.repaint();
     }
 
@@ -9203,6 +9242,7 @@ private:
     ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
+    #include "Mixer.inc"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     std::unique_ptr<ju::Viewport> soundFontPanel;
     bool pendingSoundFontPlay = false;
@@ -9234,7 +9274,7 @@ private:
     ju::OwnedArray<ju::TextButton> buttons;
     ju::TextButton *playButton = nullptr, *pauseButton = nullptr, *loopButton = nullptr,
         *clickButton = nullptr, *countButton = nullptr, *heightButton = nullptr, *inspectorButton = nullptr, *recordButton = nullptr;
-    ju::TextButton *undoButton = nullptr, *redoButton = nullptr;
+    ju::TextButton *undoButton = nullptr, *redoButton = nullptr, *mixerButton = nullptr;
     std::vector<ju::Component*> first, second, inspectorToggle, historyButtons, inspectorButtons, navigation;
     std::vector<ju::Component*> trackCreationButtons, workspaceHeightButtons;
     ju::Rectangle<int> navigationBounds;

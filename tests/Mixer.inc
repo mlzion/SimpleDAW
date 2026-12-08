@@ -1,0 +1,173 @@
+// SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+    static bool testMixerB1(te::Engine& engine)
+    {
+        const auto check = [](bool passed, const char* step) {
+            if (!passed)
+                std::fprintf(stderr, "Mixer B1: %s\n", step);
+            return passed;
+        };
+        const ju::TemporaryFile file(".tracktionedit"), preferences(".settings");
+        MainGui gui(engine, preferences.getFile());
+        auto project = te::createEmptyEdit(engine, file.getFile());
+        project->ensureNumberOfAudioTracks(maxTracks - 1);
+        auto* drum = drumMaster::provision(*project, true);
+        if (!check(drum != nullptr, "create MD0 fixture"))
+            return false;
+        gui.setProject(std::move(project), file.getFile());
+
+        auto ordinary = te::getAudioTracks(*gui.edit);
+        ordinary.removeIf([](auto* track) { return drumMaster::isDrum(*track); });
+        if (!check(ordinary.size() == maxTracks - 1, "create ordinary track fixtures"))
+            return false;
+        auto* firstTrack = ordinary[0];
+        auto* secondTrack = ordinary[1];
+        const auto firstID = firstTrack->itemID;
+        const auto secondID = secondTrack->itemID;
+        firstTrack->setName("B1 MIDI fixture");
+        firstTrack->setColour(ju::Colours::cornflowerblue);
+
+        auto clip = te::insertMIDIClip(*firstTrack, "Workspace fixture",
+            { te::TimePosition::fromSeconds(1.0), te::TimePosition::fromSeconds(2.0) });
+        if (!check(clip != nullptr, "create Piano Roll fixture"))
+            return false;
+        gui.pianoRollClip = clip->itemID;
+        gui.pianoRoll.setVisible(true);
+        gui.resized();
+        gui.focusPianoRoll();
+        const auto selectedClips = gui.actionSelection.clips;
+        const auto editState = gui.edit->state.createCopy();
+        const auto cursor = gui.edit->getTransport().getPosition();
+
+        gui.mixerButton->onClick();
+        if (!check(gui.mixerPanel.isVisible() && gui.mixerButton->getToggleState() && !gui.inspector.isVisible()
+                   && !gui.editingPanelArea.isVisible() && gui.pianoRoll.clip.get() == clip.get()
+                   && gui.mixerPanel.getWidth() == gui.arrangement.getWidth()
+                   && gui.mixerPanel.getY() == gui.arrangement.getBottom(), "R01/R08 open the full-width dock"))
+            return false;
+
+        const auto matchesArrangement = [&gui] {
+            auto tracks = gui.visibleTracks();
+            tracks.removeIf([](auto* track) { return drumMaster::isLane(*track); });
+            return std::equal(tracks.begin(), tracks.end(), gui.mixerStrips.begin(), gui.mixerStrips.end(),
+                [&gui](auto* track, const auto& strip) {
+                    return strip->id == track->itemID && strip->name == track->getName()
+                        && strip->colour == gui.trackColour(*track);
+                });
+        };
+        if (!check(gui.mixerStrips.size() == maxTracks && matchesArrangement()
+                   && gui.mixerStrips.front()->id == drum->itemID
+                   && gui.mixerStrips.front()->detail == "Drum Master",
+                   "R05/R07 channel identity, order and Drum Master match MD0"))
+            return false;
+
+        const auto fixedMaster = gui.mixerMaster.getBounds();
+        const auto fixedFX1 = gui.mixerFX1.getBounds();
+        const auto fixedFX2 = gui.mixerFX2.getBounds();
+        ju::MouseWheelDetails wheel {};
+        wheel.deltaY = -1;
+        const auto now = ju::Time::getCurrentTime();
+        auto* viewport = &gui.mixerViewport;
+        const ju::MouseEvent event(ju::Desktop::getInstance().getMainMouseSource(), {}, {},
+            0, 0, 0, 0, 0, viewport, viewport, now, {}, now, 1, false);
+        viewport->mouseWheelMove(event, wheel);
+        if (!check(viewport->getViewPositionX() > 0 && viewport->getHorizontalScrollBar().isVisible()
+                   && gui.mixerMaster.getBounds() == fixedMaster && gui.mixerFX1.getBounds() == fixedFX1
+                   && gui.mixerFX2.getBounds() == fixedFX2 && fixedMaster.getRight() == gui.mixerPanel.getWidth()
+                   && gui.mixerFX1.detail == "Unavailable" && gui.mixerFX2.detail == "Unavailable"
+                   && !gui.mixerFX1.isEnabled() && !gui.mixerFX2.isEnabled(), "R03/R04 scroll with pinned inactive returns"))
+            return false;
+
+        for (const auto& strip : gui.mixerStrips)
+        {
+            if (!check(!strip->volume.isEnabled() && !strip->pan.isEnabled()
+                       && std::none_of(strip->controls.begin(), strip->controls.end(),
+                                      [](const auto& control) { return control.isEnabled(); }),
+                       "unimplemented strip controls are disabled"))
+                return false;
+        }
+        if (!check(!gui.mixerMaster.volume.isEnabled() && !gui.mixerMaster.pan.isEnabled(),
+                   "Master controls are disabled"))
+            return false;
+
+        gui.setSize(1060, 580);
+        const auto compact = gui.mixerPanel.getHeight();
+        gui.mixerHeight.onClick();
+        if (!check(gui.mixerHeight.getButtonText() == "MAX" && gui.mixerPanel.getHeight() > compact
+                   && gui.mixerStrips.front()->getWidth() == MixerStrip::width
+                   && gui.arrangement.getHeight() > rulerHeight
+                   && gui.playButton->isVisible() && gui.playButton->isEnabled()
+                   && gui.recordButton->isVisible() && gui.recordButton->isEnabled()
+                   && gui.playButton->getBottom() <= gui.arrangement.getY(),
+                   "R02/R09 MAX keeps timeline and transport accessible at minimum window size"))
+            return false;
+        gui.mixerHeight.onClick();
+        if (!check(gui.mixerHeight.getButtonText() == "MIN" && gui.mixerPanel.getHeight() == compact,
+                   "R02 MIN restores compact height"))
+            return false;
+
+        gui.mixerButton->onClick();
+        if (!check(!gui.mixerPanel.isVisible() && !gui.mixerButton->getToggleState()
+                   && gui.inspector.isVisible() && gui.editingPanelArea.isVisible()
+                   && gui.pianoRoll.isVisible() && gui.pianoRoll.clip.get() == clip.get()
+                   && gui.activeEditingArea() == EditingArea::window && gui.actionSelection.clips == selectedClips,
+                   "R01/R08 close and restore the previous workspace"))
+            return false;
+        if (!check(gui.edit->state.isEquivalentTo(editState) && gui.edit->getTransport().getPosition() == cursor
+                   && !gui.edit->getTransport().isPlaying() && !gui.edit->getTransport().isRecording(),
+                   "R10 switching workspace preserves saved edit and transport state"))
+            return false;
+
+        gui.setSize(1440, 850);
+        gui.closePianoRoll();
+        if (!check(insertBuiltIn<te::ReverbPlugin>(*firstTrack), "create Effects Editor fixture"))
+            return false;
+        const auto effects = gui.audioInserts(firstTrack);
+        if (!check(!effects.empty() && gui.openEffectsEditor(firstID, effects.front()->itemID),
+                   "open Effects Editor fixture"))
+            return false;
+        const auto effectID = effects.front()->itemID;
+        gui.mixerButton->onClick();
+        gui.selectTrack(gui.visibleTracks().indexOf(secondTrack));
+        if (!check(!gui.editingPanelArea.isVisible(), "R08 editor stays hidden during timeline interaction"))
+            return false;
+        gui.mixerButton->onClick();
+        if (!check(gui.editingPanelArea.isVisible() && gui.effectsEditor.isVisible()
+                   && gui.effectsEditor.target && gui.effectsEditor.target->plugin == effectID,
+                   "R08 restore Effects Editor after selecting another track in Mixer mode"))
+            return false;
+        gui.closeEffectsEditor();
+        gui.inspectorButton->onClick();
+        gui.mixerButton->onClick();
+        gui.seek(1.5, false);
+        if (!check(gui.editCursor == te::TimePosition::fromSeconds(1.5)
+                   && gui.edit->getTransport().getPosition() == gui.editCursor, "R09 seek with Mixer open"))
+            return false;
+        gui.selectTrack(gui.visibleTracks().indexOf(firstTrack));
+        gui.dispatchAction(UniversalAction::down);
+        if (!check(matchesArrangement() && gui.mixerStrips[1]->id == secondID && gui.mixerStrips[2]->id == firstID,
+                   "R06 reorder updates visible strips"))
+            return false;
+
+        gui.addTrack(false);
+        const auto added = gui.actionSelection.singleTrack();
+        if (!check(added.isValid() && added != firstID && gui.mixerStrips.size() == maxTracks + 1 && matchesArrangement(),
+                   "R06 create updates visible strips"))
+            return false;
+        gui.edit->deleteTrack(gui.trackForID(added));
+        gui.updateControls();
+        if (!check(gui.mixerStrips.size() == maxTracks && matchesArrangement()
+                   && std::none_of(gui.mixerStrips.begin(), gui.mixerStrips.end(),
+                                   [added](const auto& strip) { return strip->id == added; }),
+                   "R06 delete removes the strip"))
+            return false;
+
+        firstTrack->setName("Renamed B1 track");
+        firstTrack->setColour(ju::Colours::orange);
+        gui.updateControls();
+        if (!check(matchesArrangement(), "R05 open Mixer reflects metadata edits"))
+            return false;
+        gui.mixerButton->onClick();
+        return check(!gui.inspector.isVisible(), "R08 an Inspector that started closed stays closed");
+    }
