@@ -172,6 +172,7 @@
 
     void openDrumEditor(te::MidiClip& clip)
     {
+        closeFourOscEditor();
         if (effectsEditor.isVisible())
             suspendEffectsEditor();
         hidePianoRoll();
@@ -816,7 +817,7 @@
             return;
         g.setColour(ju::Colours::white);
         g.setFont(ju::FontOptions(16.0f, ju::Font::bold));
-        g.drawFittedText("Drum Pattern Editor / " + clip->getName(),
+        g.drawFittedText(nativeEditorTitle("Drum Pattern Editor", clip->getTrack()->getName()),
             { 8, 0, drumEditor.getWidth() / 2 - 10, 32 }, ju::Justification::centredLeft, 1);
         auto editor = makeDrumEditor(*clip);
         const DrumPattern pattern(*clip, editor);

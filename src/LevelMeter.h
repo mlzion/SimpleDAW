@@ -107,6 +107,17 @@ public:
                 g.drawText(ju::String(db), area.getRight() - 23, y - 7, 22, 14, ju::Justification::centredRight);
             }
         }
+        else if (channels == 2)
+        {
+            for (int ch = 0; ch < 2; ++ch)
+            {
+                auto row = area.removeFromTop(area.getHeight() / (2 - ch)).reduced(0, 2);
+                g.setColour(ju::Colours::white);
+                g.drawText(ch == 0 ? "L" : "R", row.removeFromLeft(18), ju::Justification::centredLeft);
+                g.drawText(reading[size_t(ch)].peakText(), row.removeFromRight(48), ju::Justification::centredRight);
+                reading[size_t(ch)].paint(g, row.withSizeKeepingCentre(row.getWidth(), ju::jmin(barThickness, row.getHeight())), false);
+            }
+        }
         else
         {
             const auto& channel = reading.front();

@@ -1,0 +1,44 @@
+--- a/src/Main.cpp
++++ b/src/Main.cpp
+@@ -2,6 +2,9 @@
+ // SPDX-License-Identifier: AGPL-3.0-only
+
+ #include <JuceHeader.h>
++#include <tracktion_engine/playback/graph/tracktion_TracktionEngineNode.h>
++#include <tracktion_engine/playback/graph/tracktion_EditNodeBuilder.h>
++#include <tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h>
+ #include "MidiPlaybackNotes.h"
+ #include "LinuxAudioStartup.h"
+ #include <memory>
+@@ -127,6 +130,9 @@
+ }
+
+ #include "../tests/FourOscBenchmark.inc"
++#define SIMPLEDAW_B1Q_ACCEPTED 1
++#include "../tests/FourOscQualificationBenchmark.inc"
++#include "../tests/FourOscQualificationDsp.inc"
+
+ bool exportWave(te::Edit& edit, const ju::File& destination)
+ {
+@@ -1158,7 +1164,7 @@
+             command == "--soundfont-test" ||
+ #endif
+             command == "--smoke-test" || command == "--gui-test"
+-            || command == "--4osc-benchmark"
++            || command == "--4osc-qualify-dsp" || command == "--4osc-qualify-benchmark" || command == "--4osc-benchmark"
+             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
+             || command == "--effects-foundation-test" || command == "--effects-editor-test"
+             || command == "--batch2-effects-test"
+@@ -1199,7 +1205,11 @@
+         if (testing)
+         {
+             bool passed = false;
+-            if (command == "--4osc-benchmark")
++            if (command == "--4osc-qualify-dsp")
++                passed = runFourOscQualificationDsp(*engine);
++            else if (command == "--4osc-qualify-benchmark")
++                passed = runFourOscQualificationBenchmark(*engine);
++            else if (command == "--4osc-benchmark")
+                 passed = runFourOscBenchmark(*engine);
+             else if (command == "--gui-test")
+                 passed = MainGui::test(*engine);

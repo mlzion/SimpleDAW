@@ -99,7 +99,7 @@
         auto* instrument = dynamic_cast<te::FourOscPlugin*>(midi->pluginList[0]);
         const auto pluginCount = midi->pluginList.size();
         gui.instrumentChoice.setSelectedId(int(InstrumentKind::fourOsc), ju::sendNotificationSync);
-        if (!check(instrument && pluginCount == midi->pluginList.size()
+        if (!check(instrument && instrument->usesVersionedState && pluginCount == midi->pluginList.size()
                 && !canInsertInstrument(*midi) && choiceEnabled(*midi, 4)
                 && midi->pluginList.indexOf(audioInserts(midi).front()) > 0,
                    "synth precedes the effect, duplicate is disabled"))

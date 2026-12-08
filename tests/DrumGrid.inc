@@ -24,6 +24,13 @@
         if (!check(first && !gui.drumEditor.isVisible(), "insertion selects without opening the editor"))
             return false;
         gui.openDrumEditor(*first);
+        const auto priorName = first->getTrack()->getName();
+        first->getTrack()->setName("Renamed drums");
+        gui.refreshNativeEditors();
+        const bool updated = gui.drumEditor.getTitle() == nativeEditorTitle("Drum Pattern Editor", "Renamed drums");
+        first->getTrack()->setName(priorName);
+        if (!check(updated, "R18 drum heading follows track rename"))
+            return false;
         auto model = gui.makeDrumEditor(*first);
         const DrumPattern oneBar(*first, model);
         int oneBarCells = 0;

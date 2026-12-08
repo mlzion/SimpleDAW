@@ -82,6 +82,13 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && gui.editingPanelArea.getRight() == gui.inspectorDivider.getX(), "overlay bounds and Universal Actions ownership"))
         return false;
 
+    first->setName("Renamed effect track");
+    gui.updateControls();
+    if (!check(editor.title.getText().startsWith(nativeEditorTitle("Effects Editor", first->getName()))
+               && editor.title.getText().endsWith(reverb->getName() + " 1"),
+               "R18 effect heading follows track rename and retains occurrence"))
+        return false;
+
     const auto headerIsAligned = [&] {
         const auto presetGroup = editor.presetBox.getBounds().getUnion(editor.savePresetButton.getBounds());
         const auto headerY = editor.title.getY();

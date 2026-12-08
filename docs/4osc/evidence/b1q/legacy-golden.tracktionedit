@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<EDIT appVersion="Unknown" projectID="0/38a87a6" creationTime="1796609969488"
+      modifiedBy="root">
+  <TRANSPORT/>
+  <PITCHSEQUENCE>
+    <PITCH startBeat="0.0" pitch="60"/>
+  </PITCHSEQUENCE>
+  <TEMPOSEQUENCE>
+    <TEMPO startBeat="0.0" bpm="120.0" curve="1.0"/>
+    <TIMESIG numerator="4" denominator="4" startBeat="0.0"/>
+  </TEMPOSEQUENCE>
+  <VIDEO/>
+  <CLICKTRACK level="0.6000000238418579"/>
+  <MASTERVOLUME>
+    <PLUGIN type="volume" volume="0.6376281380653381" id="1001" enabled="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+  </MASTERVOLUME>
+  <RACKS/>
+  <MASTERPLUGINS/>
+  <INPUTDEVICES/>
+  <TRACKCOMPS/>
+  <ARRANGERTRACK name="Arranger" id="1006"/>
+  <CHORDTRACK name="Chord" id="1008"/>
+  <MARKERTRACK id="1002" name="Marker"/>
+  <TEMPOTRACK name="Global" id="1007">
+    <MODIFIERS/>
+  </TEMPOTRACK>
+  <MASTERTRACK name="Master" id="1009">
+    <MODIFIERS/>
+  </MASTERTRACK>
+  <TRACK id="1003">
+    <MODIFIERS/>
+    <OUTPUTDEVICES>
+      <DEVICE name="(default audio output)"/>
+    </OUTPUTDEVICES>
+    <CLIPSLOTS/>
+    <PLUGIN type="4osc" windowLocked="1" id="1010" enabled="1" waveShape1="2"
+            ampAttack="0.00800000037997961" ampDecay="0.1000000014901161"
+            ampSustain="85.0" ampRelease="0.1599999964237213" masterLevel="-24.0"
+            voices1="3" detune1="0.2300000041723251" spread1="60.0" chorusOn="1"
+            reverbOn="1" chorusMix="0.3499999940395355" reverbMix="0.2000000029802322">
+      <MODIFIERASSIGNMENTS/>
+      <MODMATRIX>
+        <MODMATRIXITEM modParam="pulseWidth1" modItem="lfo1" modDepth="0.25"/>
+      </MODMATRIX>
+    </PLUGIN>
+    <PLUGIN type="volume" id="1004" enabled="1" remapOnTempoChange="1">
+      <MODIFIERASSIGNMENTS/>
+    </PLUGIN>
+    <PLUGIN type="level" id="1005" enabled="1"/>
+    <MIDICLIP name="B1Q graph chord" start="0.0" length="2.0" offset="0.0"
+              id="1011" sync="0" colour="ff55ff00" currentTake="0" speed="1.0">
+      <QUANTISATION/>
+      <GROOVE/>
+      <SEQUENCE ver="1" channelNumber="1">
+        <NOTE p="48" b="0.125" l="1.5" v="95" c="0"/>
+        <NOTE p="55" b="0.125" l="1.5" v="95" c="0"/>
+        <NOTE p="60" b="0.125" l="1.5" v="95" c="0"/>
+        <NOTE p="64" b="0.125" l="1.5" v="95" c="0"/>
+      </SEQUENCE>
+    </MIDICLIP>
+  </TRACK>
+</EDIT>

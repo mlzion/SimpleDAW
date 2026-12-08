@@ -2,20 +2,34 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include <JuceHeader.h>
+#include <tracktion_engine/playback/graph/tracktion_TracktionEngineNode.h>
+#include <tracktion_engine/playback/graph/tracktion_EditNodeBuilder.h>
+#include <tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h>
 #include "MidiPlaybackNotes.h"
 #include "LinuxAudioStartup.h"
 #include <memory>
 #include <array>
 #include <cstdio>
 #include <charconv>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <numeric>
 #include <set>
 #include <thread>
+#include <type_traits>
+#if JUCE_LINUX
+#include <dlfcn.h>
+#include <sys/resource.h>
+#endif
 
 namespace te = tracktion;
 namespace ju = juce;
+
+inline ju::String nativeEditorTitle(const ju::String& editor, const ju::String& track)
+{
+    return track.isEmpty() ? editor : editor + " " + ju::String::charToString(0x2014) + " " + track;
+}
 #include "DrumMaster.h"
 #include "Batch2Effects.h"
 #include "LibraryEffects.h"
@@ -112,14 +126,24 @@ bool insertAudio(te::AudioTrack& track, const ju::File& file, te::TimePosition s
 template<typename PluginType>
 bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
 {
-    auto plugin = track.edit.getPluginCache().createNewPlugin(PluginType::xmlTypeName,
-        te::PluginManager::createBuiltInPluginDescription<PluginType>(synth));
+    auto& cache = track.edit.getPluginCache();
+    auto plugin = [&] {
+        if constexpr (std::is_same_v<PluginType, te::FourOscPlugin>)
+            return cache.createNewPlugin(te::FourOscPlugin::createVersionedState());
+        else
+            return cache.createNewPlugin(PluginType::xmlTypeName,
+                te::PluginManager::createBuiltInPluginDescription<PluginType>(synth));
+    }();
     if (plugin == nullptr)
         return false;
 
     track.pluginList.insertPlugin(plugin, index, nullptr);
     return true;
 }
+
+#include "../tests/FourOscBenchmark.inc"
+#include "../tests/FourOscQualificationBenchmark.inc"
+#include "../tests/FourOscQualificationDsp.inc"
 
 bool exportWave(te::Edit& edit, const ju::File& destination)
 {
@@ -140,6 +164,8 @@ bool exportWave(te::Edit& edit, const ju::File& destination)
     return te::Renderer::renderToFile("Export stereo WAV", options) == output.getFile()
         && output.overwriteTargetFileWithTemporary();
 }
+
+#include "../tests/FourOscSynthesis.inc"
 
 bool writeTestWave(const ju::File& file)
 {
@@ -448,6 +474,7 @@ static bool testLinuxAlsa(bool duplex)
 #include "EffectParameterStyle.h"
 #include "ParameterPresetStore.h"
 #include "EffectsEditor.h"
+#include "FourOscEditor.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
                       private ju::ApplicationCommandTarget
@@ -1151,6 +1178,7 @@ public:
             command == "--soundfont-test" ||
 #endif
             command == "--smoke-test" || command == "--gui-test"
+            || command == "--4osc-qualify-dsp" || command == "--4osc-qualify-benchmark" || command == "--4osc-benchmark" || command == "--4osc-benchmark-b1" || command == "--4osc-test" || command == "--4osc-editor-test"
             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
             || command == "--batch2-effects-test"
@@ -1191,7 +1219,17 @@ public:
         if (testing)
         {
             bool passed = false;
-            if (command == "--gui-test")
+            if (command == "--4osc-qualify-dsp")
+                passed = runFourOscQualificationDsp(*engine);
+            else if (command == "--4osc-qualify-benchmark")
+                passed = runFourOscQualificationBenchmark(*engine);
+            else if (command == "--4osc-benchmark" || command == "--4osc-benchmark-b1")
+                passed = runFourOscBenchmark(*engine, command.endsWith("-b1"));
+            else if (command == "--4osc-test")
+                passed = runFourOscSynthesisTest(*engine);
+            else if (command == "--4osc-editor-test")
+                passed = MainGui::testFourOscEditor(*engine);
+            else if (command == "--gui-test")
                 passed = MainGui::test(*engine);
             else if (command == "--correction-test")
                 passed = MainGui::testCorrections(*engine);

@@ -1,0 +1,33 @@
+file,stage,description,sample_rate_hz,frames,pcm_bits,left_peak,right_peak,sha256
+B1/combined-lfo.wav,B1,Simultaneous amplitude and pitch LFOs,48000,72000,24,0.07039905,0.07039905,25fa3e7ff174bef0570a412b798aee34c012a2958840f993c07eba0708f92ad4
+B1/filter-band-pass.wav,B1,Filter band pass,48000,72000,24,0.03505051,0.03505051,e50de0600c39971c1ff60feea9b67c72975ebc4012873fc5189d51d3bf2cbcaf
+B1/filter-bypass.wav,B1,Filter bypass,48000,72000,24,0.06679690,0.06679690,b264992fd42e9d54cb6f0d207f23ed86518c2d1da6d95b4b52a883950faaffc5
+B1/filter-high-pass.wav,B1,Filter high pass,48000,72000,24,0.11589682,0.11589682,ac7889ed99b4e6169e42e6bc5fded5d0bf1e27ef90f23713f20b5a242c315ebc
+B1/filter-low-pass.wav,B1,Filter low pass,48000,72000,24,0.07153368,0.07153368,340a73d856147cc084ba3e4fc340129e2405c6252cbee63a89400e845961ceb7
+B1/filter-notch.wav,B1,Filter notch,48000,72000,24,0.06400037,0.06400037,7cf58c0ae785379b1321f243258e1624071b163ca1da70da277857495d333c94
+B1/layering-and-detuning.wav,B1,Four detuned and panned oscillators,48000,72000,24,0.06857622,0.07150936,fc975f8f1723c21fd88b841f0e0f9e8da6c98776801b73a48b95cd80a88a94c4
+B1/mono-legato-glide.wav,B1,Mono glide and held-note fallback,48000,72000,24,0.05863130,0.05863130,3343188d8dec620fb36a9b92313459310f313068cec69e1febff681bd2e5f1b0
+B1/polyphonic-chord.wav,B1,Staggered polyphonic chord,48000,72000,24,0.14656830,0.15786636,d33c57ac37984851704b061bd74060b4df761f03b6fbc4577afe0e13defdb3ea
+B1/pulse-width-modulation.wav,B1,Isolated pulse-width modulation,48000,72000,24,0.08592641,0.08592641,5a57b409aa6f333ea569d9db6ab6c0fa69cd94d6bb32bd2192b5ee02d74dcb55
+B1/tremolo.wav,B1,Amplitude LFO,48000,72000,24,0.07095098,0.07095098,3d701a8be00ce15e17416e88608e21a93c2621c9aabdea96104f1d82c14e13c8
+B1/velocity-bend-expression-and-sustain.wav,B1,"Velocity, pitch bend, CC11 expression and CC64 sustain",48000,72000,24,0.09164870,0.09164870,fef719f66eecfac22a084a81e4a15c5e015876d2666a6b52821723374a028753
+B1/vibrato.wav,B1,Pitch LFO,48000,72000,24,0.05862844,0.05862844,224fc32b47748cb2b929b32fe285623bfdb232353538c238c7c4a667e611f4bd
+B1/wave-noise.wav,B1,Wave noise,48000,72000,24,0.03364170,0.03364170,ae934fbf4bb6dc515f7a4a102344740ccf764d4dcad8279a4aeb5b15b9c347a6
+B1/wave-pulse.wav,B1,Wave pulse,48000,72000,24,0.09352946,0.09352946,152bc28de4ea5701f670334c8c525facf4d2490674de5fd4bbd086dd07e5e79b
+B1/wave-saw.wav,B1,Wave saw,48000,72000,24,0.09435320,0.09435320,c6192b728b9c7b5a1076cdf7eca8d3c86d5a80750b61198104fdae11d13b0c95
+B1/wave-sine.wav,B1,Wave sine,48000,72000,24,0.08281898,0.08281898,705b7230024c97de7c27aa22a8177ab8a09f97f7584db6fda96677974dc270f9
+B1/wave-triangle.wav,B1,Wave triangle,48000,72000,24,0.08239520,0.08239520,41d609e532a371f6fa38fd6424e6752d67ebc3da8ae8a32bdfdd8db5fe16eb14
+B1Q/b1q-analog-strings.wav,B1Q,Detuned four-oscillator string chord with staggered release,48000,144000,24,0.11344123,0.10896957,02394390afa234db0ff6fa34067e1ccddf0f51dd776fe0339067fa04351e1264
+B1Q/b1q-atmospheric-pad.wav,B1Q,Slow detuned pad with extended polyphonic release,48000,144000,24,0.09989524,0.09907579,7f591bb56d665c61827082dd9abdeb88da80113c46dd37ddf6bbb0f475f7d3e0
+B1Q/b1q-bass.wav,B1Q,Filtered pulse and triangle bass with overlapped mono notes,48000,144000,24,0.07309997,0.05909598,6b116917d3285eb7464bb52386a68d0ef53f4199311a4c27005d98ba698df499
+B1Q/b1q-filter-1-24.wav,B1Q,High-resonance 24 dB low-pass sweep,48000,72000,24,0.05876875,0.05876875,a85ff1315c9a33792cbefb7217befa22b430aaafe7ca37452e2cf17d92e29a4e
+B1Q/b1q-lead.wav,B1Q,Mono saw and pulse lead with vibrato and glide,48000,144000,24,0.06409431,0.05880535,675e492b2c4e081ad14b2d13001927d9df7a1e93414643eafc9bbe9d6bae3e77
+B1Q/b1q-mono-sustain-and-reset.wav,B1Q,Mono priority and glide under sustain with controller reset and a fresh note,48000,90000,24,0.08096075,0.08096075,b85293dbef631d09bc0c339b65856a2a4e919d4b01b845233a4dfe5c3f418f56
+B1Q/b1q-periodic-1-note-108-duty-50.wav,B1Q,High-register sine,48000,48000,24,0.06811738,0.06811738,25d4ebea5736de43481d48fd6fbc6098817e0af7d4726ed87be6073396e7bcd3
+B1Q/b1q-periodic-2-note-108-duty-50.wav,B1Q,High-register 50 percent pulse,48000,48000,24,0.08092034,0.08092034,0734662caf3d188562644d46f09b049200f6641fda4d423cb6215f0f865ecec7
+B1Q/b1q-periodic-3-note-108-duty-50.wav,B1Q,High-register saw,48000,48000,24,0.06863272,0.06863272,8155e59106e50a324ce3a47b10795fa6cef7456fbcd2c1127022708f2d17ac64
+B1Q/b1q-periodic-4-note-108-duty-50.wav,B1Q,High-register triangle,48000,48000,24,0.06355262,0.06355262,9391a05031566ccd05c9431fe3ab086e5d91b8bae0e480b9783cb06c19062032
+B1Q/b1q-pwm-pitch-0.80-depth-1.wav,B1Q,"Slow, wide PWM and pitch modulation",48000,120000,24,0.08207190,0.08207190,c12ce89ae36754d89789b04f3d349186dfff4c23d925d0c774eac204e4815e20
+B1Q/b1q-pwm-pitch-20.00-depth-1.wav,B1Q,"Fast, wide PWM and pitch modulation",48000,120000,24,0.09195423,0.09195423,cc995b0a7062c9e7e0f78afbd50e3b61c8cddc21dd119de18141e9a817fe7b32
+B1Q/b1q-steals-repeats-transitions.wav,B1Q,"Twenty overlapping notes, repeated note, waveform transitions and brief oscillator disable",48000,96000,24,0.09151316,0.09151316,c371c9498601eb14318701b94ebd0620e32c9e6cc1b671a9ed2ac35041ad7bdf
+B1Q/b1q-synth-brass.wav,B1Q,Layered brass chord with filter-envelope attack,48000,144000,24,0.07650459,0.07651889,ed72293ebeabf097193daae44cdd514e307b9198874fc9f3fa0206d10ac636f3

@@ -29,14 +29,18 @@
             return false;
         gui.instrumentEdit.triggerClick();
         pump();
-        if (!check(!gui.instrumentEdit.isEnabled() && !gui.effectsEditor.isOpen()
+        if (!check(gui.instrumentEdit.isEnabled() && gui.fourOscEditor() && !gui.effectsEditor.isOpen()
                    && change(InstrumentKind::none) && !trackSynth(*track) && change(InstrumentKind::soundFont),
-                   "R01 Four Oscillator stays playable without a generic effects editor; remove and replace instrument"))
+                   "R01 dedicated Four Oscillator editor opens and releases before replacing instrument"))
             return false;
         gui.instrumentEdit.triggerClick();
         pump();
         auto* editor = gui.soundFontPanel ? gui.soundFontPanel->getViewedComponent() : nullptr;
         if (!check(editor && !trackSynth(*track), "R01 SoundFont editor from Instrument section"))
+            return false;
+        track->setName("Renamed SoundFont track");
+        gui.refreshNativeEditors();
+        if (!check(editor->getTitle() == nativeEditorTitle("SoundFont Player", track->getName()), "R18 SoundFont heading follows track rename"))
             return false;
         const auto control = [&](const char* id) { return editor->findChildWithID(id); };
         const auto column = [&](std::initializer_list<const char*> ids) {
@@ -128,14 +132,18 @@
             }
         };
         const auto waitForPatch = [&] {
-            for (int retry = 0; retry < 1000; ++retry)
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(12);
+            while (std::chrono::steady_clock::now() < deadline)
             {
                 render(1);
                 if (track->soundFontDisplay->active.load(std::memory_order_acquire)
                     == track->soundFontDisplay->request.load(std::memory_order_acquire))
                     return true;
-                std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                pump(2);
             }
+            std::fprintf(stderr, "WF3B CB1: SoundFont patch preparation did not settle (active=%llu, request=%llu)\n",
+                         static_cast<unsigned long long>(track->soundFontDisplay->active.load(std::memory_order_acquire)),
+                         static_cast<unsigned long long>(track->soundFontDisplay->request.load(std::memory_order_acquire)));
             return false;
         };
         if (!waitForPatch())

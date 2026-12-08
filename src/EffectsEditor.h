@@ -280,8 +280,9 @@ public:
             if (insert == plugin)
                 break;
         }
-        title.setText(plugin->getName() + " " + ju::String(occurrence) + "  |  " + track->getName(),
-                      ju::dontSendNotification);
+        const auto heading = nativeEditorTitle("Effects Editor", track->getName());
+        setTitle(heading);
+        title.setText(heading + "  |  " + plugin->getName() + " " + ju::String(occurrence), ju::dontSendNotification);
         const bool enabled = plugin->isEnabled();
         bypass.setButtonText(enabled ? "ACTIVE" : "BYPASSED");
         bypass.setToggleState(!enabled, ju::dontSendNotification);
