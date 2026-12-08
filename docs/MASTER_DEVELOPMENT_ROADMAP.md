@@ -1,12 +1,13 @@
 # SimpleDAW Master Development Roadmap
 
-## Owner review summary
+## Owner review summary — Workflow 2.0
 
-v0.26.4 is closed on WF3B CB3 and integrated into [main through PR #54](https://github.com/mlzion/SimpleDAW/pull/54). Start each new phase from the latest accepted mainline. The confirmed next sequence is **Four Oscillator and editor refinements → MIDI Expression and controller overdubbing → VST3 hosting**. After that, the proposed sequence completes resource libraries, editing and recording, mixer routing and automation, then makes mixing and mastering accessible to musicians through two dedicated phases. Complete the remaining approved workflow and release functions before measuring performance on Linux and Windows. Qualify the finished product for v1.0 after that performance pass.
+Accepted baseline v0.26.4 remains unchanged. Recovery precedes all engineering. Owner-approved order: MX0 Mixer integration → track management and editing → automation recording/editing/playback → finished song export → integrated production workflow qualification → resume 4OSC, VST3 and other enhancements. 4OSC v0.26.5 is suspended, PR #55 retained. Windows qualification deferred. Exact future version assignments and phase boundaries require owner review.
 
-The scope and version of v0.26.5, the order of the next two phases, and the dedicated performance phase are owner decisions. Version assignments after v0.26.5 and later scope groupings are proposals for review. Each phase closes against owner acceptance of its exact delivery. See [Project Status](../PROJECT_STATUS.md) and [development rules](../AGENTS.md).
+## Historical milestone planning (superseded sequence)
 
-## Milestones and acceptance gates
+The table and detailed design gates below retain prior scope and decisions for reference; their order, version assignments and Windows gates are not active requirements. Use the owner-approved order above and Workflow 2.0 verification rules.
+
 
 | Version | Phase and scope | Dependencies and exit criteria |
 | --- | --- | --- |
@@ -66,4 +67,4 @@ Preserve the [CB3 historical benchmark and CSV](../research/wf3b-cb3/loading-rep
 - **D05 — Clip/recording:** Resolve Glue with REPLACE, group resize vs single-selection UAT, locks with group mutations, playback mutation safety, Add Takes Review 83 and post-recording choice. Confirm remaining Review 75–90 questions by subject.
 - **D06 — Resources:** Approve melodic library inclusion/rights, percussion selection and package, pattern format/GM mapping and default-kit coverage.
 - **D07 — Assistants/automation:** Confirm Mixer and Mastering Assistant feature sets and acceptance material, track LFO arbitration, automation touch/WRITE and whether to promote shapeable or clip modulation.
-- **D08 — Workflow/release:** Confirm recovery/cleanup policy, export formats and behavior, late-stage sandbox promotions, hardware/performance thresholds, compatibility scope at v1.0, release packaging and eventual mainline integration. Windows CI requires its existing separate authorization.
+- **D08 — Workflow/release:** Confirm recovery/cleanup policy, export formats and behavior, late-stage sandbox promotions, hardware/performance thresholds, compatibility scope at v1.0, release packaging and eventual mainline integration. Windows qualification is deferred; any compilation requires separate owner authorization.
