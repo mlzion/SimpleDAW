@@ -430,42 +430,44 @@
                 return false;
         }
 
-        gui.openFourOscEditor(*gui.trackForID(firstID));
-        auto* restored = gui.fourOscEditor();
-        if (!check(restored && restored->presetChoice.getNumItems() == 4 && restored->isFavorite(presetID)
-                   && reopened->oscParams[0]->tune->getCurrentExplicitValue() == 7,
-                   "visible reopened editor starts with the preset, favorite and saved value"))
-            return false;
-        restored->togglePresetFavorite(presetID);
-        if (!check(!restored->isFavorite(presetID)
-                   && FourOscEditor::namedPreset(restored->presetLibrary, presetID).isValid(),
-                   "R19 removes a favorite without deleting the preset"))
-            return false;
-        const auto dismissDelete = [&](const char* button) {
-            restored->confirmPresetDeletion(presetID);
-            auto* confirmation = dynamic_cast<ju::AlertWindow*>(ju::Component::getCurrentlyModalComponent());
-            return confirmation && confirmation->getName() == "Delete 4OSC preset" && confirmation->isShowing()
-                && click(confirmation->getButton(button))
-                && waitFor([] { return ju::Component::getCurrentlyModalComponent() == nullptr; });
-        };
-        if (!check(dismissDelete("Cancel") && restored->currentPresetId() == presetID
-                   && FourOscEditor::namedPreset(restored->presetLibrary, presetID).isValid(),
-                   "R19 Cancel preserves the user preset"))
-            return false;
-        const auto activeBeforeDeletion = restored->capturePreset(*reopened);
-        if (!check(dismissDelete("Delete"), "R19 requires confirmation through the Delete button"))
-            return false;
-        const bool clearedIdentity = waitFor([&] { return restored->currentPresetId().isEmpty(); });
-        restored->readPresetLibrary();
-        const bool removedFromDisk = !FourOscEditor::namedPreset(restored->presetLibrary, presetID).isValid();
-        const bool activePreserved = activeBeforeDeletion.isEquivalentTo(restored->capturePreset(*reopened));
-        const auto itemCount = restored->presetChoice.getNumItems();
-        std::fprintf(stderr, "4OSC deletion identity '%s', items %d, removed from disk %d, active values preserved %d\n",
-                     restored->currentPresetId().toRawUTF8(), itemCount, int(removedFromDisk), int(activePreserved));
-        if (!check(clearedIdentity, "R19 clears the deleted preset identity")
-            || !check(removedFromDisk && itemCount == 3, "R19 deletes the user entry from disk and the selector")
-            || !check(activePreserved, "R19 confirmed user deletion preserves active settings"))
-            return false;
+        {
+            gui.openFourOscEditor(*gui.trackForID(firstID));
+            auto* restored = gui.fourOscEditor();
+            if (!check(restored && restored->presetChoice.getNumItems() == 4 && restored->isFavorite(presetID)
+                       && reopened->oscParams[0]->tune->getCurrentExplicitValue() == 7,
+                       "visible reopened editor starts with the preset, favorite and saved value"))
+                return false;
+            restored->togglePresetFavorite(presetID);
+            if (!check(!restored->isFavorite(presetID)
+                       && FourOscEditor::namedPreset(restored->presetLibrary, presetID).isValid(),
+                       "R19 removes a favorite without deleting the preset"))
+                return false;
+            const auto dismissDelete = [&](const char* button) {
+                restored->confirmPresetDeletion(presetID);
+                auto* confirmation = dynamic_cast<ju::AlertWindow*>(ju::Component::getCurrentlyModalComponent());
+                return confirmation && confirmation->getName() == "Delete 4OSC preset" && confirmation->isShowing()
+                    && click(confirmation->getButton(button))
+                    && waitFor([] { return ju::Component::getCurrentlyModalComponent() == nullptr; });
+            };
+            if (!check(dismissDelete("Cancel") && restored->currentPresetId() == presetID
+                       && FourOscEditor::namedPreset(restored->presetLibrary, presetID).isValid(),
+                       "R19 Cancel preserves the user preset"))
+                return false;
+            const auto activeBeforeDeletion = restored->capturePreset(*reopened);
+            if (!check(dismissDelete("Delete"), "R19 requires confirmation through the Delete button"))
+                return false;
+            const bool clearedIdentity = waitFor([&] { return restored->currentPresetId().isEmpty(); });
+            restored->readPresetLibrary();
+            const bool removedFromDisk = !FourOscEditor::namedPreset(restored->presetLibrary, presetID).isValid();
+            const bool activePreserved = activeBeforeDeletion.isEquivalentTo(restored->capturePreset(*reopened));
+            const auto itemCount = restored->presetChoice.getNumItems();
+            std::fprintf(stderr, "4OSC deletion identity '%s', items %d, removed from disk %d, active values preserved %d\n",
+                         restored->currentPresetId().toRawUTF8(), itemCount, int(removedFromDisk), int(activePreserved));
+            if (!check(clearedIdentity, "R19 clears the deleted preset identity")
+                || !check(removedFromDisk && itemCount == 3, "R19 deletes the user entry from disk and the selector")
+                || !check(activePreserved, "R19 confirmed user deletion preserves active settings"))
+                return false;
+        }
 
         auto& devices = engine.getDeviceManager();
         auto& host = devices.getHostedAudioDeviceInterface();
