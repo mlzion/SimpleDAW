@@ -136,8 +136,13 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
                "Inspector selection leaves editor bound to the original instance"))
         return false;
 
-    gui.selectTrack(te::getAudioTracks(*gui.edit).indexOf(second));
-    if (!check(!editor.isOpen(), "selecting another track closes the editor")
+    // selectTrack takes an arrangement row. The edit also contains hidden FX returns.
+    const auto secondRow = gui.visibleTracks().indexOf(second);
+    if (!check(secondRow >= 0, "second fixture has an arrangement row"))
+        return false;
+    gui.selectTrack(secondRow);
+    if (!check(gui.actionSelection.singleTrack() == secondID && !editor.isOpen(),
+               "selecting another track closes the editor")
         || !check(gui.openEffectsEditor(firstID, reverbID), "open the previous effect again"))
         return false;
     const auto now = ju::Time::getCurrentTime();
@@ -366,7 +371,10 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     if (!check(!first->pluginList[0]->simpleDawMeter.active.load()
             && !first->pluginList[1]->simpleDawMeter.active.load(), "closed editor releases meter subscriptions"))
         return false;
-    gui.selectTrack(te::getAudioTracks(*gui.edit).indexOf(first));
+    const auto firstRow = gui.visibleTracks().indexOf(first);
+    if (!check(firstRow >= 0, "first fixture has an arrangement row"))
+        return false;
+    gui.selectTrack(firstRow);
     auto* fader = audioRouting::fader(*first);
     const auto originalVolume = fader->getVolumeDb();
     float trackPeak = 0;
