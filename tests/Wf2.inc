@@ -218,7 +218,7 @@
             slider.mouseUp(event(2, false));
             return true;
         };
-        auto* volume = midi->getVolumePlugin();
+        auto* volume = audioRouting::fader(*midi);
         gui.inspectorVolume.setValue(-8, ju::sendNotificationSync);
         if (!check(reset(gui.inspectorVolume, [&] { return std::abs(volume->getVolumeDb() + 8.0f) < 0.01f; })
                 && std::abs(volume->getVolumeDb()) < 0.01f, "volume reset applies with no first-click mutation"))

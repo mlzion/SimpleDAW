@@ -17,7 +17,7 @@
             return false;
         gui.setProject(std::move(project), file.getFile());
 
-        auto ordinary = te::getAudioTracks(*gui.edit);
+        auto ordinary = audioRouting::arrangementTracks(*gui.edit);
         ordinary.removeIf([](auto* track) { return drumMaster::isDrum(*track); });
         if (!check(ordinary.size() == maxTracks - 1, "create ordinary track fixtures"))
             return false;
@@ -41,13 +41,13 @@
         const auto cursor = gui.edit->getTransport().getPosition();
 
         gui.mixerButton->onClick();
-        if (!check(gui.mixerPanel.isVisible() && gui.mixerButton->getToggleState() && !gui.inspector.isVisible()
+        if (!check(gui.mixerPanel.isVisible() && gui.mixerButton->getToggleState() && gui.inspector.isVisible()
                    && !gui.editingPanelArea.isVisible() && gui.pianoRoll.clip.get() == clip.get()
-                   && (gui.arrangement.isVisible() && gui.arrangement.getHeight() == rulerHeight) && gui.mixerPanel.getWidth() == gui.getWidth() - 10
+                   && (gui.arrangement.isVisible() && gui.arrangement.getHeight() == rulerHeight) && gui.mixerPanel.getRight() == gui.inspectorDivider.getX()
                    && gui.mixerTimeline.getHeight() > 0
                    && gui.mixerAutomation.getY() >= gui.mixerTimeline.getBottom()
                    && gui.mixerViewport.getY() >= gui.mixerAutomation.getBottom(),
-                   "R01/R08 full-width Mixer replaces the editing workspace"))
+                   "R01/R08 Mixer and Bus Inspector replace the editing workspace"))
             return false;
 
         const auto matchesArrangement = [&gui] {
@@ -92,9 +92,8 @@
                    "overview follows shared horizontal scroll and zoom and clips at the timeline edge"))
             return false;
 
-        const auto fixedMaster = gui.mixerMaster.getBounds();
-        const auto fixedFX1 = gui.mixerFX1.getBounds();
-        const auto fixedFX2 = gui.mixerFX2.getBounds();
+        const auto fixedInspector = gui.inspector.getBounds();
+        const auto fixedMasterSelector = gui.busSelectors[0].getBounds();
         ju::MouseWheelDetails wheel {};
         wheel.deltaY = -1;
         const auto now = ju::Time::getCurrentTime();
@@ -103,10 +102,10 @@
             0, 0, 0, 0, 0, viewport, viewport, now, {}, now, 1, false);
         viewport->mouseWheelMove(event, wheel);
         if (!check(viewport->getViewPositionX() > 0 && viewport->getHorizontalScrollBar().isVisible()
-                   && gui.mixerMaster.getBounds() == fixedMaster && gui.mixerFX1.getBounds() == fixedFX1
-                   && gui.mixerFX2.getBounds() == fixedFX2 && fixedMaster.getRight() == gui.mixerPanel.getWidth()
-                   && gui.mixerFX1.detail == "Unavailable" && gui.mixerFX2.detail == "Unavailable"
-                   && !gui.mixerFX1.isEnabled() && !gui.mixerFX2.isEnabled(), "R03/R04 scroll with pinned inactive returns"))
+                   && gui.inspector.getBounds() == fixedInspector
+                   && gui.busSelectors[0].getBounds() == fixedMasterSelector
+                   && gui.busSelectors[1].isEnabled() && gui.busSelectors[2].isEnabled(),
+                   "R03/R04 scroll with fixed Bus Inspector selectors"))
             return false;
 
         gui.setSize(1060, 580);

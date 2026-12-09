@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 #include <JuceHeader.h>
+#include <tracktion_graph/tracktion_graph.h>
+#include <tracktion_engine/playback/graph/tracktion_TracktionEngineNode.h>
+#include <tracktion_engine/playback/graph/tracktion_EditNodeBuilder.h>
+#include <tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h>
 #include "MidiPlaybackNotes.h"
 #include "LinuxAudioStartup.h"
 #include <memory>
@@ -17,6 +21,7 @@
 namespace te = tracktion;
 namespace ju = juce;
 #include "DrumMaster.h"
+#include "AudioRouting.h"
 #include "Batch2Effects.h"
 #include "LibraryEffects.h"
 #include "AmericanClean.h"
@@ -63,6 +68,18 @@ class SimpleDawEngineBehaviour final : public te::EngineBehaviour
 public:
     explicit SimpleDawEngineBehaviour(bool testingIn) : testing(testingIn) {}
     bool autoInitialiseDeviceManager() override { return !testing; }
+
+    te::EditLimits getEditLimits() override
+    {
+        auto limits = te::EngineBehaviour::getEditLimits();
+        limits.maxNumMasterPlugins = 10; // Eight inserts, channel EQ and protected mute.
+        return limits;
+    }
+
+    bool shouldProcessAuxSendWhenTrackIsMuted(te::AuxSendPlugin& send) override
+    {
+        return !audioRouting::isInternal(send);
+    }
 #if JUCE_LINUX
     LinuxAudioStartup* startup = nullptr;
 
@@ -110,15 +127,17 @@ bool insertAudio(te::AudioTrack& track, const ju::File& file, te::TimePosition s
 }
 
 template<typename PluginType>
+bool insertBuiltIn(te::PluginList& list, bool synth = false, int index = 0)
+{
+    auto plugin = list.getEdit().getPluginCache().createNewPlugin(PluginType::xmlTypeName,
+        te::PluginManager::createBuiltInPluginDescription<PluginType>(synth));
+    return plugin != nullptr && list.insertPlugin(plugin->state, index) != nullptr;
+}
+
+template<typename PluginType>
 bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
 {
-    auto plugin = track.edit.getPluginCache().createNewPlugin(PluginType::xmlTypeName,
-        te::PluginManager::createBuiltInPluginDescription<PluginType>(synth));
-    if (plugin == nullptr)
-        return false;
-
-    track.pluginList.insertPlugin(plugin, index, nullptr);
-    return true;
+    return insertBuiltIn<PluginType>(track.pluginList, synth, index);
 }
 
 bool exportWave(te::Edit& edit, const ju::File& destination)
@@ -141,7 +160,7 @@ bool exportWave(te::Edit& edit, const ju::File& destination)
         && output.overwriteTargetFileWithTemporary();
 }
 
-bool writeTestWave(const ju::File& file)
+bool writeTestWave(const ju::File& file, int frames = 4410)
 {
     ju::WavAudioFormat wave;
     std::unique_ptr<ju::OutputStream> stream = file.createOutputStream();
@@ -152,11 +171,13 @@ bool writeTestWave(const ju::File& file)
     if (!writer)
         return false;
     stream.release();
-    ju::AudioBuffer<float> samples(1, 4410);
+    ju::AudioBuffer<float> samples(1, frames);
     for (int i = 0; i < samples.getNumSamples(); ++i)
         samples.setSample(0, i, 0.15f * std::sin(ju::MathConstants<float>::twoPi * i / 100.0f));
     return writer->writeFromAudioSampleBuffer(samples, 0, samples.getNumSamples());
 }
+
+#include "../tests/AudioRouting.inc"
 
 bool smokeTest(te::Engine& engine)
 {
@@ -560,6 +581,8 @@ private:
         }
         if (!drumMaster::provision(*next, create))
             return fail("Could not prepare the Master Drum Track");
+        if (!audioRouting::prepare(*next))
+            return fail("Could not prepare audio routing");
         if (create && !te::EditFileOperations(*next).save(false, true, false))
             return fail("Could not create project file");
         setProject(std::move(next), file);
@@ -1048,18 +1071,21 @@ private:
 
     void loadVst3()
     {
-        if (!editingStopped() || !actionTrack())
+        auto* track = inspectorChannelTrack();
+        auto* list = inspectorChannelPlugins();
+        if (!editingStopped() || !list)
             return;
         auto* project = edit.get();
-        const auto target = actionSelection.singleTrack();
 
         chooseFile("Select an installed VST3", "*.vst3",
             ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles
                 | ju::FileBrowserComponent::canSelectDirectories,
-            [this, project, target](const ju::File& file) {
-                auto* track = actionTrack();
-                if (edit.get() != project || !editingStopped() || !track || track->itemID != target
-                    || !file.hasFileExtension("vst3"))
+            [this, project, track, list](const ju::File& file) {
+                const auto stillSelected = [&] {
+                    return edit.get() == project && editingStopped()
+                        && inspectorChannelPlugins() == list;
+                };
+                if (!stillSelected() || !file.hasFileExtension("vst3"))
                     return;
 
                 auto& manager = engine.getPluginManager();
@@ -1077,12 +1103,11 @@ private:
 
                 if (const int choice = menu.show(); choice > 0)
                 {
-                    if (edit.get() != project || !editingStopped() || actionTrack() != track
-                        || actionSelection.singleTrack() != target)
+                    if (!stillSelected())
                         return;
-                    if (descriptions[choice - 1]->isInstrument && !canInsertInstrument(*track))
+                    if (descriptions[choice - 1]->isInstrument && (!track || panels.mixerOpen || !canInsertInstrument(*track)))
                         return report("An instrument needs an ordinary MIDI track without a synth");
-                    if (!descriptions[choice - 1]->isInstrument && audioInserts(track).size() >= 8)
+                    if (!descriptions[choice - 1]->isInstrument && inspectorEffectsList().size() >= 8)
                         return report("The track has eight or more audio inserts");
                     auto plugin = edit->getPluginCache().createNewPlugin(
                         te::ExternalPlugin::xmlTypeName, *descriptions[choice - 1]);
@@ -1090,8 +1115,10 @@ private:
                         return report("Could not load VST3");
 
                     edit->getUndoManager().beginNewTransaction("Insert VST3");
-                    track->pluginList.insertPlugin(plugin,
-                        descriptions[choice - 1]->isInstrument ? 0 : audioInsertIndex(*track), nullptr);
+                    const int index = descriptions[choice - 1]->isInstrument ? 0
+                        : track ? audioInsertIndex(*track) : audioInsertIndex(*list, edit->getMasterVolumePlugin().get());
+                    if (!list->insertPlugin(plugin->state, index))
+                        return report("Could not insert VST3");
                     report("Inserted " + descriptions[choice - 1]->name);
                     updateControls();
                 }
@@ -1162,6 +1189,7 @@ public:
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
+            || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test" || command == "--mx1-b4b-test"
             || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
         auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
@@ -1180,6 +1208,7 @@ public:
             audioStartup->watch();
 #endif
         engine->getPluginManager().createBuiltInType<drumMaster::Sampler>();
+        engine->getPluginManager().createBuiltInType<audioRouting::BusSoloGate>();
         engine->getPluginManager().createBuiltInType<batch2::Equaliser>();
         engine->getPluginManager().createBuiltInType<batch2::Limiter>();
         engine->getPluginManager().createBuiltInType<batch2::NoiseGate>();
@@ -1201,6 +1230,16 @@ public:
                     && MainGui::testProjectPreferences(*engine) && MainGui::testWf2Corrective(*engine);
             else if (command == "--direct-editing-test")
                 passed = MainGui::testDirectEditing(*engine);
+            else if (command == "--mx1-b1-test")
+                passed = testAudioRouting(*engine);
+            else if (command == "--mx1-b2-test")
+                passed = MainGui::testMx1B2(*engine);
+            else if (command == "--mx1-b3a-test")
+                passed = MainGui::testMx1B3A(*engine);
+            else if (command == "--mx1-b3b-test")
+                passed = MainGui::testMx1B3B(*engine);
+            else if (command == "--mx1-b4b-test")
+                passed = MainGui::testMx1B4B(*engine);
             else if (command == "--mixer-b1-test")
                 passed = MainGui::testMixerB1(*engine);
             else if (command == "--mixer-b2-test")

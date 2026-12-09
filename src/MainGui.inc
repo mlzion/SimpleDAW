@@ -325,7 +325,11 @@
                 const auto db = ch < channels ? client.getAndClearAudioLevel(ch).dB : -100.0f;
                 maximum = std::max(maximum, db);
                 if (ch < 2)
-                    stereo[static_cast<size_t>(ch)].update(outputAudible && ch < channels ? db : -100.0f, elapsed);
+                {
+                    const auto index = static_cast<size_t>(ch);
+                    trackStereo[index].update(db, elapsed);
+                    stereo[index].update(outputAudible ? db : -100.0f, elapsed);
+                }
             }
             reading.update(maximum, elapsed);
         }
@@ -333,14 +337,17 @@
         void resetPeak()
         {
             reading.resetPeak();
-            for (auto& channel : stereo)
-                channel.resetPeak();
+            for (auto* channels : { &trackStereo, &stereo })
+                for (auto& channel : *channels)
+                    channel.resetPeak();
         }
 
         ju::WeakReference<te::LevelMeasurer> source;
         te::LevelMeasurer::Client client;
         MeterReading reading;
-        std::array<MeterReading, 2> stereo;
+        // The Track Inspector shows the same pre-mute tap as the arrangement.
+        // The Mixer separately masks levels for tracks outside the audible mix.
+        std::array<MeterReading, 2> trackStereo, stereo;
     };
 
 public:
@@ -545,6 +552,16 @@ public:
         }
         button(inspectorButtons, "COPY SETTINGS", [this] { useInspectorSettings(false); });
         button(inspectorButtons, "APPLY SETTINGS", [this] { useInspectorSettings(true); });
+        const char* busNames[] { "Master", "FX1", "FX2" };
+        for (size_t index = 0; index < busSelectors.size(); ++index)
+        {
+            auto& button = busSelectors[index];
+            button.setButtonText(busNames[index]);
+            button.setColour(ju::TextButton::buttonOnColourId, ju::Colour(0xff327498));
+            button.setWantsKeyboardFocus(false);
+            button.onClick = [this, index] { selectInspectorBus(static_cast<InspectorBus>(index)); };
+            inspector.addChildComponent(button);
+        }
         inspector.setInterceptsMouseClicks(true, true);
         inspector.addAndMakeVisible(inspectorViewport);
         inspectorViewport.setViewedComponent(&inspectorControls, false);
@@ -553,8 +570,8 @@ public:
         inspectorControls.addMouseListener(this, true);
         inspectorControls.addAndMakeVisible(inspectorMeter);
         inspectorMeter.onReset = [this] {
-            if (auto found = meters.find(inspectorMeterTrack); found != meters.end())
-                found->second->resetPeak();
+            if (auto* meter = inspectorMeterSource())
+                meter->resetPeak();
             arrangement.repaint();
         };
         for (auto* control : inspectorButtons)
@@ -601,11 +618,15 @@ public:
             updateControls();
         };
         auto& mute = button(trackInspectorToggles, "MUTE", [this] {
-            if (auto* track = actionTrack())
+            if (panels.mixerOpen)
+                toggleInspectorBusMute();
+            else if (auto* track = actionTrack())
                 toggleTrackMute(*track);
         });
         auto& solo = button(trackInspectorToggles, "SOLO", [this] {
-            if (auto* track = actionTrack())
+            if (panels.mixerOpen)
+                toggleInspectorBusSolo();
+            else if (auto* track = actionTrack())
                 toggleTrackSolo(*track);
         });
         inspectorControls.addChildComponent(mute);
@@ -656,21 +677,52 @@ public:
                              &inspectorVelocity, &inspectorTranspose })
             configureLiveSlider(*slider);
         inspectorVolume.onValueChange = [this] {
-            if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
-                if (auto* plugin = track->getVolumePlugin())
-                {
-                    beginParameterChange(inspectorVolume, "Track volume");
-                    plugin->setVolumeDb(static_cast<float>(inspectorVolume.getValue()));
-                }
+            if (auto plugin = inspectorChannelVolume(); plugin && mixerLive())
+            {
+                beginParameterChange(inspectorVolume, panels.mixerOpen ? "Bus volume" : "Track volume");
+                plugin->setVolumeDb(static_cast<float>(inspectorVolume.getValue()));
+            }
         };
         inspectorPan.onValueChange = [this] {
-            if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
-                if (auto* plugin = track->getVolumePlugin())
-                {
-                    beginParameterChange(inspectorPan, "Track pan");
-                    plugin->setPan(static_cast<float>(inspectorPan.getValue() / 100));
-                }
+            if (auto plugin = inspectorChannelVolume(); plugin && mixerLive())
+            {
+                beginParameterChange(inspectorPan, panels.mixerOpen ? "Bus pan" : "Track pan");
+                plugin->setPan(static_cast<float>(inspectorPan.getValue() / 100));
+            }
         };
+        configureMasterSendButton(inspectorMasterSend);
+        inspectorControls.addChildComponent(inspectorMasterSend);
+        inspectorMasterSend.onClick = [this] {
+            auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
+            if (!track || !mixerLive())
+                return;
+            if (const auto state = audioRouting::masterSend(*track))
+            {
+                auto& history = edit->getUndoManager();
+                history.beginNewTransaction("Master Send");
+                audioRouting::setMasterSend(*track, !*state);
+                history.beginNewTransaction();
+                updateControls();
+            }
+        };
+        for (size_t index = 0; index < inspectorSends.size(); ++index)
+        {
+            auto& slider = inspectorSends[index];
+            const auto bus = audioRouting::buses[index];
+            configureSendSlider(slider, bus, 76, 26);
+            configureLiveSlider(slider);
+            slider.setLookAndFeel(&inspectorParameterStyle);
+            slider.onValueChange = [this, index, bus] {
+                auto& slider = inspectorSends[index];
+                auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
+                if (!track || !mixerLive() || !audioRouting::sendLevel(*track, bus))
+                    return;
+                beginParameterChange(slider, bus == audioRouting::Bus::fx1 ? "FX1 send" : "FX2 send");
+                audioRouting::setSendLevel(*track, bus, static_cast<float>(slider.getValue()));
+                updateControls();
+            };
+            inspectorControls.addChildComponent(slider);
+        }
         inspectorGain.onValueChange = [this] {
             if (auto* clip = inspectedAudioClip())
             {
@@ -755,57 +807,28 @@ public:
             slider->getProperties().set("drawParameterTitle",
                 slider != &inspectorGain && slider != &inspectorFadeIn && slider != &inspectorFadeOut);
         }
-        inspectorAutomation.addItem("Automation: Volume", 1);
-        inspectorAutomation.addItem("Automation: Pan", 2);
-        inspectorAutomation.setTextWhenNothingSelected("Automation");
-        inspectorAutomation.onChange = [this] {
-            if (auto* track = actionTrack(); track && editingStopped())
-                if (auto* volume = track->getVolumePlugin())
-                {
-                    const auto id = inspectorAutomation.getSelectedId();
-                    if (id == 1 || id == 2)
-                    {
-                        edit->getUndoManager().beginNewTransaction("Select automation parameter");
-                        track->setCurrentlyShownAutoParam(volume->getAutomatableParameterByID(id == 1 ? "volume" : "pan"));
-                    }
-                }
-        };
-        inspectorControls.addChildComponent(inspectorAutomation);
-        button(heightInspectorButtons, "MAX", [this] {
-            auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-            if (!track || !editingStopped())
-                return;
-            auto& undo = edit->getUndoManager();
-            undo.beginNewTransaction("Track height");
-            const bool tall = heightForTrack(track) == 44;
-            trackHeightOverrides.erase(track->itemID);
-            track->state.setProperty(trackHeightProperty, tall, &undo);
-            edit->markAsChanged();
-            scrollRows(0);
-            revealTrack(visibleTracks().indexOf(track));
-            updateControls();
-        });
-        inspectorControls.addChildComponent(heightInspectorButtons.front());
+        for (auto* slider : { &inspectorVolume, &inspectorPan })
+            slider->getProperties().set("horizontalBarThickness", 34);
         inspectorEffects.setModel(&inspectorEffectsModel);
         inspectorEffects.setRowHeight(32);
         inspectorControls.addChildComponent(inspectorEffects);
         eqBypass.onClick = [this] {
-            if (auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr)
-                if (auto* eq = trackEQ(track))
-                    toggleEffectBypass(*eq);
+            if (auto* eq = channelEQ(inspectorChannelPlugins()); eq && mixerLive())
+                toggleEffectBypass(*eq);
             updateControls();
         };
         inspectorControls.addChildComponent(eqBypass);
         button(effectButtons, "ADD EFFECT", [this] {
-            auto* track = actionTrack();
-            if (!track || inspectorContext != EditingArea::tracks || !editingStopped())
+            auto* list = inspectorChannelPlugins();
+            if (!list || !editingStopped())
                 return;
-            const auto id = track->itemID;
+            auto* track = inspectorChannelTrack();
             auto* project = edit.get();
-            const auto choice = trackInsertMenu(*track, effectClipboard.isValid()).show();
-            if (!choice || edit.get() != project || !editingStopped()
-                || inspectorContext != EditingArea::tracks || actionTrack() != track
-                || actionSelection.singleTrack() != id)
+            auto menu = track && !panels.mixerOpen
+                ? trackInsertMenu(*track, effectClipboard.isValid())
+                : effectInsertMenu(inspectorEffectsList().size() < 8, false, effectClipboard.isValid());
+            const auto choice = menu.show();
+            if (!choice || edit.get() != project || !editingStopped() || inspectorChannelPlugins() != list)
                 return;
             if (choice == 4)
                 loadVst3();
@@ -818,21 +841,6 @@ public:
         button(effectButtons, "DOWN", [this] { editInspectorEffect(4); });
         for (auto* button : effectButtons)
             inspectorControls.addChildComponent(button);
-        inspectorControls.addChildComponent(inspectorOutput);
-        inspectorOutput.setName("Track output");
-        inspectorOutput.setTooltip("Track output");
-        inspectorOutput.addItem("Master", 1);
-        inspectorOutput.onChange = [this] {
-            if (!editingStopped() || inspectorContext != EditingArea::tracks
-                || inspectorOutput.getSelectedId() != 1)
-                return;
-            if (auto* track = actionTrack())
-            {
-                edit->getUndoManager().beginNewTransaction("Route track to Master");
-                track->getOutput().setOutputToDefaultDevice(false);
-                updateControls();
-            }
-        };
         button(trackCreationButtons, "+ Audio", [this] { addTrack(false); });
         button(trackCreationButtons, "+ MIDI", [this] { addTrack(true); });
         for (auto* control : trackCreationButtons)
@@ -871,7 +879,9 @@ public:
             report("This effect editor is unavailable");
             return false;
         }
-        setMixerOpen(false);
+        if (!panels.mixerOpen || (trackID.isValid()
+            && (!inspectorChannelTrack() || trackID != inspectorChannelTrack()->itemID)))
+            setMixerOpen(false);
         closeSoundFontEditor();
         hidePianoRoll();
         hideDrumEditor();
@@ -954,64 +964,83 @@ public:
         navigationBounds = area.removeFromBottom(40);
         layoutNavigation(navigationBounds);
 
-        const bool showInspector = panels.inspectorOpen && !panels.mixerOpen;
+        const bool showInspector = panels.inspectorOpen || panels.mixerOpen;
+        for (auto& selector : busSelectors)
+            selector.setVisible(panels.mixerOpen);
         inspector.setVisible(showInspector);
         inspectorDivider.setVisible(showInspector);
-        editingPanelArea.setVisible(!panels.mixerOpen);
+        editingPanelArea.setVisible(!panels.mixerOpen || (effectsEditor.isVisible() && isBusEffectsEditor())
+                                   || editorAnimator.isAnimating(&outgoingEditor));
         mixerPanel.setVisible(panels.mixerOpen);
         for (auto* control : trackCreationButtons)
             control->setVisible(!panels.mixerOpen);
-        if (panels.mixerOpen)
-        {
-            arrangement.setBounds(area.removeFromTop(rulerHeight));
-            layoutRow({ navigation[0], navigation[1], navigation[2], navigation[3], navigation[4], navigation[5] },
-                      arrangement.getBounds().removeFromTop(34).withWidth(headerWidth).translated(0, 28),
-                      { 1, 1, 1, 1, 2, 2 });
-            mixerPanel.setBounds(area);
-            layoutMixer();
-            return;
-        }
         if (showInspector)
         {
             inspector.setBounds(area.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
             inspectorDivider.setBounds(area.removeFromRight(8));
-            inspectorViewport.setBounds(inspector.getLocalBounds().withTrimmedTop(inspectorContext == EditingArea::tracks ? 66 : 110));
-            inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
-                                      inspectorContext == EditingArea::tracks
-                                          ? 884
-                                          : 310);
-            auto controls = inspectorControls.getLocalBounds().reduced(8);
-            auto identity = controls.removeFromTop(32);
-            colourInspectorButtons.front()->setBounds(identity.removeFromRight(62).reduced(2));
-            inspectorName.setBounds(identity);
-            controls.removeFromTop(4);
-            auto trackControls = controls;
-            trackInputButtons[0]->setBounds(trackControls.removeFromTop(36).reduced(2));
-            drumKitButton->setBounds(trackInputButtons[0]->getBounds());
-            if (instrumentChoice.isVisible())
+            auto viewportArea = inspector.getLocalBounds();
+            if (panels.mixerOpen)
             {
-                instrumentLabel.setBounds(trackControls.removeFromTop(20).reduced(2, 0));
-                auto row = trackControls.removeFromTop(34);
-                instrumentEdit.setBounds(row.removeFromRight(66).reduced(2));
-                instrumentChoice.setBounds(row.reduced(2));
+                viewportArea.removeFromTop(30);
+                auto row = viewportArea.removeFromTop(38).reduced(6, 0);
+                const int width = row.getWidth() / 3;
+                for (auto& selector : busSelectors)
+                    selector.setBounds(row.removeFromLeft(width).reduced(2));
             }
-            layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1], trackInputButtons[1] },
-                      trackControls.removeFromTop(38));
-            auto fader = trackControls.removeFromTop(120);
-            inspectorMeter.setBounds(fader.removeFromBottom(LevelMeter::horizontalHeight).reduced(2, 0));
-            inspectorVolume.setBounds(fader.withSizeKeepingCentre(fader.getWidth(), 36));
-            inspectorPan.setBounds(trackControls.removeFromTop(36));
+            else
+                viewportArea.removeFromTop(inspectorContext == EditingArea::tracks ? 66 : 110);
+            inspectorViewport.setBounds(viewportArea);
+            const bool showTrackSends = !panels.mixerOpen && inspectorContext == EditingArea::tracks && inspectorMasterSend.isVisible();
+            constexpr int sendRowHeight = 32, mainSliderHeight = 48;
+            constexpr int mainControlsHeight = 2 * mainSliderHeight + LevelMeter::horizontalStereoHeight;
+            const int trackContentHeight = 584 + mainControlsHeight + (showTrackSends ? 3 * sendRowHeight : 0);
+            inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
+                                      panels.mixerOpen ? 456 + mainControlsHeight
+                                          : inspectorContext == EditingArea::tracks ? trackContentHeight : 310);
+            auto controls = inspectorControls.getLocalBounds().reduced(8);
+            auto trackControls = controls;
+            if (panels.mixerOpen)
+            {
+                if (selectedFxBus())
+                    layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1] }, trackControls.removeFromTop(38));
+                else
+                    layoutRow({ trackInspectorToggles[0] }, trackControls.removeFromTop(38));
+            }
+            else
+            {
+                auto identity = controls.removeFromTop(32);
+                colourInspectorButtons.front()->setBounds(identity.removeFromRight(62).reduced(2));
+                inspectorName.setBounds(identity);
+                controls.removeFromTop(4);
+                trackControls = controls;
+                trackInputButtons[0]->setBounds(trackControls.removeFromTop(36).reduced(2));
+                drumKitButton->setBounds(trackInputButtons[0]->getBounds());
+                if (instrumentChoice.isVisible())
+                {
+                    instrumentLabel.setBounds(trackControls.removeFromTop(20).reduced(2, 0));
+                    auto row = trackControls.removeFromTop(34);
+                    instrumentEdit.setBounds(row.removeFromRight(66).reduced(2));
+                    instrumentChoice.setBounds(row.reduced(2));
+                }
+                layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1], trackInputButtons[1] },
+                          trackControls.removeFromTop(38));
+            }
+            inspectorVolume.setBounds(trackControls.removeFromTop(mainSliderHeight));
+            inspectorMeter.setBounds(trackControls.removeFromTop(LevelMeter::horizontalStereoHeight).reduced(2, 0));
+            inspectorPan.setBounds(trackControls.removeFromTop(mainSliderHeight));
+            if (showTrackSends)
+            {
+                inspectorMasterSend.setBounds(trackControls.removeFromTop(sendRowHeight).reduced(2));
+                for (auto& send : inspectorSends)
+                    send.setBounds(trackControls.removeFromTop(sendRowHeight).reduced(2));
+            }
             for (auto& eq : inspectorEQ)
                 eq.setBounds(trackControls.removeFromTop(32));
             eqBypass.setBounds(trackControls.removeFromTop(32).reduced(2));
             inspectorEffects.setBounds(trackControls.removeFromTop(150).reduced(2));
             layoutRow({ effectButtons[0], effectButtons[1], effectButtons[2] }, trackControls.removeFromTop(36));
             layoutRow({ effectButtons[3], effectButtons[4] }, trackControls.removeFromTop(36));
-            for (auto* control : inspectorButtons)
-                control->setBounds(trackControls.removeFromTop(36).reduced(2));
-            heightInspectorButtons.front()->setBounds(trackControls.removeFromTop(36).reduced(2));
-            inspectorAutomation.setBounds(trackControls.removeFromTop(36).reduced(2));
-            inspectorOutput.setBounds(trackControls.removeFromTop(36).reduced(2));
+            layoutRow(inspectorButtons, trackControls.removeFromTop(36));
             clipMute.setBounds(controls.removeFromTop(32).reduced(2));
             auto midiControls = controls;
             inspectorVelocity.setBounds(midiControls.removeFromTop(36));
@@ -1029,6 +1058,23 @@ public:
             inspectorLoopCount.setBounds(loopRow.reduced(2));
         }
 
+        if (panels.mixerOpen)
+        {
+            arrangement.setBounds(area.removeFromTop(rulerHeight));
+            layoutRow({ navigation[0], navigation[1], navigation[2], navigation[3], navigation[4], navigation[5] },
+                      arrangement.getBounds().removeFromTop(34).withWidth(headerWidth).translated(0, 28),
+                      { 1, 1, 1, 1, 2, 2 });
+            mixerPanel.setBounds(area);
+            layoutMixer();
+            if (editingPanelArea.isVisible())
+            {
+                const auto height = ju::roundToInt(0.8 * area.getHeight());
+                editingPanelArea.setBounds(area.removeFromBottom(height));
+                editingPanelArea.toFront(false);
+                effectsEditor.setBounds(editingPanelArea.getLocalBounds());
+            }
+            return;
+        }
         auto arrangementArea = area;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         if (soundFontPanel && (pianoRoll.isVisible() || drumEditor.isVisible()))
@@ -1085,6 +1131,10 @@ public:
     #include "../tests/Mixer.inc"
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
+    #include "../tests/Mx1B2.inc"
+    #include "../tests/Mx1B3A.inc"
+    #include "../tests/Mx1B3B.inc"
+    #include "../tests/Mx1B4B.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
@@ -1327,12 +1377,12 @@ public:
         {
             MainGui gui(engine, preferences);
             gui.setProject(te::createEmptyEdit(engine, project), project);
-            const auto initialTracks = te::getAudioTracks(*gui.edit).size();
+            const auto initialTracks = audioRouting::arrangementTracks(*gui.edit).size();
             if (!gui.arrangement.isVisible() || !gui.inspector.isVisible() || gui.arrangement.getHeight() < 200)
                 return false;
             gui.commandManager.invokeDirectly(audioTrack, false);
             gui.commandManager.invokeDirectly(midiTrack, false);
-            if (te::getAudioTracks(*gui.edit).size() != initialTracks + 2 || gui.selection != initialTracks + 1)
+            if (audioRouting::arrangementTracks(*gui.edit).size() != initialTracks + 2 || gui.selection != initialTracks + 1)
                 return false;
             gui.seekBar(1);
             if (gui.editCursor.inSeconds() <= 0 || gui.edit->getTransport().getPosition() != gui.editCursor)
@@ -1358,9 +1408,16 @@ public:
         }
         MainGui gui(engine, preferences);
         gui.setProject(te::loadEditFromFile(engine, project), project);
-        const auto tracks = te::getAudioTracks(*gui.edit);
+        const auto tracks = audioRouting::arrangementTracks(*gui.edit);
         return !gui.inspector.isVisible() && gui.arrangement.getBottom() + 2 == gui.navigation.front()->getY()
             && tracks.size() >= 2 && tracks.getLast()->getClips().size() == 1;
+    }
+
+    bool ensureTestArrangementTracks(int count)
+    {
+        const auto current = audioRouting::arrangementTracks(*edit).size();
+        edit->ensureNumberOfAudioTracks(te::getAudioTracks(*edit).size() + std::max(0, count - current));
+        return audioRouting::arrangementTracks(*edit).size() >= count && audioRouting::prepare(*edit);
     }
 
     static bool testEffectsEditor(te::Engine& engine);
@@ -1391,7 +1448,8 @@ public:
             return false;
 
         gui.setProject(te::createEmptyEdit(engine, project), project);
-        gui.edit->ensureNumberOfAudioTracks(2);
+        if (!gui.ensureTestArrangementTracks(2))
+            return false;
         gui.snap.setSelectedId(1, ju::dontSendNotification);
         gui.panels.inspectorOpen = true;
         gui.resized();
@@ -1549,7 +1607,8 @@ public:
                    "WAV Paste preserves media and snaps on the destination lane"))
             return false;
 
-        gui.edit->ensureNumberOfAudioTracks(4);
+        if (!gui.ensureTestArrangementTracks(4))
+            return false;
         gui.trackAt(2)->state.setProperty(trackTypeProperty, "MIDI", nullptr);
         gui.trackAt(3)->state.setProperty(trackTypeProperty, "Audio", nullptr);
         gui.actionSelection.setClips({ midiID, audioID });
@@ -1703,8 +1762,8 @@ public:
         auto* third = gui.trackAt(2);
         auto* fourth = gui.trackAt(3);
         first->setName("Source");
-        first->getVolumePlugin()->setVolumeDb(-6.0f);
-        first->getVolumePlugin()->setPan(0.25f);
+        audioRouting::fader(*first)->setVolumeDb(-6.0f);
+        audioRouting::fader(*first)->setPan(0.25f);
         first->getOutput().setOutputToTrack(second);
         if (!check(insertBuiltIn<te::ReverbPlugin>(*first), "create source effect"))
             return false;
@@ -1754,8 +1813,8 @@ public:
         gui.useInspectorSettings(true);
         auto* replacement = fourth->pluginList.findFirstPluginOfType<te::ReverbPlugin>();
         if (!check(replacement && !replacement->getAutomatableParameters().getFirst()->hasAutomationPoints()
-                && std::abs(fourth->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.0001f
-                && fourth->getVolumePlugin()->getPan() == 0.25f && fourth->getOutput().getDestinationTrack() == second
+                && std::abs(audioRouting::fader(*fourth)->getVolumeDb() + 6.0f) < 0.0001f
+                && audioRouting::fader(*fourth)->getPan() == 0.25f && fourth->getOutput().getDestinationTrack() == second
                 && fourth->getName() == fourthName && fourth->getColour() == fourthColor
                 && fourth->getClips().size() == fourthClips,
                    "Inspector applies mixer, effects and output settings while leaving other track state intact"))
@@ -1777,7 +1836,8 @@ public:
                    "Inspector preserves compatible destination automation"))
             return false;
 
-        gui.edit->ensureNumberOfAudioTracks(20);
+        if (!gui.ensureTestArrangementTracks(20))
+            return false;
         gui.selectTrack(19);
         for (int count = 21; count <= maxTracks; ++count)
         {
@@ -1803,7 +1863,7 @@ public:
         if (!check(gui.trackCount() == maxTracks && gui.trackForID(lastID) && gui.save(), "redo restores and saves track 24"))
             return false;
         auto reopened = te::loadEditFromFile(engine, project);
-        if (!check(reopened && te::getAudioTracks(*reopened).size() == maxTracks
+        if (!check(reopened && audioRouting::arrangementTracks(*reopened).size() == maxTracks
                 && te::findTrackForID(*reopened, lastID), "all 24 tracks survive reopening"))
             return false;
         reopened.reset();
@@ -1842,7 +1902,8 @@ public:
 
         MainGui gui(engine, dir.getChildFile("gui.settings"));
         gui.setProject(te::createEmptyEdit(engine, project), project);
-        gui.edit->ensureNumberOfAudioTracks(2);
+        if (!gui.ensureTestArrangementTracks(2))
+            return false;
         auto* midiTrack = gui.trackAt(0);
         auto* audioTrack = gui.trackAt(1);
         midiTrack->state.setProperty(trackTypeProperty, "MIDI", nullptr);
@@ -2872,7 +2933,7 @@ public:
         if (!missing)
             return fail("reopen source after missing WAV");
         gui.setProject(std::move(missing), project);
-        track = te::getAudioTracks(*gui.edit).getLast();
+        track = audioRouting::arrangementTracks(*gui.edit).getLast();
         const auto reopened = audioInserts(track);
         if (reopened.size() != 1)
             return fail("restore amp and persisted reference");
@@ -3236,7 +3297,8 @@ public:
     {
         using Action = UniversalAction;
         const auto seconds = te::TimePosition::fromSeconds<double>;
-        gui.edit->ensureNumberOfAudioTracks(3);
+        if (!gui.ensureTestArrangementTracks(3))
+            return false;
         auto* first = gui.trackAt(0);
         auto* second = gui.trackAt(1);
         auto* third = gui.trackAt(2);
@@ -3545,9 +3607,10 @@ private:
 
         MainGui gui(engine, directory.getChildFile("routes.settings"));
         const auto path = directory.getChildFile("routes.tracktionedit");
-        gui.setProject(te::createEmptyEdit(engine, path), path);
+        auto project = te::createEmptyEdit(engine, path);
+        project->ensureNumberOfAudioTracks(2);
+        gui.setProject(std::move(project), path);
         auto& routeEdit = gui.edit;
-        routeEdit->ensureNumberOfAudioTracks(2);
         auto& transport = routeEdit->getTransport();
         transport.ensureContextAllocated();
         auto tracks = te::getAudioTracks(*routeEdit);
@@ -4281,7 +4344,7 @@ private:
     {
         if (!edit)
             return {};
-        auto tracks = te::getAudioTracks(*edit);
+        auto tracks = audioRouting::arrangementTracks(*edit);
         if (auto* master = drumMaster::find(*edit))
         {
             tracks.removeIf([](auto* track) { return drumMaster::isLane(*track); });
@@ -4373,9 +4436,10 @@ private:
 
     EditingArea activeEditingArea() const
     {
-        return actionSelection.activeArea(!panels.mixerOpen
-                                              && (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible()),
-                                          panels.inspectorOpen && !panels.mixerOpen);
+        return actionSelection.activeArea(
+            panels.mixerOpen ? effectsEditor.isVisible() && isBusEffectsEditor()
+                             : effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible(),
+            panels.inspectorOpen || panels.mixerOpen);
     }
 
     bool editingStopped() const
@@ -4465,7 +4529,8 @@ private:
 
     te::AudioTrack* trackForID(te::EditItemID id) const
     {
-        return edit && id.isValid() ? dynamic_cast<te::AudioTrack*>(te::findTrackForID(*edit, id)) : nullptr;
+        auto* track = edit && id.isValid() ? te::findAudioTrackForID(*edit, id) : nullptr;
+        return track && !audioRouting::isReturn(*track) ? track : nullptr;
     }
 
     te::TimePosition pasteStart() const
@@ -4776,6 +4841,33 @@ private:
                 }
         }
         updateControls();
+    }
+
+    static void configureMasterSendButton(ju::TextButton& button)
+    {
+        button.setButtonText("Master Send");
+        button.setTooltip("Send this track directly to Master");
+        button.setColour(ju::TextButton::buttonOnColourId, ju::Colour(0xff267447));
+        button.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff293137));
+    }
+
+    static void configureSendSlider(ju::Slider& slider, audioRouting::Bus bus, int valueWidth, int valueHeight)
+    {
+        slider.setName(bus == audioRouting::Bus::fx1 ? "FX1" : "FX2");
+        slider.setTitle(slider.getName());
+        slider.setTooltip(slider.getName() + " send level (dB)");
+        slider.setSliderStyle(ju::Slider::LinearHorizontal);
+        slider.setRange(audioRouting::silentSendDb, audioRouting::maxSendDb, 0.1);
+        slider.setSkewFactorFromMidPoint(-18.0);
+        slider.setScrollWheelEnabled(false);
+        slider.setDoubleClickReturnValue(true, audioRouting::silentSendDb);
+        slider.setTextBoxStyle(ju::Slider::TextBoxRight, true, valueWidth, valueHeight);
+        slider.textFromValueFunction = [](double db) {
+            return db <= audioRouting::silentSendDb ? ju::String::fromUTF8("−∞") : ju::String(db, 1);
+        };
+        slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff44bddb));
+        slider.getProperties().set("drawParameterTitle", true);
+        slider.getProperties().set("fillFromMinimum", true);
     }
 
     void configureLiveSlider(ju::Slider& slider)
@@ -5531,7 +5623,8 @@ private:
     {
         TrackSettings settings { {}, trackOutput(track) };
         for (auto* plugin : track.pluginList)
-            settings.plugins.push_back(copyEffectSettings(*plugin));
+            if (!audioRouting::isInternal(*plugin))
+                settings.plugins.push_back(copyEffectSettings(*plugin));
         inspectorClipboard = std::move(settings);
     }
 
@@ -5541,6 +5634,7 @@ private:
         const TrackSettings* settings;
         std::vector<te::Plugin::Ptr> plugins;
         std::map<te::EditItemID, te::EditItemID> replacedPlugins;
+        bool bus = false;
     };
 
     bool canApplyInspectorSettings(te::AudioTrack& destination) const
@@ -5554,9 +5648,15 @@ private:
 
     bool prepareTrackPlugins(TrackSettingsApply& item)
     {
-        const auto& oldPlugins = item.track->pluginList;
-        if (item.track->isFrozen(te::Track::anyFreeze)
-            || item.settings->plugins.size() > static_cast<size_t>(engine.getEngineBehaviour().getEditLimits().maxPluginsOnTrack))
+        auto& oldPlugins = item.track ? item.track->pluginList : edit->getMasterPluginList();
+        const auto editable = [&item](te::Plugin& plugin) {
+            return item.bus ? isBusSettingsPlugin(plugin) : !audioRouting::isInternal(plugin);
+        };
+        const auto limits = engine.getEngineBehaviour().getEditLimits();
+        const auto limit = item.track ? limits.maxPluginsOnTrack : limits.maxNumMasterPlugins;
+        if ((item.track && item.track->isFrozen(te::Track::anyFreeze))
+            || item.settings->plugins.size() + std::count_if(oldPlugins.begin(), oldPlugins.end(),
+                   [&](auto* plugin) { return !editable(*plugin); }) > static_cast<size_t>(limit))
             return false;
 
         std::map<te::EditItemID, te::EditItemID> ids;
@@ -5565,10 +5665,11 @@ private:
             auto state = snapshot.createCopy();
             te::EditItemID::remapIDs(state, nullptr, *edit, &ids);
             auto plugin = edit->getPluginCache().getOrCreatePluginFor(state);
-            if (!plugin || plugin->isMissing() || !item.track->canContainPlugin(plugin.get()))
+            if (!plugin || plugin->isMissing()
+                || (item.track ? !item.track->canContainPlugin(plugin.get()) : !plugin->canBeAddedToMaster()))
                 return false;
             const auto sidechain = plugin->getSidechainSourceID();
-            if (sidechain.isValid() && (!trackForID(sidechain) || sidechain == item.track->itemID))
+            if (sidechain.isValid() && (item.bus || !trackForID(sidechain) || sidechain == item.track->itemID))
                 return false;
             item.plugins.push_back(plugin);
         }
@@ -5576,8 +5677,10 @@ private:
         for (int index = 0; index < oldPlugins.size(); ++index)
         {
             auto* old = oldPlugins[index];
-            const auto matches = [old](te::Plugin* candidate) {
-                return old->getPluginType() == candidate->getPluginType()
+            if (!editable(*old))
+                continue;
+            const auto matches = [old, &editable](te::Plugin* candidate) {
+                return editable(*candidate) && old->getPluginType() == candidate->getPluginType()
                     && old->getIdentifierString() == candidate->getIdentifierString();
             };
             const auto before = std::count_if(oldPlugins.begin(), oldPlugins.begin() + index, matches);
@@ -5676,16 +5779,26 @@ private:
         auto& history = edit->getUndoManager();
         history.beginNewTransaction("Apply track settings");
         auto& list = track.pluginList;
-        for (auto plugin : list.getPlugins())
-            plugin->removeFromParent();
+        for (auto* plugin : list.getPlugins())
+            if (!audioRouting::isInternal(*plugin))
+                plugin->removeFromParent();
+        int index = 0;
         for (const auto& plugin : item.plugins)
-            if (!list.insertPlugin(plugin->state, -1))
+            if (!list.insertPlugin(plugin->state, index++))
             {
                 history.undoCurrentTransactionOnly();
                 edit->restartPlayback();
                 report("Could not apply track settings");
                 return;
             }
+        updateInspectorAutomationReferences(item);
+        setTrackOutput(track, item.settings->output);
+        edit->restartPlayback();
+    }
+
+    void updateInspectorAutomationReferences(const TrackSettingsApply& item)
+    {
+        auto& history = edit->getUndoManager();
         for (auto* lane : te::getAllTracks(*edit))
         {
             auto state = lane->state;
@@ -5693,12 +5806,12 @@ private:
             if (const auto replacement = item.replacedPlugins.find(id); replacement != item.replacedPlugins.end())
                 state.setProperty(te::IDs::currentAutoParamPluginID, replacement->second, &history);
         }
-        setTrackOutput(track, item.settings->output);
-        edit->restartPlayback();
     }
 
     void useInspectorSettings(bool apply)
     {
+        if (panels.mixerOpen)
+            return useBusSettings(apply);
         auto* track = actionTrack();
         if (!editingStopped() || !panels.inspectorOpen || inspectorContext != EditingArea::tracks || !track)
             return;
@@ -6011,22 +6124,28 @@ private:
 
     inline static const ju::Identifier inspectorEQProperty { "simpleDawBuiltInEQ" };
 
-    static te::EqualiserPlugin* trackEQ(te::AudioTrack* track)
+    static te::EqualiserPlugin* channelEQ(te::PluginList* list)
     {
-        if (track)
-            for (auto* plugin : track->pluginList)
+        if (list)
+            for (auto* plugin : *list)
                 if (static_cast<bool>(plugin->state.getProperty(inspectorEQProperty, false)))
                     return dynamic_cast<te::EqualiserPlugin*>(plugin);
         return nullptr;
     }
 
+    static te::EqualiserPlugin* trackEQ(te::AudioTrack* track)
+    {
+        return channelEQ(track ? &track->pluginList : nullptr);
+    }
+
     void setInspectorEQ(size_t band)
     {
-        auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-        if (!track || edit->getTransport().isRecording())
+        auto* list = inspectorChannelPlugins();
+        if (!list || !mixerLive())
             return;
-        beginParameterChange(inspectorEQ[band], "Track EQ");
-        setTrackEQ(*track, band, static_cast<float>(inspectorEQ[band].getValue()));
+        auto volume = inspectorChannelVolume();
+        beginParameterChange(inspectorEQ[band], panels.mixerOpen ? "Bus EQ" : "Track EQ");
+        setChannelEQ(*list, volume.get(), band, static_cast<float>(inspectorEQ[band].getValue()));
         updateControls();
     }
 
@@ -6034,7 +6153,12 @@ private:
 
     void setTrackEQ(te::AudioTrack& track, size_t band, float gain)
     {
-        auto* eq = trackEQ(&track);
+        setChannelEQ(track.pluginList, audioRouting::fader(track), band, gain);
+    }
+
+    void setChannelEQ(te::PluginList& list, te::VolumeAndPanPlugin* volume, size_t band, float gain)
+    {
+        auto* eq = channelEQ(&list);
         if (!eq && gain == 0.0f)
             return;
         if (!eq)
@@ -6048,8 +6172,8 @@ private:
             eq->getAutomatableParameterByID("Low-pass freq")->setParameter(100.0f, ju::sendNotification);
             eq->getAutomatableParameterByID("Mid freq 1")->setParameter(1000.0f, ju::sendNotification);
             eq->getAutomatableParameterByID("High-pass freq")->setParameter(10000.0f, ju::sendNotification);
-            const auto fader = track.pluginList.indexOf(track.getVolumePlugin());
-            track.pluginList.insertPlugin(plugin, fader >= 0 ? fader : track.pluginList.size(), nullptr);
+            if (!list.insertPlugin(plugin->state, audioInsertIndex(list, volume)))
+                return;
         }
         if (auto parameter = eq->getAutomatableParameterByID(eqGainIDs[band]))
             parameter->setParameter(gain, ju::sendNotification);
@@ -6072,8 +6196,11 @@ private:
 
     static ju::PopupMenu trackInsertMenu(te::AudioTrack& track, bool hasCopiedEffect = false)
     {
-        const auto hasRoom = audioInserts(&track).size() < 8;
-        const auto canAddInstrument = canInsertInstrument(track);
+        return effectInsertMenu(audioInserts(&track).size() < 8, canInsertInstrument(track), hasCopiedEffect);
+    }
+
+    static ju::PopupMenu effectInsertMenu(bool hasRoom, bool canAddInstrument, bool hasCopiedEffect)
+    {
         ju::PopupMenu menu;
         menu.addItem(1, "Reverb", hasRoom);
         menu.addItem(2, "Compressor", hasRoom);
@@ -6249,60 +6376,90 @@ private:
 
     static int audioInsertIndex(te::AudioTrack& track)
     {
-        auto* eq = trackEQ(&track);
-        auto* fader = track.getVolumePlugin();
-        const auto index = eq ? track.pluginList.indexOf(eq) : track.pluginList.indexOf(fader);
-        return index >= 0 ? index : track.pluginList.size();
+        return audioInsertIndex(track.pluginList, audioRouting::fader(track));
     }
 
-    static std::vector<te::Plugin*> audioInserts(te::AudioTrack* track)
+    static int audioInsertIndex(te::PluginList& list, te::VolumeAndPanPlugin* fader)
+    {
+        auto* eq = channelEQ(&list);
+        const auto index = eq ? list.indexOf(eq) : list.indexOf(fader);
+        if (index >= 0)
+            return index;
+        // An FX return is the input of its chain. Other protected processors follow the inserts.
+        const auto firstRouting = std::find_if(list.begin(), list.end(), [](auto* plugin) {
+            return audioRouting::isInternal(*plugin) && !dynamic_cast<te::AuxReturnPlugin*>(plugin);
+        });
+        return static_cast<int>(std::distance(list.begin(), firstRouting));
+    }
+
+    static bool isInspectorEffect(te::Plugin& plugin)
+    {
+        return !audioRouting::isInternal(plugin) && !plugin.isSynth()
+            && !static_cast<bool>(plugin.state.getProperty(inspectorEQProperty, false))
+            && !dynamic_cast<te::VolumeAndPanPlugin*>(&plugin) && !dynamic_cast<te::LevelMeterPlugin*>(&plugin);
+    }
+
+    static std::vector<te::Plugin*> audioInserts(te::PluginList* list, bool drum = false)
     {
         std::vector<te::Plugin*> result;
-        if (track)
-            for (auto* plugin : track->pluginList)
-                if (!plugin->isSynth() && !static_cast<bool>(plugin->state.getProperty(inspectorEQProperty, false))
-                    && !dynamic_cast<te::VolumeAndPanPlugin*>(plugin)
-                    && !dynamic_cast<te::LevelMeterPlugin*>(plugin)
-                    && !(drumMaster::isMaster(*track) && dynamic_cast<te::AuxSendPlugin*>(plugin)))
+        if (list)
+            for (auto* plugin : *list)
+                if (isInspectorEffect(*plugin) && !(drum && dynamic_cast<te::AuxSendPlugin*>(plugin)))
                     result.push_back(plugin);
         return result;
     }
 
+    static std::vector<te::Plugin*> audioInserts(te::AudioTrack* track)
+    {
+        return track ? audioInserts(&track->pluginList, drumMaster::isMaster(*track)) : std::vector<te::Plugin*>{};
+    }
+
+    std::vector<te::Plugin*> inspectorEffectsList() const
+    {
+        auto* track = inspectorChannelTrack();
+        auto effects = track ? audioInserts(track) : audioInserts(inspectorChannelPlugins());
+        if (panels.mixerOpen)
+            std::erase_if(effects, [](auto* plugin) { return !isBusSettingsPlugin(*plugin); });
+        return effects;
+    }
+
     void editInspectorEffect(int action, int insertChoice = 1)
     {
-        if (!edit || edit->getTransport().isRecording() || (action != 2 && !editingStopped())
-            || inspectorContext != EditingArea::tracks)
+        if (!mixerLive() || (action != 2 && !editingStopped()))
             return;
-        auto* track = actionTrack();
-        if (!track)
+        auto* list = inspectorChannelPlugins();
+        if (!list)
             return;
-        const auto effects = audioInserts(track);
+        auto* track = inspectorChannelTrack();
+        const auto effects = inspectorEffectsList();
         auto& undo = edit->getUndoManager();
         if (action == 0)
         {
             if (effects.size() >= 8)
                 return report("The track has eight or more audio inserts");
-            const auto index = audioInsertIndex(*track);
+            const auto index = audioInsertIndex(*list, inspectorChannelVolume().get());
             if (insertChoice == 8)
             {
-                if (!effectClipboard.isValid() || track->isFrozen(te::Track::anyFreeze))
+                if (!effectClipboard.isValid() || (track && track->isFrozen(te::Track::anyFreeze)))
                     return;
                 auto state = effectClipboard.createCopy();
                 te::EditItemID::remapIDs(state, nullptr, *edit);
                 auto plugin = edit->getPluginCache().getOrCreatePluginFor(state);
-                if (!plugin || plugin->isMissing() || !track->canContainPlugin(plugin.get()))
+                if (!plugin || plugin->isMissing() || (panels.mixerOpen && !isBusSettingsPlugin(*plugin))
+                    || (track ? !track->canContainPlugin(plugin.get()) : !plugin->canBeAddedToMaster()))
                     return report("Could not paste effect");
                 const auto sidechain = plugin->getSidechainSourceID();
-                if (sidechain.isValid() && (!trackForID(sidechain) || sidechain == track->itemID))
+                if (sidechain.isValid() && (panels.mixerOpen || !trackForID(sidechain) || sidechain == track->itemID))
                     return report("Copied effect has an unavailable sidechain");
                 undo.beginNewTransaction("Paste Effect");
-                track->pluginList.insertPlugin(plugin, index, nullptr);
+                if (!list->insertPlugin(plugin->state, index))
+                    return report("Could not paste effect");
                 updateControls();
                 return;
             }
             const auto insert = [&]<typename Effect>(const char* name) {
                 undo.beginNewTransaction("Add " + ju::String(name));
-                return insertBuiltIn<Effect>(*track, false, index);
+                return insertBuiltIn<Effect>(*list, false, index);
             };
             const auto added = [&] {
                 switch (insertChoice)
@@ -6432,6 +6589,8 @@ private:
         const auto outgoing = effectsSnapshot();
         hideEffectsEditor();
         slideEditorOut(outgoing);
+        if (panels.mixerOpen && outgoing.isValid())
+            resized();
         updateControls();
     }
 
@@ -6473,6 +6632,11 @@ private:
 
     void setProject(std::unique_ptr<te::Edit> next, const ju::File& file)
     {
+        if (!audioRouting::prepare(*next))
+        {
+            report("Could not prepare audio routing");
+            return;
+        }
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         pendingSoundFontPlay = false;
 #endif
@@ -6491,6 +6655,9 @@ private:
         slideEditorOut({});
         meters.clear();
         masterMixerMeter.reset();
+        inspectorBus = InspectorBus::master;
+        busSettings.reset();
+        busInspectorScroll = 0;
         mixerTimeline.observe({});
         markerRow.cancel();
         trackHeightOverrides.clear();
@@ -6511,7 +6678,7 @@ private:
         ju::StringArray mixedTracks;
         for (auto* track : te::getAudioTracks(*edit))
         {
-            if (drumMaster::isDrum(*track))
+            if (audioRouting::isReturn(*track) || drumMaster::isDrum(*track))
                 continue;
             const auto type = trackType(*track);
             track->state.setProperty(trackTypeProperty, trackTypeName(type), nullptr);
@@ -6650,6 +6817,11 @@ private:
         edit->getUndoManager().beginNewTransaction(midi ? "Add MIDI track" : "Add audio track");
         if (auto track = edit->insertNewAudioTrack(newTrackInsertPoint(), nullptr))
         {
+            if (!audioRouting::prepareSource(*track))
+            {
+                edit->getUndoManager().undoCurrentTransactionOnly();
+                return report("Could not prepare track audio routing");
+            }
             track->state.setProperty(trackTypeProperty, trackTypeName(midi ? TrackType::midi : TrackType::audio),
                                      &edit->getUndoManager());
             track->setName(ju::String(midi ? "MIDI " : "Audio ") + ju::String(count + 1));
@@ -7282,7 +7454,7 @@ private:
         lastMeterPoll = now;
 
         std::erase_if(meters, [](const auto& entry) { return entry.second->source == nullptr; });
-        for (auto* track : visibleTracks())
+        const auto pollTrack = [&](te::AudioTrack* track) {
             if (auto* plugin = track->getLevelMeterPlugin())
             {
                 auto& meter = meters[track->itemID];
@@ -7291,6 +7463,13 @@ private:
                 // The channel tap follows the fader but precedes Tracktion's final muting node.
                 meter->poll(elapsed, track->shouldBePlayed());
             }
+        };
+        for (auto* track : visibleTracks())
+            pollTrack(track);
+        if (panels.mixerOpen)
+            for (const auto bus : audioRouting::buses)
+                if (auto* track = audioRouting::returnTrack(*edit, bus))
+                    pollTrack(track);
 
         auto* context = panels.mixerOpen ? edit->getCurrentPlaybackContext() : nullptr;
         if (!context)
@@ -7375,7 +7554,7 @@ private:
         int number = 0;
         for (auto* track : te::getAudioTracks(*edit))
         {
-            if (drumMaster::isDrum(*track))
+            if (audioRouting::isReturn(*track) || drumMaster::isDrum(*track))
                 continue;
             ++number;
             if (track == &target)
@@ -8894,9 +9073,14 @@ private:
             inspectorDetails = "TRACK";
         else if (inspectorContext == EditingArea::timeline)
             inspectorDetails = "CLIP";
-        auto* inspectorTrack = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-        auto* inspectorClip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
-        const auto trackState = inspectorTrack ? inspectorTrack->state : ju::ValueTree{};
+        const bool busMode = panels.mixerOpen;
+        auto* inspectorTrack = !busMode && inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
+        auto* inspectorClip = !busMode && inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
+        auto* channelTrack = inspectorChannelTrack();
+        auto* channelList = inspectorChannelPlugins();
+        auto volume = inspectorChannelVolume();
+        const auto trackState = channelTrack ? channelTrack->state
+            : volume ? volume->state : ju::ValueTree{};
         const auto clipState = inspectorClip ? inspectorClip->state : ju::ValueTree{};
         for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorEQ[0], &inspectorEQ[1], &inspectorEQ[2] })
             slider->setParameterContext(trackState);
@@ -8936,10 +9120,11 @@ private:
             inspector.role = inspectorRole;
             inspector.repaint();
         }
-        inspector.setText(inspectorDetails.isEmpty() ? "INSPECTOR" : "INSPECTOR\n" + inspectorDetails,
+        inspector.setText(busMode ? ju::String("BUS INSPECTOR")
+                          : inspectorDetails.isEmpty() ? "INSPECTOR" : "INSPECTOR\n" + inspectorDetails,
                           ju::dontSendNotification);
         const bool liveInspector = edit && !edit->getTransport().isRecording();
-        const bool canEditInspector = editingStopped() && (inspectorTrack || inspectorClip);
+        const bool canEditInspector = editingStopped() && (channelList || inspectorClip);
         auto* colour = static_cast<ju::Button*>(colourInspectorButtons.front());
         colour->setVisible(inspectorTrack || inspectorClip);
         colour->setEnabled(canEditInspector);
@@ -8951,22 +9136,30 @@ private:
         if (!inspectorName.isBeingEdited())
             inspectorName.setText(description, ju::dontSendNotification);
         for (auto* control : inspectorButtons)
-            control->setVisible(inspectorTrack && !drumMaster::isDrum(*inspectorTrack));
-        for (auto* control : trackInspectorToggles)
-            control->setVisible(inspectorTrack != nullptr);
-        inspectorMeter.setVisible(inspectorTrack != nullptr);
-        inspectorMeterTrack = inspectorTrack ? inspectorTrack->itemID : te::EditItemID{};
-        if (inspectorTrack)
+            control->setVisible(busMode ? channelList != nullptr : inspectorTrack && !drumMaster::isDrum(*inspectorTrack));
+        for (size_t index = 0; index < busSelectors.size(); ++index)
         {
-            const auto found = meters.find(inspectorTrack->itemID);
-            const auto reading = found != meters.end() ? found->second->reading : MeterReading{};
-            if (reading != inspectorMeter.reading.front())
-            {
-                inspectorMeter.reading.front() = reading;
-                inspectorMeter.repaint();
-            }
+            busSelectors[index].setEnabled(edit != nullptr);
+            busSelectors[index].setToggleState(index == static_cast<size_t>(inspectorBus), ju::dontSendNotification);
         }
-        auto* volume = inspectorTrack ? inspectorTrack->getVolumePlugin() : nullptr;
+        auto* mute = static_cast<ju::Button*>(trackInspectorToggles[0]);
+        auto* solo = static_cast<ju::Button*>(trackInspectorToggles[1]);
+        mute->setVisible(channelList != nullptr);
+        solo->setVisible(busMode ? channelTrack != nullptr : inspectorTrack != nullptr);
+        for (auto* button : { mute, solo })
+            button->setEnabled(busMode ? liveInspector : edit != nullptr);
+        if (busMode && channelList)
+        {
+            mute->setToggleState(inspectorBusMuted(), ju::dontSendNotification);
+            const auto bus = selectedFxBus();
+            solo->setToggleState(bus && audioRouting::isBusSoloed(*edit, *bus), ju::dontSendNotification);
+        }
+        inspectorMeter.setVisible(channelList != nullptr);
+        inspectorMeterTrack = channelTrack ? channelTrack->itemID : te::EditItemID{};
+        if (auto* meter = inspectorMeterSource(); meter && meter->source != nullptr)
+            inspectorMeter.setReading(busMode ? meter->stereo : meter->trackStereo);
+        else
+            inspectorMeter.setReading({});
         for (auto* control : { &inspectorVolume, &inspectorPan })
         {
             control->setVisible(volume != nullptr);
@@ -8979,6 +9172,24 @@ private:
             if (!inspectorPan.isMouseButtonDown())
                 inspectorPan.setValue(volume->getPan() * 100, ju::dontSendNotification);
         }
+        auto* sendTrack = inspectorTrack;
+        const auto masterState = sendTrack ? audioRouting::masterSend(*sendTrack) : std::nullopt;
+        const bool sendLayoutChanged = inspectorMasterSend.isVisible() != masterState.has_value();
+        inspectorMasterSend.setVisible(masterState.has_value());
+        inspectorMasterSend.setEnabled(liveInspector && masterState.has_value());
+        inspectorMasterSend.setToggleState(masterState.value_or(false), ju::dontSendNotification);
+        for (size_t index = 0; index < inspectorSends.size(); ++index)
+        {
+            auto& slider = inspectorSends[index];
+            const auto level = sendTrack ? audioRouting::sendLevel(*sendTrack, audioRouting::buses[index]) : std::nullopt;
+            slider.setParameterContext(level ? sendTrack->state : ju::ValueTree{});
+            slider.setVisible(level.has_value());
+            slider.setEnabled(liveInspector && level.has_value());
+            if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
+                slider.setValue(*level, ju::dontSendNotification);
+        }
+        if (sendLayoutChanged && !panels.mixerOpen && panels.inspectorOpen)
+            resized();
         if (inspectorTrack)
         {
             static_cast<ju::Button*>(trackInspectorToggles[0])->setToggleState(inspectorTrack->isMuted(false), ju::dontSendNotification);
@@ -9029,41 +9240,29 @@ private:
                                                                            ju::dontSendNotification);
             trackInputButtons[1]->setEnabled(canEditInspector && !isDrum && trackHasEnabledInput(*inspectorTrack));
         }
-        const auto* eq = trackEQ(inspectorTrack);
+        const auto* eq = channelEQ(channelList);
         const std::array<double, 3> gains { eq ? eq->loGainValue.get() : 0.0, eq ? eq->midGainValue1.get() : 0.0,
                                            eq ? eq->hiGainValue.get() : 0.0 };
         for (size_t index = 0; index < inspectorEQ.size(); ++index)
         {
             auto& slider = inspectorEQ[index];
-            slider.setVisible(inspectorTrack != nullptr);
+            slider.setVisible(channelList != nullptr);
             slider.setEnabled(liveInspector);
             if (!slider.isMouseButtonDown())
                 slider.setValue(gains[index], ju::dontSendNotification);
         }
-        auto* height = static_cast<ju::Button*>(heightInspectorButtons.front());
-        height->setVisible(inspectorTrack && !drumMaster::isLane(*inspectorTrack));
-        height->setEnabled(canEditInspector);
-        height->setButtonText(heightForTrack(inspectorTrack) > 44 ? "MAX HEIGHT" : "MIN HEIGHT");
-        inspectorAutomation.setVisible(volume != nullptr);
-        inspectorAutomation.setEnabled(canEditInspector);
-        if (inspectorTrack)
-        {
-            auto* parameter = inspectorTrack->getCurrentlyShownAutoParam();
-            const auto id = parameter ? parameter->paramID : ju::String();
-            inspectorAutomation.setSelectedId(id == "volume" ? 1 : id == "pan" ? 2 : 0, ju::dontSendNotification);
-        }
-        eqBypass.setVisible(inspectorTrack != nullptr);
+        eqBypass.setVisible(channelList != nullptr);
         eqBypass.setEnabled(liveInspector && eq != nullptr);
         eqBypass.setToggleState(eq && !eq->isEnabled(), ju::dontSendNotification);
-        inspectorEffects.setVisible(inspectorTrack != nullptr);
+        inspectorEffects.setVisible(channelList != nullptr);
         for (auto* button : effectButtons)
         {
-            button->setVisible(inspectorTrack != nullptr);
+            button->setVisible(channelList != nullptr);
             button->setEnabled(canEditInspector);
         }
-        if (inspectorTrack)
+        if (channelList)
         {
-            const auto effects = audioInserts(inspectorTrack);
+            const auto effects = inspectorEffectsList();
             const auto previousEffect = inspectorEffectID;
             inspectorEffects.updateContent();
             inspectorEffectsModel.syncAppearance(effects);
@@ -9077,21 +9276,8 @@ private:
             }
             else
                 inspectorEffects.selectRow(static_cast<int>(std::distance(effects.begin(), selected)), true);
-            effectButtons.front()->setEnabled(canEditInspector && (effects.size() < 8 || canInsertInstrument(*inspectorTrack)));
+            effectButtons.front()->setEnabled(canEditInspector && (effects.size() < 8 || (inspectorTrack && canInsertInstrument(*inspectorTrack))));
             effectButtons[2]->setEnabled(liveInspector && selected != effects.end());
-        }
-        inspectorOutput.setVisible(inspectorTrack != nullptr);
-        inspectorOutput.setEnabled(canEditInspector && !isDrum);
-        if (inspectorTrack)
-        {
-            const auto route = trackOutput(*inspectorTrack);
-            if (!route.track.isValid() && (route.device.isEmpty()
-                || route.device == te::DeviceManager::getDefaultAudioOutDeviceName(false)))
-                inspectorOutput.setSelectedId(1, ju::dontSendNotification);
-            else if (auto* destination = trackForID(route.track))
-                inspectorOutput.setText(destination->getName(), ju::dontSendNotification);
-            else
-                inspectorOutput.setText(route.device, ju::dontSendNotification);
         }
         const auto canLoop = inspectorClip && canControlLoop(*inspectorClip);
         clipLoop.setVisible(canLoop);
@@ -9140,8 +9326,9 @@ private:
             syncFade(inspectorFadeIn, audio->getFadeIn(), audio->getFadeOut());
             syncFade(inspectorFadeOut, audio->getFadeOut(), audio->getFadeIn());
         }
-        inspectorButtons[0]->setEnabled(editingStopped() && inspectorTrack);
-        inspectorButtons[1]->setEnabled(editingStopped() && inspectorTrack && canApplyInspectorSettings(*inspectorTrack));
+        inspectorButtons[0]->setEnabled(editingStopped() && channelList);
+        inspectorButtons[1]->setEnabled(editingStopped() && (busMode ? channelList && busSettings.has_value()
+            : inspectorTrack && canApplyInspectorSettings(*inspectorTrack)));
         inspector.setActive(edit && active == EditingArea::inspector);
         effectsEditor.setActive(edit && effectsEditor.isVisible() && active == EditingArea::window);
         for (const auto& slot : actionButtons)
@@ -9203,6 +9390,11 @@ private:
 
     void timerCallback() override
     {
+        if (panels.mixerOpen && outgoingEditor.isVisible() && !editorAnimator.isAnimating(&outgoingEditor))
+        {
+            outgoingEditor.setVisible(false);
+            resized();
+        }
         serviceCountIn();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         if (edit && pendingSoundFontPlay && !soundFontLoadsPending())
@@ -9253,7 +9445,7 @@ private:
         explicit InspectorEffectsModel(MainGui& ownerIn) : owner(ownerIn) {}
         int getNumRows() override
         {
-            return static_cast<int>(audioInserts(owner.actionTrack()).size());
+            return static_cast<int>(owner.inspectorEffectsList().size());
         }
         static ju::Colour rowBackground(bool enabled)
         {
@@ -9279,7 +9471,7 @@ private:
         }
         void paintListBoxItem(int row, ju::Graphics& g, int width, int height, bool selected) override
         {
-            const auto effects = audioInserts(owner.actionTrack());
+            const auto effects = owner.inspectorEffectsList();
             if (row < 0 || static_cast<size_t>(row) >= effects.size())
                 return;
             auto* plugin = effects[static_cast<size_t>(row)];
@@ -9294,23 +9486,23 @@ private:
         }
         void selectedRowsChanged(int row) override
         {
-            const auto effects = audioInserts(owner.actionTrack());
+            const auto effects = owner.inspectorEffectsList();
             if (row >= 0 && static_cast<size_t>(row) < effects.size())
                 owner.inspectorEffectID = effects[static_cast<size_t>(row)]->itemID;
         }
         void listBoxItemClicked(int row, const ju::MouseEvent& event) override
         {
-            auto* track = owner.actionTrack();
-            const auto effects = audioInserts(track);
+            const auto effects = owner.inspectorEffectsList();
             if (!event.mods.isPopupMenu() || !owner.editingStopped() || row < 0 || static_cast<size_t>(row) >= effects.size())
                 return;
             const auto id = effects[static_cast<size_t>(row)]->itemID;
             const auto* project = owner.edit.get();
+            const auto* list = owner.inspectorChannelPlugins();
             ju::PopupMenu menu;
             menu.addItem(1, "Copy Effect");
             menu.addItem(2, "Paste Effect", effects.size() < 8 && owner.effectClipboard.isValid());
             const auto choice = menu.show();
-            if (owner.edit.get() != project || owner.actionTrack() != track)
+            if (owner.edit.get() != project || owner.inspectorChannelPlugins() != list)
                 return;
             if (choice == 1)
             {
@@ -9322,12 +9514,12 @@ private:
         }
         void listBoxItemDoubleClicked(int row, const ju::MouseEvent&) override
         {
-            auto* track = owner.actionTrack();
-            const auto effects = audioInserts(track);
+            const auto effects = owner.inspectorEffectsList();
             if (row < 0 || static_cast<size_t>(row) >= effects.size())
                 return;
             owner.inspectorEffectID = effects[static_cast<size_t>(row)]->itemID;
-            owner.openEffectsEditor(track->itemID, owner.inspectorEffectID);
+            const auto* track = owner.inspectorChannelTrack();
+            owner.openEffectsEditor(track ? track->itemID : te::EditItemID{}, owner.inspectorEffectID);
         }
         MainGui& owner;
         std::vector<std::pair<te::EditItemID, bool>> rows;
@@ -9339,7 +9531,7 @@ private:
     std::vector<ju::Component*> effectButtons;
     ju::Component inspectorControls;
     ju::Viewport inspectorViewport;
-    LevelMeter inspectorMeter { "Track peak", false };
+    LevelMeter inspectorMeter { "Track peak", false, 2 };
     te::EditItemID inspectorMeterTrack;
     ju::Label inspectorName, inspectorLoopCount;
     std::unique_ptr<ju::TextButton> drumKitButton;
@@ -9349,14 +9541,16 @@ private:
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
     ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;
-    ju::ComboBox inspectorOutput, inspectorAutomation;
     EffectParameterStyle inspectorParameterStyle;
     std::array<ParameterSlider, 3> inspectorEQ;
-    std::vector<ju::Component*> trackInputButtons, heightInspectorButtons, colourInspectorButtons;
+    ju::TextButton inspectorMasterSend;
+    std::array<ParameterSlider, 2> inspectorSends;
+    std::vector<ju::Component*> trackInputButtons, colourInspectorButtons;
     std::vector<ju::Component*> trackInspectorToggles;
     ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
+    #include "BusInspector.inc"
     #include "Mixer.inc"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     std::unique_ptr<ju::Viewport> soundFontPanel;

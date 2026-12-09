@@ -1,0 +1,3 @@
+# MX1-B3A verification
+
+Level 1 gate passed on run 48373044012 (https://github.com/mlzion/SimpleDAW/actions/runs/48373044012). Corrective source commit b2508bd7a3c09c22c2cce29afc3f07a2c67638c7. Compilation and effects_editor, mx1_b1, mx1_b2, mx1_b3a passed (4/4). Prior run 48370820833 failed effects_editor because the fixture used full audio-track indices rather than visible arrangement rows; correction confined to tests/EffectsEditor.inc, with stronger selection assertion. B3A Level 1 complete. Visual owner acceptance and versioned AppImage verification deferred to B3B Level 2. Proceed with approved B3B specification in docs/MX1-B3.md. No full regression or owner acceptance claimed.

@@ -1,26 +1,14 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    int drumFxBus(const ju::String& name) const
+    void setDrumSend(te::AudioTrack& master, audioRouting::Bus bus, const ju::String& name)
     {
-        for (auto* plugin : te::getAllPlugins(*edit, false))
-            if (auto* receiver = dynamic_cast<te::AuxReturnPlugin*>(plugin);
-                receiver && edit->getAuxBusName(receiver->busNumber.get()).equalsIgnoreCase(name))
-                return receiver->busNumber.get();
-        return -1;
-    }
-
-    void setDrumSend(te::AudioTrack& master, int bus, const ju::String& name)
-    {
-        if (bus < 0)
+        auto* send = audioRouting::routingPlugin<te::AuxSendPlugin>(master, audioRouting::busRole(bus));
+        if (!send)
             return;
-        te::AuxSendPlugin* send = nullptr;
-        for (auto* plugin : master.pluginList)
-            if (auto* candidate = dynamic_cast<te::AuxSendPlugin*>(plugin); candidate && candidate->getBusNumber() == bus)
-                send = candidate;
         ju::AlertWindow dialog(name + " send", "Enter a level from -100 dB (off) to +6 dB.",
                                ju::MessageBoxIconType::NoIcon);
-        dialog.addTextEditor("gain", ju::String(send ? send->getGainDb() : -100.0f, 1));
+        dialog.addTextEditor("gain", ju::String(send->getGainDb(), 1));
         dialog.addButton("Apply", 1);
         dialog.addButton("Cancel", 0, ju::KeyPress(ju::KeyPress::escapeKey));
         if (dialog.runModalLoop() != 1)
@@ -30,17 +18,7 @@
             || !std::isfinite(text.getFloatValue()) || text.getFloatValue() < -100.0f || text.getFloatValue() > 6.0f)
             return report("Enter a send level from -100 to +6 dB");
         edit->getUndoManager().beginNewTransaction("Set " + name + " send");
-        if (!send)
-        {
-            auto state = te::AuxSendPlugin::create();
-            auto plugin = master.pluginList.insertPlugin(state, master.pluginList.size());
-            send = dynamic_cast<te::AuxSendPlugin*>(plugin.get());
-            if (!send)
-                return;
-            send->busNumber = bus;
-        }
-        send->setGainDb(text.getFloatValue());
-        edit->restartPlayback();
+        audioRouting::setSendLevel(master, bus, text.getFloatValue());
     }
 
     void showDrumMasterControls(te::AudioTrack& master)
@@ -49,10 +27,8 @@
         ju::PopupMenu menu;
         menu.addItem(1, "Add lane", drumMaster::lanes(master).size() < drumMaster::maxLanes);
         menu.addItem(2, collapsed ? "Show lanes" : "Collapse lanes");
-        const auto fx1 = drumFxBus("FX1");
-        const auto fx2 = drumFxBus("FX2");
-        menu.addItem(3, fx1 >= 0 ? "FX1 send" : "FX1 send (no return)", fx1 >= 0);
-        menu.addItem(4, fx2 >= 0 ? "FX2 send" : "FX2 send (no return)", fx2 >= 0);
+        menu.addItem(3, "FX1 send");
+        menu.addItem(4, "FX2 send");
         const auto choice = menu.show();
         if (!choice || !editingStopped())
             return;
@@ -77,7 +53,7 @@
             revealTrack(selection);
         }
         else if (choice == 3 || choice == 4)
-            setDrumSend(master, choice == 3 ? fx1 : fx2, choice == 3 ? "FX1" : "FX2");
+            setDrumSend(master, choice == 3 ? audioRouting::Bus::fx1 : audioRouting::Bus::fx2, choice == 3 ? "FX1" : "FX2");
         updateControls();
     }
 

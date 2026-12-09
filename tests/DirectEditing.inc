@@ -14,7 +14,8 @@
         gui.setVisible(true);
         gui.setSize(1440, 900);
         gui.setProject(te::createEmptyEdit(engine, path.getFile()), path.getFile());
-        gui.edit->ensureNumberOfAudioTracks(12);
+        if (!gui.ensureTestArrangementTracks(12))
+            return false;
         auto* track = gui.trackAt(0);
         auto* next = gui.trackAt(1);
         track->setName("Guitar 1");

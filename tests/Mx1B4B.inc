@@ -1,0 +1,197 @@
+// SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+    static bool testMx1B4B(te::Engine& engine)
+    {
+        using namespace audioRouting;
+        const auto check = [](bool passed, const char* scenario) {
+            if (!passed)
+                std::fprintf(stderr, "MX1 B4B: %s\n", scenario);
+            return passed;
+        };
+        const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 0.01; };
+        const ju::TemporaryFile projectFile(".tracktionedit"), wave(".wav"), exportFile(".wav"), settingsFile(".settings");
+        const auto render = [&](te::Edit& edit, ju::AudioBuffer<float>& audio) {
+            if (!exportWave(edit, exportFile.getFile()))
+                return false;
+            ju::WavAudioFormat format;
+            std::unique_ptr<ju::AudioFormatReader> reader(
+                format.createReaderFor(exportFile.getFile().createInputStream().release(), true));
+            if (!reader || reader->numChannels != 2 || reader->bitsPerSample != 24
+                || reader->lengthInSamples < 4096 || reader->lengthInSamples > 100000)
+                return false;
+            audio.setSize(2, static_cast<int>(reader->lengthInSamples));
+            return reader->read(&audio, 0, audio.getNumSamples(), 0, true, true);
+        };
+        const auto equalsMix = [](const ju::AudioBuffer<float>& actual,
+                                  std::initializer_list<const ju::AudioBuffer<float>*> components) {
+            if (std::any_of(components.begin(), components.end(), [&](const auto* component) {
+                    return component->getNumSamples() != actual.getNumSamples();
+                }))
+                return false;
+            // Allow independent render dither and 24-bit quantization.
+            constexpr float tolerance = 0.00002f;
+            for (int channel = 0; channel < 2; ++channel)
+                for (int sample = 0; sample < actual.getNumSamples(); ++sample)
+                {
+                    float sum = 0;
+                    for (const auto* component : components)
+                        sum += component->getSample(channel, sample);
+                    if (std::abs(actual.getSample(channel, sample) - sum) > tolerance)
+                        return false;
+                }
+            return true;
+        };
+
+        auto legacy = te::createEmptyEdit(engine, projectFile.getFile());
+        legacy->ensureNumberOfAudioTracks(1);
+        auto* legacySource = te::getAudioTracks(*legacy).getFirst();
+        if (!legacySource || !writeTestWave(wave.getFile(), 22050) || !insertAudio(*legacySource, wave.getFile()))
+            return false;
+        const auto sourceID = legacySource->itemID;
+        const auto clipID = legacySource->getClips().getFirst()->itemID;
+        legacySource->getVolumePlugin()->setVolumeDb(-6.0f);
+        legacySource->getVolumePlugin()->setPan(-0.25f);
+        legacy->setAuxBusName(0, "Legacy Aux");
+        ju::AudioBuffer<float> original, direct, fx1Only, fx2Only, parallel, drums;
+        if (!check(render(*legacy, original) && original.getMagnitude(0, original.getNumSamples()) > 0.02f
+                   && te::EditFileOperations(*legacy).save(false, true, false), "save and export a pre-MX1 project"))
+            return false;
+        legacy.reset();
+
+        MainGui gui(engine, settingsFile.getFile());
+        if (!check(gui.openProjectFile(projectFile.getFile(), false), "open pre-MX1 project through SimpleDAW"))
+            return false;
+        auto& edit = *gui.edit;
+        auto* source = gui.trackForID(sourceID);
+        auto* fx1 = returnTrack(edit, Bus::fx1);
+        auto* fx2 = returnTrack(edit, Bus::fx2);
+        if (!check(source && te::findClipForID(edit, clipID) && fx1 && fx2
+                   && edit.getAuxBusName(0) == "Legacy Aux"
+                   && masterSend(*source) == true
+                   && near(sendLevel(*source, Bus::fx1).value_or(-999), silentSendDb)
+                   && near(sendLevel(*source, Bus::fx2).value_or(-999), silentSendDb)
+                   && render(edit, direct) && equalsMix(direct, { &original }),
+                   "migration retains IDs, legacy aux name and original dry mix"))
+            return false;
+
+        fader(*fx1)->setPan(-1.0f);
+        fader(*fx2)->setPan(1.0f);
+        setMasterSend(*source, false);
+        setSendLevel(*source, Bus::fx1, -3.0f);
+        if (!check(render(edit, fx1Only) && fx1Only.getMagnitude(0, fx1Only.getNumSamples()) > 0.01f
+                   && fx1Only.getMagnitude(1, fx1Only.getNumSamples()) < 0.00002f,
+                   "FX1-only export carries the left-panned return and suppresses direct audio"))
+            return false;
+        setSendLevel(*source, Bus::fx1, silentSendDb);
+        setSendLevel(*source, Bus::fx2, -9.0f);
+        if (!check(render(edit, fx2Only) && fx2Only.getMagnitude(1, fx2Only.getNumSamples()) > 0.01f
+                   && fx2Only.getMagnitude(0, fx2Only.getNumSamples()) < 0.00002f,
+                   "FX2-only export carries the right-panned return and suppresses direct audio"))
+            return false;
+        setMasterSend(*source, true);
+        setSendLevel(*source, Bus::fx1, -3.0f);
+        if (!check(setBusSolo(edit, Bus::fx2, true) && render(edit, parallel)
+                   && equalsMix(parallel, { &direct, &fx1Only, &fx2Only })
+                   && isBusSoloed(edit, Bus::fx2) && setBusSolo(edit, Bus::fx2, false)
+                   && !isBusSoloed(edit, Bus::fx2), "parallel export sums all paths during temporary FX audition"))
+            return false;
+
+        auto& history = edit.getUndoManager();
+        history.clearUndoHistory();
+        const auto routingMatches = [&](bool master, double level1, double level2) {
+            return masterSend(*source) == master && near(sendLevel(*source, Bus::fx1).value_or(-999), level1)
+                && near(sendLevel(*source, Bus::fx2).value_or(-999), level2);
+        };
+        history.beginNewTransaction("Routing fixture");
+        setMasterSend(*source, false);
+        setSendLevel(*source, Bus::fx1, -6.0f);
+        setSendLevel(*source, Bus::fx2, -12.0f);
+        history.beginNewTransaction();
+        gui.useHistory(false);
+        if (!check(routingMatches(true, -3, -9), "undo restores Master Send and both native FX levels"))
+            return false;
+        gui.useHistory(true);
+        if (!check(routingMatches(false, -6, -12), "redo restores all three routing edits"))
+            return false;
+
+        auto* drum = drumMaster::find(edit);
+        auto* lane = drum ? drumMaster::lanes(*drum).getFirst() : nullptr;
+        auto* sampler = lane ? drumMaster::sampler(*lane) : nullptr;
+        if (!check(sampler && !drum->isProcessing(false) && lane->getOutput().getDestinationTrack() == drum
+                   && !masterSend(*lane),
+                   "legacy Drum Master lanes retain their native routing"))
+            return false;
+        drumMaster::setEnabled(*drum, true);
+        for (auto* child : drumMaster::lanes(*drum))
+            if (auto* instrument = drumMaster::sampler(*child))
+                instrument->state.getChildWithName(drumMaster::laneType).setProperty(
+                    drumMaster::sampleProperty, wave.getFile().getFullPathName(), nullptr);
+        auto pattern = te::insertMIDIClip(*drum, "Export kick", { {}, te::TimePosition::fromSeconds(1.0) });
+        if (!pattern)
+            return false;
+        pattern->setMidiChannel(te::MidiChannel(drumMaster::midiChannel));
+        pattern->getSequence().addNote(36, te::BeatPosition::fromBeats(0.25), te::BeatDuration::fromBeats(0.1),
+                                       100, 0, nullptr);
+        pattern = nullptr;
+        source->setMute(true);
+        setMasterSend(*drum, false);
+        setSendLevel(*drum, Bus::fx2, 0.0f);
+        if (!check(render(edit, drums) && drums.getMagnitude(1, drums.getNumSamples()) > 0.01f
+                   && drums.getMagnitude(0, drums.getNumSamples()) < 0.00002f,
+                   "Drum Master exports its lanes through FX2 with direct Master disabled"))
+            return false;
+        source->setMute(false);
+
+        gui.setMixerOpen(true);
+        const auto chooseBus = [&gui](size_t index) { gui.busSelectors[index].onClick(); };
+        std::array<te::EditItemID, 3> effectIDs;
+        const auto fx1ID = fx1->itemID;
+        const auto fx2ID = fx2->itemID;
+        for (size_t i = 0; i < effectIDs.size(); ++i)
+        {
+            chooseBus(i);
+            gui.inspectorVolume.setValue(-4.0 - i, ju::sendNotificationSync);
+            gui.inspectorPan.setValue(10.0 + i * 10.0, ju::sendNotificationSync);
+            gui.inspectorEQ[0].setValue(2.0 + i, ju::sendNotificationSync);
+            gui.editInspectorEffect(0, 1);
+            const auto effects = gui.inspectorEffectsList();
+            auto* reverb = effects.size() == 1 ? dynamic_cast<te::ReverbPlugin*>(effects.front()) : nullptr;
+            if (!reverb)
+                return false;
+            reverb->setWet(0.2f + static_cast<float>(i) * 0.1f);
+            effectIDs[i] = reverb->itemID;
+        }
+        setBusSolo(edit, Bus::fx1, true);
+        if (!check(gui.save(), "save full routing and bus processing during FX audition"))
+            return false;
+        auto reopened = te::loadEditFromFile(engine, projectFile.getFile());
+        if (!reopened)
+            return false;
+        gui.setProject(std::move(reopened), projectFile.getFile());
+        auto& restored = *gui.edit;
+        auto* restoredFx1 = returnTrack(restored, Bus::fx1);
+        auto* restoredFx2 = returnTrack(restored, Bus::fx2);
+        source = gui.trackForID(sourceID);
+        auto* restoredDrum = drumMaster::find(restored);
+        if (!check(source && routingMatches(false, -6, -12) && restoredDrum && masterSend(*restoredDrum) == false
+                   && near(sendLevel(*restoredDrum, Bus::fx2).value_or(-999), 0.0)
+                   && restoredFx1 && restoredFx1->itemID == fx1ID && restoredFx2 && restoredFx2->itemID == fx2ID
+                   && !isBusSoloed(restored, Bus::fx1) && !isBusSoloed(restored, Bus::fx2),
+                   "reopening restores distinct sends, Drum Master and return identities and clears audition"))
+            return false;
+        for (size_t i = 0; i < effectIDs.size(); ++i)
+        {
+            chooseBus(i);
+            auto volume = gui.inspectorChannelVolume();
+            auto* eq = channelEQ(gui.inspectorChannelPlugins());
+            const auto effects = gui.inspectorEffectsList();
+            auto* reverb = effects.size() == 1 ? dynamic_cast<te::ReverbPlugin*>(effects.front()) : nullptr;
+            if (!check(volume && near(volume->getVolumeDb(), -4.0 - i) && near(volume->getPan(), 0.1 + i * 0.1)
+                       && eq && near(eq->loGainValue.get(), 2.0 + i)
+                       && reverb && reverb->itemID == effectIDs[i] && near(reverb->getWet(), 0.2 + i * 0.1),
+                       "each bus restores its own level, pan, EQ and effect state"))
+                return false;
+        }
+        return true;
+    }

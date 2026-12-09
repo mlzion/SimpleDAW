@@ -1,0 +1,3 @@
+# MX1 functional closure — v0.26.7
+
+Owner authorized wrap-up on 2026-12-09 following B2 (13/13), B3 (18/18), and B4B (7/7) manual acceptance. See respective acceptance records. No observed functional defects. Final targeted run 48411602393 compiled and passed 9/10 tests. Outstanding automated failures mixer_b3, soundfont_application and mx1_b4b are carried into scheduled streamlining under Owner-Testing-Policy.md; no full regression or performance qualification claimed. General cosmetics deferred. Final Level 2 packaging using the nine passing tests, final artifact verification and integration into main remain pending. Preserve existing tests and frozen 4OSC branch. Next development priority: automation, subject to owner direction.
