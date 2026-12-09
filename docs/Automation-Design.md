@@ -1,0 +1,19 @@
+# SimpleDAW — Future automation design
+Status: functional design agreed 2026-12-08; implementation deferred until static Mixer is complete. Subject to compatibility investigation against pinned Tracktion Engine 3.2.0. Prefer native engine recording, curves, interpolation, persistence and playback wherever compatible; do not build a redundant engine without review.
+
+## Workflow
+Select Mixer channels, enable AUTO REC, play, adjust, stop. Selection is the recording enable; no per-track arm controls. Selection is locked throughout the recording pass. Unselected channels are protected from recording and continue existing automation playback. No selection means no eligible recording targets. Ganged adjustments write each affected selected parameter individually. Mute and Solo remain audition controls, gangable but never recorded.
+
+## Data and timing
+One logical project-wide automation dataset, indexed by timeline position, stable track ID and parameter ID. No automation clips, separate takes or per-track files. Prefer sparse change records, not a dense table. Record only manual changes (including ganged changes), never automation-driven movements. Proposed fixed 25 ms recording interval (40 Hz), subject to listening tests and native engine compatibility; interpolate smoothly on playback. Capture a few preceding samples or equivalent boundary points to preserve the initial value. Preserve unchanged parameters and data outside the edited interval; remove stale points inside a manually overwritten interval, including stationary holds. Resume existing automation on release as the proposed initial behavior. Exact boundary handling requires validation.
+
+Recording may begin anywhere on the timeline. Playback and seeking must resolve the applicable values directly at the current position, including loops. Absolute timeline time is the current design basis; tempo-change behavior remains to be resolved against native engine capabilities.
+
+## Controls and editing
+Global AUTO playback enable and AUTO REC independent of audio/MIDI recording. Initial automatable parameters: volume, pan, three-band track EQ gains, FX1/FX2 sends when implemented. Preserve static mix for comparison when AUTO is off. Master and future FX channels use applicable parameters. One shared automation lane below Master stereo overview; no selection displays all curves, selection filters visible curves. Allow parameter isolation, graphical point/range editing, clear selected range, copy/paste and move ranges. Re-record to correct a performance rather than maintain take history; retain one pre-pass backup for recovery. No elaborate automation-specific undo history. Stable IDs preserve association through rename/reorder; deletion removes associated data and duplication should copy it.
+
+## Compatibility gate
+Before implementation inspect exact pinned Tracktion source and prototype one native volume recording, playback, seek, save/reopen. Verify parameter registration, manual versus playback change provenance, selection gating, grouped writes, overwrite boundaries, interpolation, static mix restoration, native persistence and timing/tempo semantics. Physical file format/location, native versus adapter architecture, exact pre-capture length, release behavior and backup mechanism remain implementation decisions. No automation coding or build authorized by this document.
+
+## Immediate priority: static Mixer
+One dedicated workspace, no MIN/MAX or Arm/Monitor. Shared Inspector volume, pan, three-band track EQ, mute and solo; sends planned with routing. Four-band parametric effect EQ is separate. Shared parameter ownership, wider readable strips, updated faders, stereo meters, synchronized tracklist selection, left-select/right-toggle and ganged applicable controls. Reserve Master overview and future automation lane. Verify static controls hands-on and automate internal signal correctness where practical. Automation remains deferred.
