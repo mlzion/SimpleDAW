@@ -104,23 +104,23 @@
         input->getInputDevice().setMonitorMode(automatic);
         input->setRecordingEnabled(firstID, false);
         gui.updateControls();
-        if (!check(leader->controls[Strip::arm].isEnabled() && !leader->controls[Strip::arm].getToggleState()
-                   && !leader->controls[Strip::monitor].isEnabled() && !leader->controls[Strip::monitor].getToggleState()
-                   && !peer->controls[Strip::arm].isEnabled(), "R13 unarmed Automatic input and unassigned track"))
+        auto* armButton = static_cast<ju::Button*>(gui.trackInputButtons[1]);
+        gui.mixerButton->onClick();
+        if (!check(armButton->isEnabled() && !armButton->getToggleState() && !input->isLivePlayEnabled(*first),
+                   "R13 unarmed Automatic input is silent"))
             return false;
-        leader->controls[Strip::arm].onClick();
+        armButton->onClick();
+        gui.mixerButton->onClick();
         if (!check(isArmed(*input, firstID) && input->getInputDevice().getMonitorMode() == automatic
-                   && leader->controls[Strip::monitor].getToggleState() && leader->controls[Strip::arm].getToggleState()
-                   && static_cast<ju::Button*>(gui.trackInputButtons[1])->getToggleState(),
-                   "R13/R15 native arm enables Automatic monitoring and updates Inspector"))
+                   && input->isLivePlayEnabled(*first),
+                   "R13 opening the Mixer preserves Inspector arming and Automatic monitoring"))
             return false;
         gui.mixerButton->onClick();
-        static_cast<ju::Button*>(gui.trackInputButtons[1])->onClick();
+        armButton->onClick();
         gui.mixerButton->onClick();
         if (!check(!isArmed(*input, firstID) && input->getTargets().contains(firstID)
-                   && input->getInputDevice().getMonitorMode() == automatic
-                   && !leader->controls[Strip::arm].getToggleState() && !leader->controls[Strip::monitor].getToggleState(),
-                   "R13/R15 Inspector disarms without removing the route or changing Automatic"))
+                   && input->getInputDevice().getMonitorMode() == automatic && !input->isLivePlayEnabled(*first),
+                   "R13 Inspector disarms without removing the route or changing Automatic"))
             return false;
 
         const auto mouse = [](ju::Component& component, int buttons) {
@@ -198,7 +198,7 @@
         drumStrip->controls[Strip::mute].onClick();
         drumStrip->controls[Strip::solo].onClick();
         if (!check(near(drum->getVolumePlugin()->getVolumeDb(), -6) && near(drum->getVolumePlugin()->getPan(), -0.2)
-                   && drum->isMuted(false) && drum->isSolo(false) && !drumStrip->controls[Strip::arm].isEnabled(),
+                   && drum->isMuted(false) && drum->isSolo(false),
                    "R19 Drum Master uses standard mixing controls"))
             return false;
 
@@ -218,7 +218,9 @@
             return false;
 
         leader->controls[Strip::mute].onClick();
-        leader->controls[Strip::arm].onClick();
+        gui.mixerButton->onClick();
+        armButton->onClick();
+        gui.mixerButton->onClick();
         if (!check(gui.save(), "save project through normal application path"))
             return false;
         auto reopened = te::loadEditFromFile(engine, file);
@@ -227,13 +229,14 @@
         gui.setProject(std::move(reopened), file);
         gui.edit->getTransport().ensureContextAllocated();
         gui.updateControls();
+        const auto* savedAudio = gui.trackForID(firstID);
         const auto* savedTrack = stripFor(firstID);
         const auto* savedPeer = stripFor(secondID);
         const auto* savedDrum = stripFor(drumID);
         return check(savedTrack && savedPeer && savedDrum
             && near(savedTrack->volume.getValue(), -60) && near(savedTrack->pan.getValue(), 25)
             && savedTrack->controls[Strip::mute].getToggleState()
-            && savedTrack->controls[Strip::arm].getToggleState() && savedTrack->controls[Strip::monitor].getToggleState()
+            && savedAudio && gui.trackIsArmed(*savedAudio)
             && near(savedPeer->volume.getValue(), -51)
             && near(savedDrum->volume.getValue(), -6) && near(savedDrum->pan.getValue(), -20)
             && savedDrum->controls[Strip::solo].getToggleState()

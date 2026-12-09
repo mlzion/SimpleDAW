@@ -43,8 +43,11 @@
         gui.mixerButton->onClick();
         if (!check(gui.mixerPanel.isVisible() && gui.mixerButton->getToggleState() && !gui.inspector.isVisible()
                    && !gui.editingPanelArea.isVisible() && gui.pianoRoll.clip.get() == clip.get()
-                   && gui.mixerPanel.getWidth() == gui.arrangement.getWidth()
-                   && gui.mixerPanel.getY() == gui.arrangement.getBottom(), "R01/R08 open the full-width dock"))
+                   && !gui.arrangement.isVisible() && gui.mixerPanel.getWidth() == gui.getWidth() - 10
+                   && gui.mixerTimeline.getHeight() > 0
+                   && gui.mixerAutomation.getY() >= gui.mixerTimeline.getBottom()
+                   && gui.mixerViewport.getY() >= gui.mixerAutomation.getBottom(),
+                   "R01/R08 full-width Mixer replaces the editing workspace"))
             return false;
 
         const auto matchesArrangement = [&gui] {
@@ -80,24 +83,17 @@
             return false;
 
         gui.setSize(1060, 580);
-        const auto compact = gui.mixerPanel.getHeight();
-        gui.mixerHeight.onClick();
-        if (!check(gui.mixerHeight.getButtonText() == "MAX" && gui.mixerPanel.getHeight() > compact
+        if (!check(!gui.arrangement.isVisible() && !gui.heightButton->isVisible()
                    && gui.mixerStrips.front()->getWidth() == MixerStrip::width
-                   && gui.arrangement.getHeight() > rulerHeight
                    && gui.playButton->isVisible() && gui.playButton->isEnabled()
                    && gui.recordButton->isVisible() && gui.recordButton->isEnabled()
-                   && gui.playButton->getBottom() <= gui.arrangement.getY(),
-                   "R02/R09 MAX keeps timeline and transport accessible at minimum window size"))
-            return false;
-        gui.mixerHeight.onClick();
-        if (!check(gui.mixerHeight.getButtonText() == "MIN" && gui.mixerPanel.getHeight() == compact,
-                   "R02 MIN restores compact height"))
+                   && gui.playButton->getBottom() <= gui.mixerPanel.getY(),
+                   "R09 transport stays accessible in the Mixer at minimum window size"))
             return false;
 
         gui.mixerButton->onClick();
         if (!check(!gui.mixerPanel.isVisible() && !gui.mixerButton->getToggleState()
-                   && gui.inspector.isVisible() && gui.editingPanelArea.isVisible()
+                   && gui.inspector.isVisible() && gui.editingPanelArea.isVisible() && gui.arrangement.isVisible()
                    && gui.pianoRoll.isVisible() && gui.pianoRoll.clip.get() == clip.get()
                    && gui.activeEditingArea() == EditingArea::window && gui.actionSelection.clips == selectedClips,
                    "R01/R08 close and restore the previous workspace"))
@@ -118,7 +114,7 @@
         const auto effectID = effects.front()->itemID;
         gui.mixerButton->onClick();
         gui.selectTrack(gui.visibleTracks().indexOf(secondTrack));
-        if (!check(!gui.editingPanelArea.isVisible(), "R08 editor stays hidden during timeline interaction"))
+        if (!check(!gui.editingPanelArea.isVisible(), "R08 editor stays hidden as track selection changes"))
             return false;
         gui.mixerButton->onClick();
         if (!check(gui.editingPanelArea.isVisible() && gui.effectsEditor.isVisible()
@@ -130,7 +126,7 @@
         gui.mixerButton->onClick();
         gui.seek(1.5, false);
         if (!check(gui.editCursor == te::TimePosition::fromSeconds(1.5)
-                   && gui.edit->getTransport().getPosition() == gui.editCursor, "R09 seek with Mixer open"))
+                   && gui.edit->getTransport().getPosition() == gui.editCursor, "R09 transport can seek with Mixer open"))
             return false;
         gui.selectTrack(gui.visibleTracks().indexOf(firstTrack));
         gui.dispatchAction(UniversalAction::down);

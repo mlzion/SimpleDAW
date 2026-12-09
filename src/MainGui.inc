@@ -142,8 +142,7 @@
             : props(settings), inspectorWidth(ju::jlimit(200, 600, props.getIntValue("inspectorWidth", 270))),
               inspectorOpen(props.getBoolValue("inspectorOpen", true)),
               tallTracks(props.getBoolValue("tallTracks", false)),
-              mixerOpen(props.getBoolValue("mixerOpen", false)),
-              tallMixer(props.getBoolValue("tallMixer", false)) {}
+              mixerOpen(props.getBoolValue("mixerOpen", false)) {}
 
         void save() const
         {
@@ -151,13 +150,12 @@
             props.setValue("inspectorOpen", inspectorOpen);
             props.setValue("tallTracks", tallTracks);
             props.setValue("mixerOpen", mixerOpen);
-            props.setValue("tallMixer", tallMixer);
             props.saveIfNeeded();
         }
 
         ju::PropertiesFile& props;
         int inspectorWidth;
-        bool inspectorOpen, tallTracks, mixerOpen, tallMixer;
+        bool inspectorOpen, tallTracks, mixerOpen;
     };
 
     static ju::PropertiesFile::Options settingsOptions()
@@ -943,6 +941,13 @@ public:
         inspectorDivider.setVisible(showInspector);
         editingPanelArea.setVisible(!panels.mixerOpen);
         mixerPanel.setVisible(panels.mixerOpen);
+        arrangement.setVisible(!panels.mixerOpen);
+        if (panels.mixerOpen)
+        {
+            mixerPanel.setBounds(area);
+            layoutMixer();
+            return;
+        }
         if (showInspector)
         {
             inspector.setBounds(area.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
@@ -1003,19 +1008,9 @@ public:
 
         auto arrangementArea = area;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        if (!panels.mixerOpen && soundFontPanel && (pianoRoll.isVisible() || drumEditor.isVisible()))
+        if (soundFontPanel && (pianoRoll.isVisible() || drumEditor.isVisible()))
             soundFontPanel.reset();
-#endif
-        if (panels.mixerOpen)
-        {
-            const int maximum = ju::jlimit(0, 410, area.getHeight() - rulerHeight - 24);
-            const int minimum = ju::jmin(160, maximum - ju::jmin(12, maximum / 5));
-            mixerHeight.setButtonText(panels.tallMixer ? "MAX" : "MIN");
-            mixerPanel.setBounds(arrangementArea.removeFromBottom(panels.tallMixer ? maximum : minimum));
-            layoutMixer();
-        }
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-        else if (soundFontPanel)
+        if (soundFontPanel)
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
             const auto height = ju::jmin(simpleDaw::SoundFontEditor::dockHeight, ju::roundToInt(0.8 * timeline.getHeight()));
@@ -1024,8 +1019,9 @@ public:
             if (auto* editor = soundFontPanel->getViewedComponent())
                 editor->setSize(ju::jmax(478, soundFontPanel->getMaximumVisibleWidth()), editor->getHeight());
         }
+        else
 #endif
-        else if (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible())
+        if (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible())
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
             ju::Component* editor = drumEditor.isVisible() ? static_cast<ju::Component*>(&drumEditor)
@@ -1049,13 +1045,13 @@ public:
         }
         arrangement.setBounds(arrangementArea);
         layoutRow(trackCreationButtons, { 7, 57, headerWidth - 14, 32 });
-        if (!panels.mixerOpen && drumEditor.isVisible())
+        if (drumEditor.isVisible())
         {
             fitDrumViewport(drumViewStart);
             scrollDrumRows(0);
         }
         scrollRows(0);
-        if (!panels.mixerOpen && edit && (pianoRoll.isVisible() || drumEditor.isVisible()))
+        if (edit && (pianoRoll.isVisible() || drumEditor.isVisible()))
             if (const auto* clip = drumEditor.isVisible() ? static_cast<te::Clip*>(selectedDrumPattern())
                     : te::findClipForID(*edit, pianoRollClip))
                 if (const auto row = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack())); row >= 0)
@@ -3924,6 +3920,9 @@ private:
 
     void layoutNavigation(ju::Rectangle<int> bounds)
     {
+        heightButton->setVisible(!panels.mixerOpen);
+        for (auto* control : navigation)
+            control->setVisible(!panels.mixerOpen);
         heightButton->setBounds(bounds.removeFromLeft(headerWidth));
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
         mixerButton->setBounds(bounds.removeFromRight(88).reduced(2));

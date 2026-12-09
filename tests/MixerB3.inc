@@ -147,13 +147,15 @@
                     return bounds.intersects(meter) || bounds.intersects(pan) || bounds.intersects(fader);
                 });
         };
-        const auto compact = strip->level.getHeight();
-        if (!check(separateControls(*strip) && separateControls(master), "R30 MIN has separate controls and meters"))
+        const auto minimumWindowMeterHeight = strip->level.getHeight();
+        if (!check(separateControls(*strip) && separateControls(master),
+                   "R30 Mixer keeps controls and meters separate at minimum window size"))
             return false;
-        gui.mixerHeight.onClick();
-        if (!check(separateControls(*strip) && separateControls(master) && strip->level.getHeight() > compact
+        gui.setSize(1920, 1080);
+        if (!check(separateControls(*strip) && separateControls(master)
+                   && strip->level.getHeight() > minimumWindowMeterHeight
                    && strip->getWidth() == MixerStrip::width && master.getRight() == gui.mixerPanel.getWidth(),
-                   "R30 MAX adds meter height without moving the pinned output"))
+                   "R30 Mixer uses the extra workspace height and keeps the output pinned"))
             return false;
 
         ju::AudioBuffer<float> block(2, parameters.blockSize);
