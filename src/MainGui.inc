@@ -360,6 +360,8 @@ public:
         commandManager.setFirstCommandTarget(this);
         setApplicationCommandManagerToWatch(&commandManager);
         addAndMakeVisible(menuBar);
+        addAndMakeVisible(tunerButton);
+        tunerButton.onClick = [this] { openTuner(); };
         addAndMakeVisible(arrangement);
         arrangement.addAndMakeVisible(markerRow);
         addAndMakeVisible(inspector);
@@ -857,6 +859,7 @@ public:
     ~MainGui() override
     {
         stopTimer();
+        closeTuner();
         pianoRoll.clearProject();
         if (shortcutHost != nullptr)
         {
@@ -931,7 +934,9 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced(5);
-        menuBar.setBounds(area.removeFromTop(28));
+        auto menuRow = area.removeFromTop(28);
+        tunerButton.setBounds(menuRow.removeFromRight(88).reduced(3, 2));
+        menuBar.setBounds(menuRow);
         layoutRow(first, area.removeFromTop(42), { 10, 10, 10, 10, 10, 25, 12, 13 }, { 5, 6 });
         layoutRow(second, area.removeFromTop(42), { 10, 10, 10, 10, 24, 13, 11, 12 }, { 4, 5 });
         area.removeFromTop(4);
@@ -1136,6 +1141,7 @@ public:
     #include "../tests/Mx1B3B.inc"
     #include "../tests/Mx1B4B.inc"
     #include "../tests/DrumGrid.inc"
+    #include "../tests/TunerLifecycle.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
     {
@@ -4149,6 +4155,7 @@ private:
 #include "ProjectPreferences.inc"
 #include "DrumInspector.inc"
 #include "DrumGrid.inc"
+#include "Tuner.inc"
 
     ju::StringArray getMenuBarNames() override { return { "FILE", "EDIT", "INSERT", "SETTINGS", "HELP" }; }
 
@@ -6668,6 +6675,7 @@ private:
         mixerPreviousFocus = nullptr;
         arrangement.waves.clear();
         parameterGesture = nullptr;
+        closeTuner();
         edit = std::move(next);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         std::atomic_store(&edit->simpleDawSoundFontRoot,
@@ -7056,6 +7064,7 @@ private:
             pianoRoll.cancelGesture();
             const auto start = paused ? transport.getPosition() : editCursor;
             transport.setPosition(start);
+            closeTuner();
             const bool countIn = !paused && beginCountIn(PendingTransport::playback, start);
             transport.play(false);
             if (countIn)
@@ -9351,6 +9360,9 @@ private:
         redoButton->setEnabled(canUseHistory(true));
 
         const bool canChangePlaybackSettings = editingStopped();
+        tunerButton.setEnabled(canChangePlaybackSettings);
+        if (!canChangePlaybackSettings && tunerWindow)
+            closeTuner();
         signature.setEnabled(canChangePlaybackSettings);
         recordMode.setEnabled(canChangePlaybackSettings);
         tempo.setEnabled(canChangePlaybackSettings);
@@ -9421,6 +9433,7 @@ private:
                 return !te::findClipForID(*edit, entry.first);
             });
         }
+        updateTuner();
         updateControls();
     }
 

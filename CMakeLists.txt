@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.26.7 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.26.8 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -151,6 +151,12 @@ if(BUILD_TESTING)
         add_test(NAME soundfont_application COMMAND SimpleDAW --soundfont-test)
         set_tests_properties(soundfont_application PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
     endif()
+    add_executable(SimpleDawTunerTest tests/ChromaticTuner.cpp)
+    target_include_directories(SimpleDawTunerTest PRIVATE src)
+    target_compile_features(SimpleDawTunerTest PRIVATE cxx_std_20)
+    add_test(NAME tuner_pitch COMMAND SimpleDawTunerTest)
+    add_test(NAME tuner_lifecycle COMMAND SimpleDAW --tuner-lifecycle-test)
+
     add_test(NAME drum_voices COMMAND SimpleDawDrumVoicesTest)
     add_test(NAME project_round_trip COMMAND SimpleDAW --smoke-test)
     add_test(NAME main_gui COMMAND SimpleDAW --gui-test)
