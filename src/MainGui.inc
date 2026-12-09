@@ -167,6 +167,8 @@
         return options;
     }
 
+    #include "SongMarkers.inc"
+
     struct Arrangement final : ju::Component, ju::ChangeListener
     {
         explicit Arrangement(MainGui& gui) : owner(gui)
@@ -192,6 +194,7 @@
             ju::AudioThumbnail thumbnail;
         };
 
+        void resized() override { owner.markerRow.setBounds(0, timelineHeaderHeight, getWidth(), markerHeight); }
         void paint(ju::Graphics& g) override { owner.paintArrangement(g); }
         void paintOverChildren(ju::Graphics& g) override { owner.paintArrangementSelection(g); }
         void changeListenerCallback(ju::ChangeBroadcaster*) override { repaint(); }
@@ -351,6 +354,7 @@ public:
         setApplicationCommandManagerToWatch(&commandManager);
         addAndMakeVisible(menuBar);
         addAndMakeVisible(arrangement);
+        arrangement.addAndMakeVisible(markerRow);
         addAndMakeVisible(inspector);
         addAndMakeVisible(inspectorDivider);
         addAndMakeVisible(editingPanelArea);
@@ -6488,6 +6492,7 @@ private:
         meters.clear();
         masterMixerMeter.reset();
         mixerTimeline.observe({});
+        markerRow.cancel();
         trackHeightOverrides.clear();
         finishMixerGesture();
         mixerStrips.clear();
@@ -6973,7 +6978,8 @@ private:
     }
 
     int rowHeight(int row = -1) const { return heightForTrack(row >= 0 ? trackAt(row) : nullptr); }
-    static constexpr int headerWidth = 244, rulerHeight = 102;
+    static constexpr int headerWidth = 244, timelineHeaderHeight = 102, markerHeight = 20;
+    static constexpr int rulerHeight = timelineHeaderHeight + markerHeight;
     static constexpr int rulerLabelHeight = 42, rulerHandleHeight = 27;
 
     int rowTop(int row) const
@@ -9237,6 +9243,7 @@ private:
     ju::ApplicationCommandManager commandManager;
     ju::MenuBarComponent menuBar { this };
     Arrangement arrangement { *this };
+    SongMarkerRow markerRow { *this };
     Splitter inspectorDivider { *this };
     ju::Label position, status;
     ju::TextButton historySummary;

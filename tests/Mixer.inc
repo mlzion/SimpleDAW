@@ -183,5 +183,74 @@
         if (!check(matchesArrangement(), "R05 open Mixer reflects metadata edits"))
             return false;
         gui.mixerButton->onClick();
-        return check(!gui.inspector.isVisible(), "R08 an Inspector that started closed stays closed");
+        if (!check(!gui.inspector.isVisible(), "R08 an Inspector that started closed stays closed"))
+            return false;
+
+        auto& undo = gui.edit->getUndoManager();
+        undo.clearUndoHistory();
+        const auto seconds = [](double value) { return te::TimePosition::fromSeconds(value); };
+        gui.snap.setSelectedId(snapOff, ju::dontSendNotification);
+        if (!check(gui.snappedMarkerPosition(1.234) == seconds(1.234) && !gui.songMarkers().isValid(),
+                   "markers are optional and Snap Off preserves exact time"))
+            return false;
+        gui.snap.setSelectedId(snapBar, ju::dontSendNotification);
+        if (!check(gui.snappedMarkerPosition(1.234) == gui.snapRulerPosition(1.234, false),
+                   "markers use the shared timeline snap grid"))
+            return false;
+
+        const auto initialLength = gui.edit->getLength();
+        const auto oldTimeWindow = gui.timeSelection;
+        const auto at = seconds(1.25);
+        auto marker = gui.addSongMarker(at, "C1", ju::Colours::gold, 3);
+        if (!check(marker.isValid() && markerPosition(marker) == at && gui.nextMarkerNumber(3) == 2,
+                   "marker creation stores its position and supplies the next section number"))
+            return false;
+        const auto editingFlags = gui.markerRow.flags();
+        gui.mixerButton->onClick();
+        const auto mixingFlags = gui.markerRow.flags();
+        if (!check(editingFlags.size() == 1 && mixingFlags.size() == 1 && mixingFlags.front().marker == marker
+                   && mixingFlags.front().anchor == editingFlags.front().anchor && mixingFlags.front().anchor == gui.timeX(at)
+                   && gui.markerRow.getY() == timelineHeaderHeight && gui.markerRow.getHeight() == markerHeight,
+                   "both workspaces share marker identity, time coordinates and header position"))
+            return false;
+
+        gui.useHistory(false);
+        if (!check(!gui.songMarkers().isValid() && !undo.canUndo(), "one undo removes the first marker and its container"))
+            return false;
+        gui.useHistory(true);
+        if (!check(gui.songMarkers().getChild(0) == marker, "redo restores the marker"))
+            return false;
+
+        gui.moveSongMarker(marker, seconds(30));
+        if (!check(markerPosition(marker) == seconds(30) && gui.edit->getLength() == initialLength
+                   && gui.timeSelection == oldTimeWindow, "moving a marker leaves song length and loop range intact"))
+            return false;
+        gui.useHistory(false);
+        if (!check(markerPosition(marker) == at, "one undo restores the marker's original position"))
+            return false;
+        gui.useHistory(true);
+        if (!check(markerPosition(marker) == seconds(30), "redo restores the marker move"))
+            return false;
+
+        gui.editSongMarker(marker, "C2", ju::Colours::coral);
+        gui.useHistory(false);
+        if (!check(marker["designation"].toString() == "C1"
+                   && ju::Colour::fromString(marker["colour"].toString()) == ju::Colours::gold,
+                   "one undo restores both designation and colour"))
+            return false;
+        gui.useHistory(true);
+        gui.deleteSongMarker(marker);
+        if (!check(gui.songMarkers().getNumChildren() == 0, "delete removes the marker"))
+            return false;
+        gui.useHistory(false);
+        if (!check(gui.songMarkers().getChild(0) == marker && gui.save(), "undo restores the deleted marker for save"))
+            return false;
+        auto reopened = te::loadEditFromFile(engine, file.getFile());
+        if (!check(reopened != nullptr, "reopen the marked project"))
+            return false;
+        const auto restored = reopened->state.getChildWithName(songMarkersType).getChild(0);
+        return check(restored.isValid() && markerPosition(restored) == seconds(30)
+                     && restored["designation"].toString() == "C2"
+                     && ju::Colour::fromString(restored["colour"].toString()) == ju::Colours::coral,
+                     "marker time, designation and colour persist through project save and reopen");
     }

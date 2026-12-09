@@ -218,24 +218,28 @@
             if (kind == unavailable)
                 return;
 
-            const bool compact = getHeight() < 225;
+            const bool compact = getHeight() + markerHeight < 225;
+            const bool shortFader = getHeight() < 195;
             auto bounds = getLocalBounds().reduced(compact ? 5 : 7);
             bounds.removeFromTop(compact ? 30 : 34);
             if (kind == track)
             {
-                const int rowHeight = compact ? 16 : 29;
+                const int rowHeight = shortFader ? 14 : compact ? 16 : 29;
                 for (auto& band : eq)
                     band.setBounds(bounds.removeFromTop(rowHeight).reduced(2, 1));
                 for (auto& send : sendAreas)
                     send = bounds.removeFromTop(rowHeight).reduced(2, 1);
-                auto buttons = bounds.removeFromBottom(compact ? 28 : 36);
+                auto buttons = bounds.removeFromBottom(shortFader ? 24 : compact ? 28 : 36);
                 controls[mute].setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2));
                 controls[solo].setBounds(buttons.reduced(2));
             }
             pan.setBounds(bounds.removeFromTop(compact ? 22 : 29).reduced(2, 1));
-            bounds.reduce(4, 2);
+            bounds.reduce(4, shortFader ? 0 : 2);
             level.setBounds(bounds.removeFromRight(52));
             volume.setBounds(bounds);
+            const int valueHeight = shortFader ? 14 : 20;
+            if (volume.getTextBoxHeight() != valueHeight)
+                volume.setTextBoxStyle(ju::Slider::TextBoxBelow, true, 64, valueHeight);
         }
 
         void paint(ju::Graphics& g) override
@@ -505,7 +509,7 @@
     void layoutMixer()
     {
         auto bounds = mixerPanel.getLocalBounds();
-        const int timelineHeight = ju::jlimit(32, 76, bounds.getHeight() - 300);
+        const int timelineHeight = ju::jlimit(32, 76, bounds.getHeight() + markerHeight - 300);
         mixerTimeline.setBounds(bounds.removeFromTop(timelineHeight));
         mixerAutomation.setBounds(bounds.removeFromTop(24).reduced(1));
         bounds.removeFromTop(5);
