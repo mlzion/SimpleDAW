@@ -1,0 +1,3 @@
+# MX1 final build
+
+Run https://github.com/mlzion/SimpleDAW/actions/runs/48416903675 succeeded. Source 26921f79d0662983ef082b04435be92477851ecf. Level 2: compilation, 9/9 selected tests, AppImage packaging, checksum and smoke verification passed. Artifact https://github.com/mlzion/SimpleDAW/actions/runs/48416903675/artifacts/16341527212 (65204341 bytes). AppImage SHA256 8cd929079f786cf491f2fc1999be41cfcdaf7f8fc54ee53ead2e22979be08083. ZIP digest 8ad0f0b094b0e0f7956794b1b8230a180b52f6f668087ba94ce87d3ff4f7ef0e. Verification based on workflow logs and artifact metadata, not independent artifact download. Three deferred failures remain outstanding; no full regression or performance qualification claimed. Final owner startup confirmation and merge pending.
