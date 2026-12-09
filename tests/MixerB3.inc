@@ -246,6 +246,19 @@
         transport.ensureContextAllocated();
         gui.pollMeters();
         gui.seek(0.0, false);
+        // Tracktion emits stopVideo synchronously when the transport's playing
+        // state changes. Keep the caller's stack before the message loop unwinds.
+        struct StartupStopListener final : te::TransportControl::Listener
+        {
+            void stopVideo() override
+            {
+                if (stack.isEmpty())
+                    stack = ju::SystemStats::getStackBacktrace();
+            }
+
+            ju::String stack;
+        } stopListener;
+        transport.addListener(&stopListener);
         const auto start = transport.getPosition();
         sampleStartup("before play");
         gui.play();
@@ -257,8 +270,13 @@
                 && block.getMagnitude(1, 0, block.getNumSamples()) > 0.01f;
         });
         traceStartup = false;
+        transport.removeListener(&stopListener);
         if (!check(startedWithAudio, "stage 1: hosted transport advances and both output channels carry audio"))
         {
+            if (stopListener.stack.isNotEmpty())
+                std::fprintf(stderr, "Mixer B3 startup stop caller:\n%s\n", stopListener.stack.toRawUTF8());
+            else
+                std::fprintf(stderr, "Mixer B3 startup: no transport stop notification captured\n");
             sampleStartup("failure");
             const auto deviceSetup = audioDevices.getAudioDeviceSetup();
             auto* routedOutput = audio->getOutput().getOutputDevice(true);
