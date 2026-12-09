@@ -824,7 +824,7 @@ public:
                 return;
             auto* track = inspectorChannelTrack();
             auto* project = edit.get();
-            const auto menu = track && !panels.mixerOpen
+            auto menu = track && !panels.mixerOpen
                 ? trackInsertMenu(*track, effectClipboard.isValid())
                 : effectInsertMenu(inspectorEffectsList().size() < 8, false, effectClipboard.isValid());
             const auto choice = menu.show();
