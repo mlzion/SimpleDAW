@@ -824,8 +824,10 @@ public:
                 return;
             auto* track = inspectorChannelTrack();
             auto* project = edit.get();
-            const auto choice = effectInsertMenu(inspectorEffectsList().size() < 8,
-                track && !panels.mixerOpen && canInsertInstrument(*track), effectClipboard.isValid()).show();
+            const auto menu = track && !panels.mixerOpen
+                ? trackInsertMenu(*track, effectClipboard.isValid())
+                : effectInsertMenu(inspectorEffectsList().size() < 8, false, effectClipboard.isValid());
+            const auto choice = menu.show();
             if (!choice || edit.get() != project || !editingStopped() || inspectorChannelPlugins() != list)
                 return;
             if (choice == 4)
@@ -6190,6 +6192,11 @@ private:
     }
 
     static constexpr int firstLibraryEffectChoice = 9;
+
+    static ju::PopupMenu trackInsertMenu(te::AudioTrack& track, bool hasCopiedEffect = false)
+    {
+        return effectInsertMenu(audioInserts(&track).size() < 8, canInsertInstrument(track), hasCopiedEffect);
+    }
 
     static ju::PopupMenu effectInsertMenu(bool hasRoom, bool canAddInstrument, bool hasCopiedEffect)
     {
