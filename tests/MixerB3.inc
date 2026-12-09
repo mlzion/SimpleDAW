@@ -355,7 +355,7 @@
         if (!check(gui.editingPanelArea.isVisible() && gui.soundFontPanel
                    && gui.soundFontPanel->getViewedComponent() == editor
                    && double(soundFont->state["simpleDawSoundFontGain"]) == -7.0
-                   && std::abs(soundFont->getVolumePlugin()->getVolumeDb() + 10.0f) < 0.1f,
+                   && std::abs(audioRouting::fader(*soundFont)->getVolumeDb() + 10.0f) < 0.1f,
                    "stage 6: R32/R33 Mixer restores the SoundFont editor and preserves instrument settings"))
             return false;
 #endif

@@ -46,10 +46,10 @@
         auto* second = tracks[1];
         const auto firstID = first->itemID;
         const auto secondID = second->itemID;
-        auto* firstPlugin = first->getVolumePlugin();
-        auto* secondPlugin = second->getVolumePlugin();
+        auto* firstPlugin = audioRouting::fader(*first);
+        auto* secondPlugin = audioRouting::fader(*second);
         auto* master = gui.edit->getMasterVolumePlugin().get();
-        if (!check(firstPlugin && secondPlugin && master && drum->getVolumePlugin(), "native volume plugins"))
+        if (!check(firstPlugin && secondPlugin && master && audioRouting::fader(*drum), "native volume plugins"))
             return false;
 
         gui.selectTrack(gui.visibleTracks().indexOf(first));
@@ -249,7 +249,7 @@
         drumStrip->pan.setValue(-20, ju::sendNotificationSync);
         drumStrip->controls[Strip::mute].onClick();
         drumStrip->controls[Strip::solo].onClick();
-        if (!check(near(drum->getVolumePlugin()->getVolumeDb(), -6) && near(drum->getVolumePlugin()->getPan(), -0.2)
+        if (!check(near(audioRouting::fader(*drum)->getVolumeDb(), -6) && near(audioRouting::fader(*drum)->getPan(), -0.2)
                    && drum->isMuted(false) && drum->isSolo(false),
                    "R19 Drum Master uses standard mixing controls"))
             return false;

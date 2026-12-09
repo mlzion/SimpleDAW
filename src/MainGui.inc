@@ -657,7 +657,7 @@ public:
             configureLiveSlider(*slider);
         inspectorVolume.onValueChange = [this] {
             if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
-                if (auto* plugin = track->getVolumePlugin())
+                if (auto* plugin = audioRouting::fader(*track))
                 {
                     beginParameterChange(inspectorVolume, "Track volume");
                     plugin->setVolumeDb(static_cast<float>(inspectorVolume.getValue()));
@@ -665,7 +665,7 @@ public:
         };
         inspectorPan.onValueChange = [this] {
             if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
-                if (auto* plugin = track->getVolumePlugin())
+                if (auto* plugin = audioRouting::fader(*track))
                 {
                     beginParameterChange(inspectorPan, "Track pan");
                     plugin->setPan(static_cast<float>(inspectorPan.getValue() / 100));
@@ -760,7 +760,7 @@ public:
         inspectorAutomation.setTextWhenNothingSelected("Automation");
         inspectorAutomation.onChange = [this] {
             if (auto* track = actionTrack(); track && editingStopped())
-                if (auto* volume = track->getVolumePlugin())
+                if (auto* volume = audioRouting::fader(*track))
                 {
                     const auto id = inspectorAutomation.getSelectedId();
                     if (id == 1 || id == 2)
@@ -1327,12 +1327,12 @@ public:
         {
             MainGui gui(engine, preferences);
             gui.setProject(te::createEmptyEdit(engine, project), project);
-            const auto initialTracks = te::getAudioTracks(*gui.edit).size();
+            const auto initialTracks = audioRouting::arrangementTracks(*gui.edit).size();
             if (!gui.arrangement.isVisible() || !gui.inspector.isVisible() || gui.arrangement.getHeight() < 200)
                 return false;
             gui.commandManager.invokeDirectly(audioTrack, false);
             gui.commandManager.invokeDirectly(midiTrack, false);
-            if (te::getAudioTracks(*gui.edit).size() != initialTracks + 2 || gui.selection != initialTracks + 1)
+            if (audioRouting::arrangementTracks(*gui.edit).size() != initialTracks + 2 || gui.selection != initialTracks + 1)
                 return false;
             gui.seekBar(1);
             if (gui.editCursor.inSeconds() <= 0 || gui.edit->getTransport().getPosition() != gui.editCursor)
@@ -1358,9 +1358,16 @@ public:
         }
         MainGui gui(engine, preferences);
         gui.setProject(te::loadEditFromFile(engine, project), project);
-        const auto tracks = te::getAudioTracks(*gui.edit);
+        const auto tracks = audioRouting::arrangementTracks(*gui.edit);
         return !gui.inspector.isVisible() && gui.arrangement.getBottom() + 2 == gui.navigation.front()->getY()
             && tracks.size() >= 2 && tracks.getLast()->getClips().size() == 1;
+    }
+
+    bool ensureTestArrangementTracks(int count)
+    {
+        const auto current = audioRouting::arrangementTracks(*edit).size();
+        edit->ensureNumberOfAudioTracks(te::getAudioTracks(*edit).size() + std::max(0, count - current));
+        return audioRouting::arrangementTracks(*edit).size() >= count && audioRouting::prepare(*edit);
     }
 
     static bool testEffectsEditor(te::Engine& engine);
@@ -1391,7 +1398,8 @@ public:
             return false;
 
         gui.setProject(te::createEmptyEdit(engine, project), project);
-        gui.edit->ensureNumberOfAudioTracks(2);
+        if (!gui.ensureTestArrangementTracks(2))
+            return false;
         gui.snap.setSelectedId(1, ju::dontSendNotification);
         gui.panels.inspectorOpen = true;
         gui.resized();
@@ -1549,7 +1557,8 @@ public:
                    "WAV Paste preserves media and snaps on the destination lane"))
             return false;
 
-        gui.edit->ensureNumberOfAudioTracks(4);
+        if (!gui.ensureTestArrangementTracks(4))
+            return false;
         gui.trackAt(2)->state.setProperty(trackTypeProperty, "MIDI", nullptr);
         gui.trackAt(3)->state.setProperty(trackTypeProperty, "Audio", nullptr);
         gui.actionSelection.setClips({ midiID, audioID });
@@ -1703,8 +1712,8 @@ public:
         auto* third = gui.trackAt(2);
         auto* fourth = gui.trackAt(3);
         first->setName("Source");
-        first->getVolumePlugin()->setVolumeDb(-6.0f);
-        first->getVolumePlugin()->setPan(0.25f);
+        audioRouting::fader(*first)->setVolumeDb(-6.0f);
+        audioRouting::fader(*first)->setPan(0.25f);
         first->getOutput().setOutputToTrack(second);
         if (!check(insertBuiltIn<te::ReverbPlugin>(*first), "create source effect"))
             return false;
@@ -1754,8 +1763,8 @@ public:
         gui.useInspectorSettings(true);
         auto* replacement = fourth->pluginList.findFirstPluginOfType<te::ReverbPlugin>();
         if (!check(replacement && !replacement->getAutomatableParameters().getFirst()->hasAutomationPoints()
-                && std::abs(fourth->getVolumePlugin()->getVolumeDb() + 6.0f) < 0.0001f
-                && fourth->getVolumePlugin()->getPan() == 0.25f && fourth->getOutput().getDestinationTrack() == second
+                && std::abs(audioRouting::fader(*fourth)->getVolumeDb() + 6.0f) < 0.0001f
+                && audioRouting::fader(*fourth)->getPan() == 0.25f && fourth->getOutput().getDestinationTrack() == second
                 && fourth->getName() == fourthName && fourth->getColour() == fourthColor
                 && fourth->getClips().size() == fourthClips,
                    "Inspector applies mixer, effects and output settings while leaving other track state intact"))
@@ -1777,7 +1786,8 @@ public:
                    "Inspector preserves compatible destination automation"))
             return false;
 
-        gui.edit->ensureNumberOfAudioTracks(20);
+        if (!gui.ensureTestArrangementTracks(20))
+            return false;
         gui.selectTrack(19);
         for (int count = 21; count <= maxTracks; ++count)
         {
@@ -1803,7 +1813,7 @@ public:
         if (!check(gui.trackCount() == maxTracks && gui.trackForID(lastID) && gui.save(), "redo restores and saves track 24"))
             return false;
         auto reopened = te::loadEditFromFile(engine, project);
-        if (!check(reopened && te::getAudioTracks(*reopened).size() == maxTracks
+        if (!check(reopened && audioRouting::arrangementTracks(*reopened).size() == maxTracks
                 && te::findTrackForID(*reopened, lastID), "all 24 tracks survive reopening"))
             return false;
         reopened.reset();
@@ -1842,7 +1852,8 @@ public:
 
         MainGui gui(engine, dir.getChildFile("gui.settings"));
         gui.setProject(te::createEmptyEdit(engine, project), project);
-        gui.edit->ensureNumberOfAudioTracks(2);
+        if (!gui.ensureTestArrangementTracks(2))
+            return false;
         auto* midiTrack = gui.trackAt(0);
         auto* audioTrack = gui.trackAt(1);
         midiTrack->state.setProperty(trackTypeProperty, "MIDI", nullptr);
@@ -2872,7 +2883,7 @@ public:
         if (!missing)
             return fail("reopen source after missing WAV");
         gui.setProject(std::move(missing), project);
-        track = te::getAudioTracks(*gui.edit).getLast();
+        track = audioRouting::arrangementTracks(*gui.edit).getLast();
         const auto reopened = audioInserts(track);
         if (reopened.size() != 1)
             return fail("restore amp and persisted reference");
@@ -3236,7 +3247,8 @@ public:
     {
         using Action = UniversalAction;
         const auto seconds = te::TimePosition::fromSeconds<double>;
-        gui.edit->ensureNumberOfAudioTracks(3);
+        if (!gui.ensureTestArrangementTracks(3))
+            return false;
         auto* first = gui.trackAt(0);
         auto* second = gui.trackAt(1);
         auto* third = gui.trackAt(2);
@@ -3545,9 +3557,10 @@ private:
 
         MainGui gui(engine, directory.getChildFile("routes.settings"));
         const auto path = directory.getChildFile("routes.tracktionedit");
-        gui.setProject(te::createEmptyEdit(engine, path), path);
+        auto project = te::createEmptyEdit(engine, path);
+        project->ensureNumberOfAudioTracks(2);
+        gui.setProject(std::move(project), path);
         auto& routeEdit = gui.edit;
-        routeEdit->ensureNumberOfAudioTracks(2);
         auto& transport = routeEdit->getTransport();
         transport.ensureContextAllocated();
         auto tracks = te::getAudioTracks(*routeEdit);
@@ -4281,7 +4294,7 @@ private:
     {
         if (!edit)
             return {};
-        auto tracks = te::getAudioTracks(*edit);
+        auto tracks = audioRouting::arrangementTracks(*edit);
         if (auto* master = drumMaster::find(*edit))
         {
             tracks.removeIf([](auto* track) { return drumMaster::isLane(*track); });
@@ -4465,7 +4478,8 @@ private:
 
     te::AudioTrack* trackForID(te::EditItemID id) const
     {
-        return edit && id.isValid() ? dynamic_cast<te::AudioTrack*>(te::findTrackForID(*edit, id)) : nullptr;
+        auto* track = edit && id.isValid() ? te::findAudioTrackForID(*edit, id) : nullptr;
+        return track && !audioRouting::isReturn(*track) ? track : nullptr;
     }
 
     te::TimePosition pasteStart() const
@@ -5531,7 +5545,8 @@ private:
     {
         TrackSettings settings { {}, trackOutput(track) };
         for (auto* plugin : track.pluginList)
-            settings.plugins.push_back(copyEffectSettings(*plugin));
+            if (!audioRouting::isInternal(*plugin))
+                settings.plugins.push_back(copyEffectSettings(*plugin));
         inspectorClipboard = std::move(settings);
     }
 
@@ -5556,7 +5571,9 @@ private:
     {
         const auto& oldPlugins = item.track->pluginList;
         if (item.track->isFrozen(te::Track::anyFreeze)
-            || item.settings->plugins.size() > static_cast<size_t>(engine.getEngineBehaviour().getEditLimits().maxPluginsOnTrack))
+            || item.settings->plugins.size() + std::count_if(oldPlugins.begin(), oldPlugins.end(),
+                   [](auto* plugin) { return audioRouting::isInternal(*plugin); })
+               > static_cast<size_t>(engine.getEngineBehaviour().getEditLimits().maxPluginsOnTrack))
             return false;
 
         std::map<te::EditItemID, te::EditItemID> ids;
@@ -5576,8 +5593,10 @@ private:
         for (int index = 0; index < oldPlugins.size(); ++index)
         {
             auto* old = oldPlugins[index];
+            if (audioRouting::isInternal(*old))
+                continue;
             const auto matches = [old](te::Plugin* candidate) {
-                return old->getPluginType() == candidate->getPluginType()
+                return !audioRouting::isInternal(*candidate) && old->getPluginType() == candidate->getPluginType()
                     && old->getIdentifierString() == candidate->getIdentifierString();
             };
             const auto before = std::count_if(oldPlugins.begin(), oldPlugins.begin() + index, matches);
@@ -5676,10 +5695,12 @@ private:
         auto& history = edit->getUndoManager();
         history.beginNewTransaction("Apply track settings");
         auto& list = track.pluginList;
-        for (auto plugin : list.getPlugins())
-            plugin->removeFromParent();
+        for (auto* plugin : list.getPlugins())
+            if (!audioRouting::isInternal(*plugin))
+                plugin->removeFromParent();
+        int index = 0;
         for (const auto& plugin : item.plugins)
-            if (!list.insertPlugin(plugin->state, -1))
+            if (!list.insertPlugin(plugin->state, index++))
             {
                 history.undoCurrentTransactionOnly();
                 edit->restartPlayback();
@@ -6048,8 +6069,7 @@ private:
             eq->getAutomatableParameterByID("Low-pass freq")->setParameter(100.0f, ju::sendNotification);
             eq->getAutomatableParameterByID("Mid freq 1")->setParameter(1000.0f, ju::sendNotification);
             eq->getAutomatableParameterByID("High-pass freq")->setParameter(10000.0f, ju::sendNotification);
-            const auto fader = track.pluginList.indexOf(track.getVolumePlugin());
-            track.pluginList.insertPlugin(plugin, fader >= 0 ? fader : track.pluginList.size(), nullptr);
+            track.pluginList.insertPlugin(plugin, audioInsertIndex(track), nullptr);
         }
         if (auto parameter = eq->getAutomatableParameterByID(eqGainIDs[band]))
             parameter->setParameter(gain, ju::sendNotification);
@@ -6250,9 +6270,13 @@ private:
     static int audioInsertIndex(te::AudioTrack& track)
     {
         auto* eq = trackEQ(&track);
-        auto* fader = track.getVolumePlugin();
+        auto* fader = audioRouting::fader(track);
         const auto index = eq ? track.pluginList.indexOf(eq) : track.pluginList.indexOf(fader);
-        return index >= 0 ? index : track.pluginList.size();
+        if (index >= 0)
+            return index;
+        const auto firstRouting = std::find_if(track.pluginList.begin(), track.pluginList.end(),
+            [](auto* plugin) { return audioRouting::isInternal(*plugin); });
+        return static_cast<int>(std::distance(track.pluginList.begin(), firstRouting));
     }
 
     static std::vector<te::Plugin*> audioInserts(te::AudioTrack* track)
@@ -6260,7 +6284,8 @@ private:
         std::vector<te::Plugin*> result;
         if (track)
             for (auto* plugin : track->pluginList)
-                if (!plugin->isSynth() && !static_cast<bool>(plugin->state.getProperty(inspectorEQProperty, false))
+                if (!audioRouting::isInternal(*plugin) && !plugin->isSynth()
+                    && !static_cast<bool>(plugin->state.getProperty(inspectorEQProperty, false))
                     && !dynamic_cast<te::VolumeAndPanPlugin*>(plugin)
                     && !dynamic_cast<te::LevelMeterPlugin*>(plugin)
                     && !(drumMaster::isMaster(*track) && dynamic_cast<te::AuxSendPlugin*>(plugin)))
@@ -6473,6 +6498,11 @@ private:
 
     void setProject(std::unique_ptr<te::Edit> next, const ju::File& file)
     {
+        if (!audioRouting::prepare(*next))
+        {
+            report("Could not prepare audio routing");
+            return;
+        }
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         pendingSoundFontPlay = false;
 #endif
@@ -6511,7 +6541,7 @@ private:
         ju::StringArray mixedTracks;
         for (auto* track : te::getAudioTracks(*edit))
         {
-            if (drumMaster::isDrum(*track))
+            if (audioRouting::isReturn(*track) || drumMaster::isDrum(*track))
                 continue;
             const auto type = trackType(*track);
             track->state.setProperty(trackTypeProperty, trackTypeName(type), nullptr);
@@ -6650,6 +6680,11 @@ private:
         edit->getUndoManager().beginNewTransaction(midi ? "Add MIDI track" : "Add audio track");
         if (auto track = edit->insertNewAudioTrack(newTrackInsertPoint(), nullptr))
         {
+            if (!audioRouting::prepareSource(*track))
+            {
+                edit->getUndoManager().undoCurrentTransactionOnly();
+                return report("Could not prepare track audio routing");
+            }
             track->state.setProperty(trackTypeProperty, trackTypeName(midi ? TrackType::midi : TrackType::audio),
                                      &edit->getUndoManager());
             track->setName(ju::String(midi ? "MIDI " : "Audio ") + ju::String(count + 1));
@@ -7375,7 +7410,7 @@ private:
         int number = 0;
         for (auto* track : te::getAudioTracks(*edit))
         {
-            if (drumMaster::isDrum(*track))
+            if (audioRouting::isReturn(*track) || drumMaster::isDrum(*track))
                 continue;
             ++number;
             if (track == &target)
@@ -8966,7 +9001,7 @@ private:
                 inspectorMeter.repaint();
             }
         }
-        auto* volume = inspectorTrack ? inspectorTrack->getVolumePlugin() : nullptr;
+        auto* volume = inspectorTrack ? audioRouting::fader(*inspectorTrack) : nullptr;
         for (auto* control : { &inspectorVolume, &inspectorPan })
         {
             control->setVisible(volume != nullptr);

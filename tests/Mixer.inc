@@ -17,7 +17,7 @@
             return false;
         gui.setProject(std::move(project), file.getFile());
 
-        auto ordinary = te::getAudioTracks(*gui.edit);
+        auto ordinary = audioRouting::arrangementTracks(*gui.edit);
         ordinary.removeIf([](auto* track) { return drumMaster::isDrum(*track); });
         if (!check(ordinary.size() == maxTracks - 1, "create ordinary track fixtures"))
             return false;

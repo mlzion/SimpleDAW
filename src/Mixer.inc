@@ -535,7 +535,7 @@
         if (strip.kind == MixerStrip::master)
             return edit->getMasterVolumePlugin();
         if (auto* track = trackForID(strip.id))
-            return track->getVolumePlugin();
+            return audioRouting::fader(*track);
         return {};
     }
 

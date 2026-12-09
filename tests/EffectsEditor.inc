@@ -35,7 +35,8 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     const auto file = dir.getChildFile("test.tracktionedit");
     MainGui gui(engine, dir.getChildFile("gui.settings"));
     gui.setProject(te::createEmptyEdit(engine, file), file);
-    gui.edit->ensureNumberOfAudioTracks(2);
+    if (!gui.ensureTestArrangementTracks(2))
+        return false;
     auto* first = gui.trackAt(0);
     auto* second = gui.trackAt(1);
     const auto firstID = first->itemID;
@@ -366,7 +367,7 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && !first->pluginList[1]->simpleDawMeter.active.load(), "closed editor releases meter subscriptions"))
         return false;
     gui.selectTrack(te::getAudioTracks(*gui.edit).indexOf(first));
-    auto* fader = first->getVolumePlugin();
+    auto* fader = audioRouting::fader(*first);
     const auto originalVolume = fader->getVolumeDb();
     float trackPeak = 0;
     if (!check(waitForPeak([&trackPeak](float level) { trackPeak = level; return level > 0.05f; }),

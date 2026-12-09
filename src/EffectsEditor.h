@@ -224,6 +224,8 @@ public:
                 else if (property == te::IDs::pan)
                     parameterID = isMaster ? "master pan" : "pan";
             }
+            if (property == te::IDs::auxSendSliderPos && dynamic_cast<te::AuxSendPlugin*>(plugin.get()))
+                parameterID = "send level";
             if (parameterID.isEmpty())
                 continue;
             if (auto parameter = plugin->getAutomatableParameterByID(parameterID))
