@@ -65,6 +65,33 @@
                    "R05/R07 channel identity, order and Drum Master match MD0"))
             return false;
 
+        const auto firstStrip = std::find_if(gui.mixerStrips.begin(), gui.mixerStrips.end(),
+            [firstID](const auto& strip) { return strip->id == firstID; });
+        if (!check(firstStrip != gui.mixerStrips.end(), "overview uses the same ordered tracks as the Mixer"))
+            return false;
+        const auto row = static_cast<int>(std::distance(gui.mixerStrips.begin(), firstStrip));
+        const auto range = clip->getPosition().time;
+        const auto segment = gui.mixerTimeline.segmentBounds(range, row);
+        if (!check(gui.mixerTimeline.getWidth() == gui.arrangement.getWidth()
+                   && segment.getX() == gui.timeX(range.getStart())
+                   && segment.getRight() == gui.timeX(range.getEnd())
+                   && segment.getY() == row * MixerOverview::rowHeight
+                       + (MixerOverview::rowHeight - MixerOverview::lineHeight) / 2
+                   && segment.getHeight() == MixerOverview::lineHeight,
+                   "overview segment follows the shared timeline and Mixer row order"))
+            return false;
+        const auto viewStart = gui.viewStart;
+        const auto scale = gui.pixelsPerSecond;
+        gui.viewStart = 1.25;
+        gui.pixelsPerSecond = scale * 1.5;
+        const auto clipped = gui.mixerTimeline.segmentBounds(range, row);
+        gui.viewStart = viewStart;
+        gui.pixelsPerSecond = scale;
+        if (!check(clipped.getX() == headerWidth
+                   && clipped.getRight() == headerWidth + ju::roundToInt((range.getEnd().inSeconds() - 1.25) * scale * 1.5),
+                   "overview follows shared horizontal scroll and zoom and clips at the timeline edge"))
+            return false;
+
         const auto fixedMaster = gui.mixerMaster.getBounds();
         const auto fixedFX1 = gui.mixerFX1.getBounds();
         const auto fixedFX2 = gui.mixerFX2.getBounds();

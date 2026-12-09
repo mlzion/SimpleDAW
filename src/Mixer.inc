@@ -297,6 +297,154 @@
         ju::Colour colour { 0xff666b73 };
     };
 
+    struct MixerOverview final : ju::Component, private ju::ValueTree::Listener
+    {
+        explicit MixerOverview(MainGui& gui) : owner(gui) { setName("Arrangement overview"); }
+        ~MixerOverview() override { observe({}); }
+
+        void observe(const ju::ValueTree& next)
+        {
+            if (model == next)
+                return;
+            if (model.isValid())
+                model.removeListener(this);
+            model = next;
+            if (model.isValid())
+                model.addListener(this);
+            scrollY = 0;
+            flashing = false;
+            repaint();
+        }
+
+        static constexpr int rowHeight = 6, lineHeight = 3;
+
+        ju::Rectangle<int> segmentBounds(te::TimeRange range, int row) const
+        {
+            if (range.isEmpty())
+                return {};
+            const int start = owner.timeX(range.getStart());
+            const int end = owner.timeX(range.getEnd());
+            const int y = row * rowHeight - scrollY + (rowHeight - lineHeight) / 2;
+            return ju::Rectangle<int>(start, y, ju::jmax(1, end - start), lineHeight)
+                .getIntersection(getLocalBounds().withTrimmedLeft(headerWidth));
+        }
+
+        void refresh(bool changed)
+        {
+            observe(owner.panels.mixerOpen && owner.edit ? owner.edit->state : ju::ValueTree{});
+            const int nextScroll = ju::jlimit(0, maxScroll(), scrollY);
+            const auto nextWindow = owner.displayedWindow();
+            const int nextCursor = owner.timeX(owner.editCursor);
+            std::optional<int> nextPlayhead;
+            if (owner.edit && ((!owner.countInPending() && owner.edit->getTransport().isPlaying()) || owner.paused))
+                nextPlayhead = owner.timeX(owner.edit->getTransport().getPosition());
+            if (changed || flashing || nextScroll != scrollY || lastViewStart != owner.viewStart
+                || lastScale != owner.pixelsPerSecond || nextWindow != window
+                || nextCursor != cursor || nextPlayhead != playhead)
+            {
+                scrollY = nextScroll;
+                lastViewStart = owner.viewStart;
+                lastScale = owner.pixelsPerSecond;
+                window = nextWindow;
+                cursor = nextCursor;
+                playhead = nextPlayhead;
+                repaint();
+            }
+        }
+
+        void resized() override { refresh(true); }
+
+        void paint(ju::Graphics& g) override
+        {
+            g.fillAll(ju::Colour(0xff17191c));
+            flashing = false;
+            if (!owner.edit || !g.reduceClipRegion(getLocalBounds().withTrimmedLeft(headerWidth)))
+                return;
+
+            if (window)
+            {
+                const int left = owner.timeX(window->getStart());
+                const int right = owner.timeX(window->getEnd());
+                g.setColour(ju::Colour(0x504273aa));
+                g.fillRect(left, 0, right - left, getHeight());
+            }
+
+            const auto pulse = pulseBrightness(ju::Time::getMillisecondCounterHiRes());
+            const int rows = static_cast<int>(owner.mixerStrips.size());
+            const int endRow = std::min(rows, (scrollY + getHeight() + rowHeight - 1) / rowHeight);
+            for (int row = scrollY / rowHeight; row < endRow; ++row)
+            {
+                const auto& strip = *owner.mixerStrips[static_cast<size_t>(row)];
+                if (auto* track = owner.trackForID(strip.id))
+                {
+                    g.setColour(strip.selected ? strip.colour.withMultipliedBrightness(ju::jmap(pulse, 0.44f, 0.82f))
+                                               : strip.colour);
+                    for (auto* clip : track->getClips())
+                    {
+                        const auto segment = segmentBounds(clip->getPosition().time, row);
+                        if (!segment.isEmpty())
+                        {
+                            g.fillRect(segment);
+                            flashing |= strip.selected;
+                        }
+                    }
+                }
+            }
+
+            g.setColour(ju::Colours::white);
+            g.drawVerticalLine(cursor, 0.0f, static_cast<float>(getHeight()));
+            if (playhead)
+            {
+                g.setColour(owner.edit->getTransport().isRecording() ? ju::Colours::red : ju::Colours::limegreen);
+                g.drawVerticalLine(*playhead, 0.0f, static_cast<float>(getHeight()));
+            }
+        }
+
+        void mouseWheelMove(const ju::MouseEvent&, const ju::MouseWheelDetails& wheel) override
+        {
+            if (wheel.deltaX != 0.0f)
+                owner.scrollTime(-wheel.deltaX * owner.visibleSeconds());
+            const int next = ju::jlimit(0, maxScroll(), scrollY - ju::roundToInt(wheel.deltaY * 72.0f));
+            if (next != scrollY)
+            {
+                scrollY = next;
+                repaint();
+            }
+        }
+
+    private:
+        int maxScroll() const
+        {
+            return ju::jmax(0, static_cast<int>(owner.mixerStrips.size()) * rowHeight - getHeight());
+        }
+
+        void valueTreePropertyChanged(ju::ValueTree& tree, const ju::Identifier&) override
+        {
+            if (te::Clip::isClipState(tree))
+                repaint();
+        }
+
+        void valueTreeChildAdded(ju::ValueTree&, ju::ValueTree& child) override
+        {
+            if (te::Clip::isClipState(child))
+                repaint();
+        }
+
+        void valueTreeChildRemoved(ju::ValueTree&, ju::ValueTree& child, int) override
+        {
+            if (te::Clip::isClipState(child))
+                repaint();
+        }
+
+        MainGui& owner;
+        ju::ValueTree model;
+        double lastViewStart = 0.0, lastScale = 0.0;
+        int scrollY = 0, cursor = 0;
+        std::optional<int> playhead;
+        std::optional<te::TimeRange> window;
+        bool flashing = false;
+    };
+
     void initializeMixer()
     {
         addChildComponent(mixerPanel);
@@ -307,14 +455,11 @@
         mixerPanel.addAndMakeVisible(mixerViewport);
         mixerViewport.setViewedComponent(&mixerTracks, false);
         mixerViewport.setScrollBarsShown(false, true);
-        for (auto* region : { &mixerTimeline, &mixerAutomation })
-        {
-            region->setColour(ju::Label::backgroundColourId, ju::Colour(0xff17191c));
-            region->setColour(ju::Label::textColourId, ju::Colours::lightgrey);
-            region->setInterceptsMouseClicks(false, false);
-            mixerPanel.addAndMakeVisible(*region);
-        }
-        mixerTimeline.setJustificationType(ju::Justification::topLeft);
+        mixerPanel.addAndMakeVisible(mixerTimeline);
+        mixerAutomation.setColour(ju::Label::backgroundColourId, ju::Colour(0xff17191c));
+        mixerAutomation.setColour(ju::Label::textColourId, ju::Colours::lightgrey);
+        mixerAutomation.setInterceptsMouseClicks(false, false);
+        mixerPanel.addAndMakeVisible(mixerAutomation);
         mixerFX1.setIdentity("FX1", "Unavailable", ju::Colour(0xff666b73));
         mixerFX2.setIdentity("FX2", "Unavailable", ju::Colour(0xff666b73));
         mixerMaster.setIdentity("Master", "Output", ju::Colour(0xff666b73));
@@ -332,6 +477,7 @@
             finishMixerGesture();
             masterMixerMeter.reset();
             mixerMaster.level.setReading({});
+            mixerTimeline.observe({});
         }
         if (open)
         {
@@ -359,8 +505,8 @@
     void layoutMixer()
     {
         auto bounds = mixerPanel.getLocalBounds();
-        const int timelineHeight = ju::jlimit(32, 110, bounds.getHeight() - 300);
-        mixerTimeline.setBounds(bounds.removeFromTop(timelineHeight).reduced(1));
+        const int timelineHeight = ju::jlimit(32, 76, bounds.getHeight() - 300);
+        mixerTimeline.setBounds(bounds.removeFromTop(timelineHeight));
         mixerAutomation.setBounds(bounds.removeFromTop(24).reduced(1));
         bounds.removeFromTop(5);
         for (auto* pinned : { &mixerMaster, &mixerFX2, &mixerFX1 })
@@ -555,6 +701,7 @@
         const auto tracks = visibleTracks();
         size_t index = 0;
         bool changed = false;
+        bool overviewChanged = false;
         for (auto* track : tracks)
         {
             if (drumMaster::isLane(*track))
@@ -578,8 +725,10 @@
 
             const ju::String detail = drumMaster::isMaster(*track) ? "Drum Master" : trackTypeName(trackType(*track));
             auto& strip = *mixerStrips[index++];
-            strip.setIdentity(track->getName(), detail, trackColour(*track));
+            const auto colour = trackColour(*track);
             const bool selected = actionSelection.tracks.contains(track->itemID);
+            overviewChanged |= strip.colour != colour || strip.selected != selected;
+            strip.setIdentity(track->getName(), detail, colour);
             if (strip.selected != selected)
             {
                 strip.selected = selected;
@@ -607,6 +756,7 @@
         }
         if (changed)
             layoutMixer();
+        mixerTimeline.refresh(changed || overviewChanged);
         refreshMixerStrip(mixerMaster);
         mixerMaster.level.setReading(masterMixerMeter && masterMixerMeter->source != nullptr
                                          ? masterMixerMeter->stereo : std::array<MeterReading, 2>{});
@@ -623,7 +773,7 @@
 
     ju::Component mixerPanel, mixerTracks;
     MixerViewport mixerViewport;
-    ju::Label mixerTimeline { "Master timeline area", "Master stereo timeline" };
+    MixerOverview mixerTimeline { *this };
     ju::Label mixerAutomation { "Automation lane area", "Automation" };
     ju::TextButton autoRecButton { "AUTO REC" };
     EffectParameterStyle mixerParameterStyle { true };

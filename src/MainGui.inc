@@ -6487,6 +6487,7 @@ private:
         slideEditorOut({});
         meters.clear();
         masterMixerMeter.reset();
+        mixerTimeline.observe({});
         trackHeightOverrides.clear();
         finishMixerGesture();
         mixerStrips.clear();
@@ -7036,6 +7037,8 @@ private:
     void setViewStart(double seconds)
     {
         viewStart = ju::jlimit(0.0, ju::jmax(0.0, totalSeconds() - visibleSeconds()), seconds);
+        if (panels.mixerOpen)
+            mixerTimeline.refresh(false);
         arrangement.repaint();
     }
 
