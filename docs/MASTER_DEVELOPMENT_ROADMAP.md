@@ -1,12 +1,12 @@
 # SimpleDAW Master Development Roadmap
 
-## v0.26.6 — MX0 Mixer Foundation Integration (ACTIVE)
+## v0.26.6 — MX0 Mixer Foundation (OWNER ACCEPTED)
 
-Owner authorized phase opening on 2026-12-08. Integration branch `feature/mx0-integration` starts from main `05da1271fc1830ce048017727439b2b18fbe2439`. Preserve original `feature/mixer-mx0` (PR #28) and suspended 4OSC (PR #55). A1: preliminary source audit; B1: workspace/channel strips (Level 1); B2: native controls, grouped faders and Inspector synchronization (Level 1); B3: stereo metering and owner evaluation (Level 2); B4: full regression, owner acceptance and merge to main (Level 3). Detailed monitoring and meter audit remains required before their integration. No engine patch by default. Linux only; compilation requires separate owner authorization. Release version v0.26.6 is assigned to MX0; the historical provisional WF3C version is superseded and WF3C will be renumbered when scheduled. MX1/MX2 are follow-on candidates within mixer development; their ordering and scope remain subject to review, before track editing, automation, export and integrated workflow qualification.
+Accepted application `3edfe88add787d9d5c795a0e594512d117a95a58`. Owner authorized integration into main with explicit outstanding qualification; formal Level 3 publication remains pending. General cosmetic cleanup deferred. Next: v0.26.7 MX1 Bus Inspector, FX sends/returns and Master processing. [Closure](MX0-Closure.md).
 
 ## Owner review summary — Workflow 2.0
 
-Accepted baseline v0.26.4 remains unchanged. Recovery precedes all engineering. Owner-approved order: MX0 Mixer integration → track management and editing → automation recording/editing/playback → finished song export → integrated production workflow qualification → resume 4OSC, VST3 and other enhancements. 4OSC v0.26.5 is suspended, PR #55 retained. Windows qualification deferred. Exact future version assignments and phase boundaries require owner review.
+MX0 owner acceptance supersedes the v0.26.4 development baseline upon integration. Owner-approved order: MX0 Mixer integration → track management and editing → automation recording/editing/playback → finished song export → integrated production workflow qualification → resume 4OSC, VST3 and other enhancements. 4OSC v0.26.5 is suspended, PR #55 retained. Windows qualification deferred. Exact future version assignments and phase boundaries require owner review.
 
 ## Historical milestone planning (superseded sequence)
 
