@@ -325,7 +325,11 @@
                 const auto db = ch < channels ? client.getAndClearAudioLevel(ch).dB : -100.0f;
                 maximum = std::max(maximum, db);
                 if (ch < 2)
-                    stereo[static_cast<size_t>(ch)].update(outputAudible && ch < channels ? db : -100.0f, elapsed);
+                {
+                    const auto index = static_cast<size_t>(ch);
+                    trackStereo[index].update(db, elapsed);
+                    stereo[index].update(outputAudible ? db : -100.0f, elapsed);
+                }
             }
             reading.update(maximum, elapsed);
         }
@@ -333,14 +337,17 @@
         void resetPeak()
         {
             reading.resetPeak();
-            for (auto& channel : stereo)
-                channel.resetPeak();
+            for (auto* channels : { &trackStereo, &stereo })
+                for (auto& channel : *channels)
+                    channel.resetPeak();
         }
 
         ju::WeakReference<te::LevelMeasurer> source;
         te::LevelMeasurer::Client client;
         MeterReading reading;
-        std::array<MeterReading, 2> stereo;
+        // The Track Inspector shows the same pre-mute tap as the arrangement.
+        // The Mixer separately masks levels for tracks outside the audible mix.
+        std::array<MeterReading, 2> trackStereo, stereo;
     };
 
 public:
@@ -788,37 +795,8 @@ public:
             slider->getProperties().set("drawParameterTitle",
                 slider != &inspectorGain && slider != &inspectorFadeIn && slider != &inspectorFadeOut);
         }
-        inspectorAutomation.addItem("Automation: Volume", 1);
-        inspectorAutomation.addItem("Automation: Pan", 2);
-        inspectorAutomation.setTextWhenNothingSelected("Automation");
-        inspectorAutomation.onChange = [this] {
-            if (auto* track = actionTrack(); track && editingStopped())
-                if (auto* volume = audioRouting::fader(*track))
-                {
-                    const auto id = inspectorAutomation.getSelectedId();
-                    if (id == 1 || id == 2)
-                    {
-                        edit->getUndoManager().beginNewTransaction("Select automation parameter");
-                        track->setCurrentlyShownAutoParam(volume->getAutomatableParameterByID(id == 1 ? "volume" : "pan"));
-                    }
-                }
-        };
-        inspectorControls.addChildComponent(inspectorAutomation);
-        button(heightInspectorButtons, "MAX", [this] {
-            auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-            if (!track || !editingStopped())
-                return;
-            auto& undo = edit->getUndoManager();
-            undo.beginNewTransaction("Track height");
-            const bool tall = heightForTrack(track) == 44;
-            trackHeightOverrides.erase(track->itemID);
-            track->state.setProperty(trackHeightProperty, tall, &undo);
-            edit->markAsChanged();
-            scrollRows(0);
-            revealTrack(visibleTracks().indexOf(track));
-            updateControls();
-        });
-        inspectorControls.addChildComponent(heightInspectorButtons.front());
+        for (auto* slider : { &inspectorVolume, &inspectorPan })
+            slider->getProperties().set("horizontalBarThickness", 34);
         inspectorEffects.setModel(&inspectorEffectsModel);
         inspectorEffects.setRowHeight(32);
         inspectorControls.addChildComponent(inspectorEffects);
@@ -851,21 +829,6 @@ public:
         button(effectButtons, "DOWN", [this] { editInspectorEffect(4); });
         for (auto* button : effectButtons)
             inspectorControls.addChildComponent(button);
-        inspectorControls.addChildComponent(inspectorOutput);
-        inspectorOutput.setName("Track output");
-        inspectorOutput.setTooltip("Track output");
-        inspectorOutput.addItem("Master", 1);
-        inspectorOutput.onChange = [this] {
-            if (!editingStopped() || inspectorContext != EditingArea::tracks
-                || inspectorOutput.getSelectedId() != 1)
-                return;
-            if (auto* track = actionTrack())
-            {
-                edit->getUndoManager().beginNewTransaction("Route track to Master");
-                track->getOutput().setOutputToDefaultDevice(false);
-                updateControls();
-            }
-        };
         button(trackCreationButtons, "+ Audio", [this] { addTrack(false); });
         button(trackCreationButtons, "+ MIDI", [this] { addTrack(true); });
         for (auto* control : trackCreationButtons)
@@ -1010,11 +973,11 @@ public:
             inspectorDivider.setBounds(area.removeFromRight(8));
             inspectorViewport.setBounds(inspector.getLocalBounds().withTrimmedTop(inspectorContext == EditingArea::tracks ? 66 : 110));
             const bool showTrackSends = inspectorContext == EditingArea::tracks && inspectorMasterSend.isVisible();
-            constexpr int sendRowHeight = 32;
+            constexpr int sendRowHeight = 32, mainSliderHeight = 48;
+            constexpr int mainControlsHeight = 2 * mainSliderHeight + LevelMeter::horizontalStereoHeight;
+            const int trackContentHeight = 584 + mainControlsHeight + (showTrackSends ? 3 * sendRowHeight : 0);
             inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
-                                      inspectorContext == EditingArea::tracks
-                                          ? 884 + (showTrackSends ? 3 * sendRowHeight : 0)
-                                          : 310);
+                                      inspectorContext == EditingArea::tracks ? trackContentHeight : 310);
             auto controls = inspectorControls.getLocalBounds().reduced(8);
             auto identity = controls.removeFromTop(32);
             colourInspectorButtons.front()->setBounds(identity.removeFromRight(62).reduced(2));
@@ -1032,10 +995,9 @@ public:
             }
             layoutRow({ trackInspectorToggles[0], trackInspectorToggles[1], trackInputButtons[1] },
                       trackControls.removeFromTop(38));
-            auto fader = trackControls.removeFromTop(120);
-            inspectorMeter.setBounds(fader.removeFromBottom(LevelMeter::horizontalHeight).reduced(2, 0));
-            inspectorVolume.setBounds(fader.withSizeKeepingCentre(fader.getWidth(), 36));
-            inspectorPan.setBounds(trackControls.removeFromTop(36));
+            inspectorVolume.setBounds(trackControls.removeFromTop(mainSliderHeight));
+            inspectorMeter.setBounds(trackControls.removeFromTop(LevelMeter::horizontalStereoHeight).reduced(2, 0));
+            inspectorPan.setBounds(trackControls.removeFromTop(mainSliderHeight));
             if (showTrackSends)
             {
                 inspectorMasterSend.setBounds(trackControls.removeFromTop(sendRowHeight).reduced(2));
@@ -1048,11 +1010,7 @@ public:
             inspectorEffects.setBounds(trackControls.removeFromTop(150).reduced(2));
             layoutRow({ effectButtons[0], effectButtons[1], effectButtons[2] }, trackControls.removeFromTop(36));
             layoutRow({ effectButtons[3], effectButtons[4] }, trackControls.removeFromTop(36));
-            for (auto* control : inspectorButtons)
-                control->setBounds(trackControls.removeFromTop(36).reduced(2));
-            heightInspectorButtons.front()->setBounds(trackControls.removeFromTop(36).reduced(2));
-            inspectorAutomation.setBounds(trackControls.removeFromTop(36).reduced(2));
-            inspectorOutput.setBounds(trackControls.removeFromTop(36).reduced(2));
+            layoutRow(inspectorButtons, trackControls.removeFromTop(36));
             clipMute.setBounds(controls.removeFromTop(32).reduced(2));
             auto midiControls = controls;
             inspectorVelocity.setBounds(midiControls.removeFromTop(36));
@@ -1127,6 +1085,7 @@ public:
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
     #include "../tests/Mx1B2.inc"
+    #include "../tests/Mx1B3A.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
@@ -9060,16 +9019,9 @@ private:
             control->setVisible(inspectorTrack != nullptr);
         inspectorMeter.setVisible(inspectorTrack != nullptr);
         inspectorMeterTrack = inspectorTrack ? inspectorTrack->itemID : te::EditItemID{};
-        if (inspectorTrack)
-        {
-            const auto found = meters.find(inspectorTrack->itemID);
-            const auto reading = found != meters.end() ? found->second->reading : MeterReading{};
-            if (reading != inspectorMeter.reading.front())
-            {
-                inspectorMeter.reading.front() = reading;
-                inspectorMeter.repaint();
-            }
-        }
+        const auto meter = meters.find(inspectorMeterTrack);
+        inspectorMeter.setReading(meter != meters.end() && meter->second->source != nullptr
+            ? meter->second->trackStereo : std::array<MeterReading, 2>{});
         auto* volume = inspectorTrack ? audioRouting::fader(*inspectorTrack) : nullptr;
         for (auto* control : { &inspectorVolume, &inspectorPan })
         {
@@ -9162,18 +9114,6 @@ private:
             if (!slider.isMouseButtonDown())
                 slider.setValue(gains[index], ju::dontSendNotification);
         }
-        auto* height = static_cast<ju::Button*>(heightInspectorButtons.front());
-        height->setVisible(inspectorTrack && !drumMaster::isLane(*inspectorTrack));
-        height->setEnabled(canEditInspector);
-        height->setButtonText(heightForTrack(inspectorTrack) > 44 ? "MAX HEIGHT" : "MIN HEIGHT");
-        inspectorAutomation.setVisible(volume != nullptr);
-        inspectorAutomation.setEnabled(canEditInspector);
-        if (inspectorTrack)
-        {
-            auto* parameter = inspectorTrack->getCurrentlyShownAutoParam();
-            const auto id = parameter ? parameter->paramID : ju::String();
-            inspectorAutomation.setSelectedId(id == "volume" ? 1 : id == "pan" ? 2 : 0, ju::dontSendNotification);
-        }
         eqBypass.setVisible(inspectorTrack != nullptr);
         eqBypass.setEnabled(liveInspector && eq != nullptr);
         eqBypass.setToggleState(eq && !eq->isEnabled(), ju::dontSendNotification);
@@ -9201,19 +9141,6 @@ private:
                 inspectorEffects.selectRow(static_cast<int>(std::distance(effects.begin(), selected)), true);
             effectButtons.front()->setEnabled(canEditInspector && (effects.size() < 8 || canInsertInstrument(*inspectorTrack)));
             effectButtons[2]->setEnabled(liveInspector && selected != effects.end());
-        }
-        inspectorOutput.setVisible(inspectorTrack != nullptr);
-        inspectorOutput.setEnabled(canEditInspector && !isDrum);
-        if (inspectorTrack)
-        {
-            const auto route = trackOutput(*inspectorTrack);
-            if (!route.track.isValid() && (route.device.isEmpty()
-                || route.device == te::DeviceManager::getDefaultAudioOutDeviceName(false)))
-                inspectorOutput.setSelectedId(1, ju::dontSendNotification);
-            else if (auto* destination = trackForID(route.track))
-                inspectorOutput.setText(destination->getName(), ju::dontSendNotification);
-            else
-                inspectorOutput.setText(route.device, ju::dontSendNotification);
         }
         const auto canLoop = inspectorClip && canControlLoop(*inspectorClip);
         clipLoop.setVisible(canLoop);
@@ -9461,7 +9388,7 @@ private:
     std::vector<ju::Component*> effectButtons;
     ju::Component inspectorControls;
     ju::Viewport inspectorViewport;
-    LevelMeter inspectorMeter { "Track peak", false };
+    LevelMeter inspectorMeter { "Track peak", false, 2 };
     te::EditItemID inspectorMeterTrack;
     ju::Label inspectorName, inspectorLoopCount;
     std::unique_ptr<ju::TextButton> drumKitButton;
@@ -9471,12 +9398,11 @@ private:
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
     ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;
-    ju::ComboBox inspectorOutput, inspectorAutomation;
     EffectParameterStyle inspectorParameterStyle;
     std::array<ParameterSlider, 3> inspectorEQ;
     ju::TextButton inspectorMasterSend;
     std::array<ParameterSlider, 2> inspectorSends;
-    std::vector<ju::Component*> trackInputButtons, heightInspectorButtons, colourInspectorButtons;
+    std::vector<ju::Component*> trackInputButtons, colourInspectorButtons;
     std::vector<ju::Component*> trackInspectorToggles;
     ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
     ParameterSlider inspectorVelocity, inspectorTranspose;

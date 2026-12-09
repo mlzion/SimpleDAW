@@ -71,8 +71,12 @@ class LevelMeter final : public ju::Component
 public:
     static constexpr int barThickness = 18;
     static constexpr int horizontalHeight = barThickness + 33;
+    static constexpr int stereoBarThickness = 24;
+    static constexpr int stereoLaneGap = 4;
+    static constexpr int horizontalStereoHeight = 2 * (stereoBarThickness + 15) + stereoLaneGap + 14 + 4;
 
-    LevelMeter(ju::String title, bool verticalIn) : label(std::move(title)), vertical(verticalIn)
+    LevelMeter(ju::String title, bool verticalIn, int channelCount = 1)
+        : channels(channelCount), label(std::move(title)), vertical(verticalIn)
     {
         setTitle(label);
         setDescription("Peak level in dBFS. Click to reset peak and overload.");
@@ -109,11 +113,19 @@ public:
         }
         else
         {
-            const auto& channel = reading.front();
-            g.drawFittedText(label + "   " + channel.peakText() + " dBFS", area.removeFromTop(15),
-                             ju::Justification::centredLeft, 1);
             const auto labels = area.removeFromBottom(14);
-            channel.paint(g, area.withSizeKeepingCentre(area.getWidth(), ju::jmin(barThickness, area.getHeight())), false);
+            const bool stereo = channels == 2;
+            for (int ch = 0; ch < channels; ++ch)
+            {
+                const auto& channel = reading[static_cast<size_t>(ch)];
+                const ju::String caption = stereo ? (ch == 0 ? "L" : "R") : label;
+                g.setColour(channel.overload ? ju::Colours::salmon : ju::Colours::white);
+                g.drawFittedText(caption + "   " + channel.peakText() + " dBFS", area.removeFromTop(15),
+                                 ju::Justification::centredLeft, 1);
+                channel.paint(g, area.removeFromTop(stereo ? stereoBarThickness : barThickness), false);
+                if (stereo && ch == 0)
+                    area.removeFromTop(stereoLaneGap);
+            }
             g.setColour(ju::Colours::white);
             for (const int db : { -60, -24, -12, 0 })
             {
@@ -121,6 +133,15 @@ public:
                 g.drawText(db == 0 ? "0 dBFS" : ju::String(db), ju::jlimit(labels.getX(), std::max(labels.getX(), labels.getRight() - 42), x - 15),
                            labels.getY(), 42, labels.getHeight(), ju::Justification::centredLeft);
             }
+        }
+    }
+
+    void setReading(const std::array<MeterReading, 2>& next)
+    {
+        if (next != reading)
+        {
+            reading = next;
+            repaint();
         }
     }
 

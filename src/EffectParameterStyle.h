@@ -31,9 +31,10 @@ public:
             g.drawFittedText(slider.getName(), labelBounds, ju::Justification::centredLeft, 1, 0.65f);
         }
 
+        const auto thickness = static_cast<int>(slider.getProperties().getWithDefault("horizontalBarThickness", 24));
         const auto bar = bounds.toFloat().withSizeKeepingCentre(
             static_cast<float>(vertical ? ju::jmin(width, 28) : width),
-            static_cast<float>(vertical ? height : ju::jmin(height, 24)));
+            static_cast<float>(vertical ? height : ju::jmin(height, thickness)));
         if (bar.isEmpty())
             return;
         const auto run = [bar, vertical](float start, float length, float inset) {

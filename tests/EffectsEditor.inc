@@ -92,7 +92,7 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && presetGroup.getY() == headerY && editor.bypass.getY() == headerY
             && editor.closeButton.getY() == headerY;
     };
-    if (!check(headerIsAligned() && gui.inspectorMeter.getHeight() == LevelMeter::horizontalHeight
+    if (!check(headerIsAligned() && gui.inspectorMeter.getHeight() == LevelMeter::horizontalStereoHeight
             && gui.inspectorVolume.getSliderStyle() == ju::Slider::LinearHorizontal
             && gui.inspectorGain.getSliderStyle() == ju::Slider::LinearHorizontal,
                "CB1 centered header, standardized Inspector meter and horizontal Track/Item controls"))
