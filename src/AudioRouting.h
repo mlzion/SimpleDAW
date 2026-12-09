@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <mutex>
+
 namespace audioRouting
 {
 enum class Bus { fx1 = 0, fx2 };
@@ -11,6 +13,7 @@ const ju::Identifier returnProperty { "simpleDawFxReturn" };
 const ju::Identifier internalProperty { "simpleDawRoutingPlugin" };
 constexpr auto directRole = 3;
 constexpr auto returnRole = 4;
+constexpr auto auditionRole = 5;
 
 inline int busRole(Bus bus) { return static_cast<int>(bus) + 1; }
 
@@ -41,7 +44,7 @@ inline te::VolumeAndPanPlugin* fader(te::AudioTrack& track)
 }
 
 template<typename PluginType>
-PluginType* routingPlugin(te::AudioTrack& track, int role)
+PluginType* routingPlugin(te::Track& track, int role)
 {
     for (auto* plugin : track.pluginList)
         if (static_cast<int>(plugin->state.getProperty(internalProperty, 0)) == role)
@@ -65,6 +68,117 @@ inline ju::ValueTree pluginState(const char* type, int role)
     return state;
 }
 
+// Each graph instance reads the same edit-local audition selection. Plugin
+// creation can share it across duplicated tracks and graph rebuilds without
+// writing audition state to the project. Processing reads an atomic selection.
+class BusSoloGate final : public te::Plugin
+{
+public:
+    static constexpr auto xmlTypeName = "simpleDawBusSoloGate";
+
+    explicit BusSoloGate(te::PluginCreationInfo info)
+        : Plugin(info), solo(sharedSelection(edit)),
+          bus(static_cast<int>(state.getProperty(internalProperty, auditionRole)) - auditionRole)
+    {
+    }
+
+    ~BusSoloGate() override { notifyListenersOfDeletion(); }
+
+    ju::String getName() const override { return "FX Bus Solo Gate"; }
+    ju::String getSelectableDescription() override { return getName(); }
+    ju::String getPluginType() override { return xmlTypeName; }
+    int getNumOutputChannelsGivenInputs(int channels) override { return channels; }
+    bool canBeAddedToClip() override { return false; }
+    bool canBeAddedToRack() override { return false; }
+    bool canBeAddedToMaster() override { return false; }
+    bool canBeMoved() override { return false; }
+    bool canBeDisabled() override { return false; }
+    bool shouldMeasureCpuUsage() const noexcept override { return false; }
+
+    void initialise(const te::PluginInitialisationInfo& info) override
+    {
+        initialiseWithoutStopping(info);
+        gain.reset(info.sampleRate, 0.01);
+        gain.setCurrentAndTargetValue(targetGain());
+    }
+
+    void initialiseWithoutStopping(const te::PluginInitialisationInfo&) override
+    {
+        auto* owner = getOwnerTrack();
+        auto* output = owner ? te::getTrackOutput(*owner) : nullptr;
+        // Leave track-to-track and submix inputs running. The gate on their
+        // destination handles the direct output after its own sends.
+        const bool isExit = output && !output->getDestinationTrack() && !owner->isPartOfSubmix();
+        terminal.store(isExit, std::memory_order_relaxed);
+    }
+
+    void deinitialise() override {}
+    void restorePluginStateFromValueTree(const ju::ValueTree&) override {}
+
+    void applyToBuffer(const te::PluginRenderContext& context) override
+    {
+        if (!context.destBuffer || context.bufferNumSamples == 0)
+            return;
+
+        gain.setTargetValue(targetGain());
+        if (!gain.isSmoothing() && gain.getCurrentValue() == 1.0f)
+            return;
+
+        auto block = ju::dsp::AudioBlock<float>(*context.destBuffer).getSubBlock(
+            static_cast<size_t>(context.bufferStartSample), static_cast<size_t>(context.bufferNumSamples));
+        block.multiplyBy(gain);
+    }
+
+    void select(bool enabled)
+    {
+        if (enabled)
+            solo->store(bus);
+        else
+        {
+            auto current = bus;
+            solo->compare_exchange_strong(current, 0);
+        }
+    }
+
+    bool isSelected() const { return solo->load() == bus; }
+
+private:
+    static std::shared_ptr<std::atomic<int>> sharedSelection(te::Edit& edit)
+    {
+        static std::mutex mutex;
+        static std::map<te::Edit*, std::weak_ptr<std::atomic<int>>> selections;
+        const std::scoped_lock lock(mutex);
+        std::erase_if(selections, [](const auto& entry) { return entry.second.expired(); });
+        auto& selection = selections[&edit];
+        if (auto existing = selection.lock())
+            return existing;
+        auto created = std::make_shared<std::atomic<int>>(0);
+        selection = created;
+        return created;
+    }
+
+    float targetGain() const
+    {
+        // An actual project render must use the underlying mix.
+        if (!terminal.load(std::memory_order_relaxed) || edit.isRendering())
+            return 1.0f;
+        const auto selected = solo->load();
+        return selected == 0 || selected == bus ? 1.0f : 0.0f;
+    }
+
+    static_assert(std::atomic<int>::is_always_lock_free && std::atomic<bool>::is_always_lock_free);
+    const std::shared_ptr<std::atomic<int>> solo;
+    const int bus;
+    std::atomic<bool> terminal { false };
+    ju::SmoothedValue<float> gain;
+};
+
+inline bool prepareAuditionGate(te::Track& track, int role)
+{
+    return routingPlugin<BusSoloGate>(track, role)
+        || track.pluginList.insertPlugin(pluginState(BusSoloGate::xmlTypeName, role), -1) != nullptr;
+}
+
 inline bool prepareSource(te::AudioTrack& track)
 {
     if (isReturn(track) || drumMaster::isLane(track))
@@ -86,15 +200,16 @@ inline bool prepareSource(te::AudioTrack& track)
             return false;
     }
 
-    if (routingPlugin<te::VolumeAndPanPlugin>(track, directRole))
-        return true;
-
-    // Explicit linear center gives unity on both channels independent of the
-    // edit's pan law. Fader position zero is native exact zero gain.
-    auto state = pluginState(te::VolumeAndPanPlugin::xmlTypeName, directRole);
-    state.setProperty(te::IDs::panLaw, static_cast<int>(te::PanLawLinear), nullptr);
-    state.setProperty(te::IDs::ignoreVca, true, nullptr);
-    return track.pluginList.insertPlugin(state, -1) != nullptr;
+    if (!routingPlugin<te::VolumeAndPanPlugin>(track, directRole))
+    {
+        // Linear center gives unity independent of the edit's pan law.
+        auto state = pluginState(te::VolumeAndPanPlugin::xmlTypeName, directRole);
+        state.setProperty(te::IDs::panLaw, static_cast<int>(te::PanLawLinear), nullptr);
+        state.setProperty(te::IDs::ignoreVca, true, nullptr);
+        if (!track.pluginList.insertPlugin(state, -1))
+            return false;
+    }
+    return prepareAuditionGate(track, auditionRole);
 }
 
 inline bool prepare(te::Edit& edit)
@@ -138,10 +253,35 @@ inline bool prepare(te::Edit& edit)
         edit.setAuxBusName(number, name);
     }
 
+    for (auto bus : buses)
+        if (auto* track = returnTrack(edit, bus); !track || !prepareAuditionGate(*track, auditionRole + busRole(bus)))
+            return false;
+    for (auto* track : te::getTracksOfType<te::FolderTrack>(edit, true))
+        if (track->isSubmixFolder() && !prepareAuditionGate(*track, auditionRole))
+            return false;
     for (auto* track : arrangementTracks(edit))
         if (!prepareSource(*track))
             return false;
     return true;
+}
+
+inline bool setBusSolo(te::Edit& edit, Bus bus, bool enabled)
+{
+    if (auto* track = returnTrack(edit, bus))
+        if (auto* gate = routingPlugin<BusSoloGate>(*track, auditionRole + busRole(bus)))
+        {
+            gate->select(enabled);
+            return true;
+        }
+    return false;
+}
+
+inline bool isBusSoloed(te::Edit& edit, Bus bus)
+{
+    if (auto* track = returnTrack(edit, bus))
+        if (auto* gate = routingPlugin<BusSoloGate>(*track, auditionRole + busRole(bus)))
+            return gate->isSelected();
+    return false;
 }
 
 inline bool setSendLevel(te::AudioTrack& track, Bus bus, float db)

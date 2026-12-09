@@ -1194,6 +1194,7 @@ public:
             audioStartup->watch();
 #endif
         engine->getPluginManager().createBuiltInType<drumMaster::Sampler>();
+        engine->getPluginManager().createBuiltInType<audioRouting::BusSoloGate>();
         engine->getPluginManager().createBuiltInType<batch2::Equaliser>();
         engine->getPluginManager().createBuiltInType<batch2::Limiter>();
         engine->getPluginManager().createBuiltInType<batch2::NoiseGate>();

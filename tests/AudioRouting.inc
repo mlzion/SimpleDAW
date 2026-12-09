@@ -145,6 +145,99 @@ bool testAudioRouting(te::Engine& engine)
             return false;
     }
 
+    // Distinct return gains make it possible to detect a leaking return or a
+    // pre-effects tap. Keep source solo and the other track's send active.
+    auto returnEffect = te::VolumeAndPanPlugin::create();
+    returnEffect.setProperty(te::IDs::volume, te::decibelsToVolumeFaderPosition(-6.0f), nullptr);
+    returnEffect.setProperty(te::IDs::panLaw, static_cast<int>(te::PanLawLinear), nullptr);
+    auto fx1Effect = fx1->pluginList.insertPlugin(returnEffect, 1);
+    if (!fx1Effect)
+        return false;
+    setSendLevel(source, Bus::fx1, 0.0f);
+    setSendLevel(source, Bus::fx2, -12.0f);
+    setSendLevel(other, Bus::fx1, 6.0f);
+    setMasterSend(other, false);
+    const auto fx1Gain = te::dbToGain(-6.0f);
+    const auto fx2Gain = te::dbToGain(-12.0f);
+    {
+        RoutingTestPlayer graph(*edit);
+        const auto settled = [&] { graph.peaks(12); return graph.peaks(); };
+        if (!check(matches(settled(), baseline, 1.0f + fx1Gain + fx2Gain),
+                   "bus solo fixture has dry audio and both returns"))
+            return false;
+        const auto normalState = edit->state.createCopy();
+        if (!check(setBusSolo(*edit, Bus::fx1, true) && isBusSoloed(*edit, Bus::fx1)
+                      && matches(settled(), baseline, fx1Gain) && graph.isContinuous(),
+                      "FX1 solo auditions its processed return only and honours source solo")
+            || !check(setBusSolo(*edit, Bus::fx2, true) && !isBusSoloed(*edit, Bus::fx1)
+                      && setBusSolo(*edit, Bus::fx1, false) && isBusSoloed(*edit, Bus::fx2)
+                      && matches(settled(), baseline, fx2Gain) && graph.isContinuous(),
+                      "switch directly to FX2 and ignore release of the previous bus")
+            || !check(edit->state.isEquivalentTo(normalState),
+                      "bus solo leaves saved routing, levels and mute/solo states intact")
+            || !check(setBusSolo(*edit, Bus::fx2, false) && !isBusSoloed(*edit, Bus::fx2)
+                      && matches(settled(), baseline, 1.0f + fx1Gain + fx2Gain) && graph.isContinuous(),
+                      "releasing bus solo restores dry audio and both returns"))
+            return false;
+
+        fx1->setMute(true);
+        if (!check(setBusSolo(*edit, Bus::fx1, true) && silent(settled()) && fx1->isMuted(false),
+                   "audition respects mute on the selected return"))
+            return false;
+        fx1->setMute(false);
+        source.setMute(true);
+        if (!check(silent(settled()) && source.isMuted(false), "audition respects upstream source mute"))
+            return false;
+        source.setMute(false);
+        setBusSolo(*edit, Bus::fx1, false);
+    }
+
+    setSendLevel(other, Bus::fx1, -100.0f);
+    setMasterSend(other, true);
+    source.setSolo(false);
+    {
+        RoutingTestPlayer graph(*edit);
+        graph.peaks(12);
+        if (!check(graph.peaks()[0] > baseline[0] * (1.0f + fx1Gain + fx2Gain) + 0.01f,
+                   "unrelated track contributes direct audio before audition"))
+            return false;
+        if (!check(setBusSolo(*edit, Bus::fx2, true), "select FX2 with an unrelated track playing"))
+            return false;
+        graph.peaks(12);
+        if (!check(matches(graph.peaks(), baseline, fx2Gain) && setBusSolo(*edit, Bus::fx2, false),
+                   "FX2 solo suppresses an unrelated track's direct audio"))
+            return false;
+    }
+    // Establish an FX2-only reference using the existing mute and Master
+    // Send controls, with the second track feeding the FX2 sender.
+    source.setSolo(true);
+    other.getOutput().setOutputToTrack(&source);
+    fx1->setMute(true);
+    setMasterSend(source, false);
+    std::array<float, 2> summedReturn {};
+    {
+        RoutingTestPlayer graph(*edit);
+        graph.peaks(12);
+        summedReturn = graph.peaks();
+    }
+    if (!check(summedReturn[0] > baseline[0] * fx2Gain + 0.01f,
+               "routed input contributes to the sending track"))
+        return false;
+    fx1->setMute(false);
+    setMasterSend(source, true);
+    {
+        RoutingTestPlayer graph(*edit);
+        const auto settled = [&] { graph.peaks(12); return graph.peaks(); };
+        if (!check(setBusSolo(*edit, Bus::fx2, true) && matches(settled(), summedReturn)
+                   && graph.isContinuous(), "bus solo retains routed upstream inputs")
+            || !check(setBusSolo(*edit, Bus::fx2, false), "release the routed-input audition"))
+            return false;
+    }
+    other.getOutput().setOutputToDefaultDevice(false);
+    setSendLevel(source, Bus::fx1, -100.0f);
+    fx1Effect->removeFromParent();
+    fx1Effect = nullptr;
+
     source.setSolo(false);
     other.setMute(true);
     setMasterSend(source, false);
@@ -202,6 +295,8 @@ bool testAudioRouting(te::Engine& engine)
     const auto sourceID = source.itemID;
     const auto fx1ID = fx1->itemID;
     const auto fx2ID = fx2->itemID;
+    if (!setBusSolo(*edit, Bus::fx1, true))
+        return false;
     if (!te::EditFileOperations(*edit).save(false, true, false))
         return false;
     pattern = nullptr;
@@ -218,6 +313,7 @@ bool testAudioRouting(te::Engine& engine)
     auto* restoredGate = routingPlugin<te::VolumeAndPanPlugin>(*restored, directRole);
     return check(restoredFx1->itemID == fx1ID && restoredFx2->itemID == fx2ID
                  && restoredSend && std::abs(restoredSend->getGainDb()) < 0.0001f
-                 && restoredGate && restoredGate->getSliderPos() == 0.0f,
-                 "save/reopen preserves return identities and routing gains");
+                 && restoredGate && restoredGate->getSliderPos() == 0.0f
+                 && !isBusSoloed(*edit, Bus::fx1) && !isBusSoloed(*edit, Bus::fx2),
+                 "save/reopen preserves the mix and clears transient bus solo");
 }
