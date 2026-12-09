@@ -1162,6 +1162,7 @@ public:
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
+            || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
         auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
         auto behaviour = std::make_unique<SimpleDawEngineBehaviour>(testing);
@@ -1200,6 +1201,12 @@ public:
                     && MainGui::testProjectPreferences(*engine) && MainGui::testWf2Corrective(*engine);
             else if (command == "--direct-editing-test")
                 passed = MainGui::testDirectEditing(*engine);
+            else if (command == "--mixer-b1-test")
+                passed = MainGui::testMixerB1(*engine);
+            else if (command == "--mixer-b2-test")
+                passed = MainGui::testMixerB2(*engine);
+            else if (command == "--mixer-b3-test")
+                passed = MainGui::testMixerB3(*engine);
             else if (command == "--drum-grid-test")
                 passed = MainGui::testDrumGrid(*engine);
             else if (command == "--drum-master-test")

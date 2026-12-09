@@ -1,8 +1,12 @@
 # SimpleDAW Master Development Roadmap
 
+## v0.26.6 — MX0 Mixer Foundation (OWNER ACCEPTED)
+
+Accepted application `3edfe88add787d9d5c795a0e594512d117a95a58`. Owner authorized integration into main with explicit outstanding qualification; formal Level 3 publication remains pending. General cosmetic cleanup deferred. Next: v0.26.7 MX1 Bus Inspector, FX sends/returns and Master processing. [Closure](MX0-Closure.md).
+
 ## Owner review summary — Workflow 2.0
 
-Accepted baseline v0.26.4 remains unchanged. Recovery precedes all engineering. Owner-approved order: MX0 Mixer integration → track management and editing → automation recording/editing/playback → finished song export → integrated production workflow qualification → resume 4OSC, VST3 and other enhancements. 4OSC v0.26.5 is suspended, PR #55 retained. Windows qualification deferred. Exact future version assignments and phase boundaries require owner review.
+MX0 owner acceptance supersedes the v0.26.4 development baseline upon integration. Owner-approved order: MX0 Mixer integration → track management and editing → automation recording/editing/playback → finished song export → integrated production workflow qualification → resume 4OSC, VST3 and other enhancements. 4OSC v0.26.5 is suspended, PR #55 retained. Windows qualification deferred. Exact future version assignments and phase boundaries require owner review.
 
 ## Historical milestone planning (superseded sequence)
 
@@ -40,7 +44,7 @@ Additional effects, external MIDI and shelved experiments stay visible in the [F
 - **Acceptance:** Verify synth creation, switching and removal, playing and recording through existing hybrid MIDI, project save/reopen and offline export, factory and user preset round trips, stereo/clipping indication and a mixed SoundFont/synth/native-effects regression. Qualify supported controller response separately from capture. Record limits for physical aftertouch and platform hardware. Deliver source-paired package, checksums and owner checklist.
 - **Boundary:** This phase ends with the dedicated synth and editor refinements. WF3C, VST3, library curation and performance optimization have their own milestones.
 
-## v0.26.6 proposed — WF3C MIDI Expression and controller overdubbing
+## WF3C MIDI Expression and controller overdubbing — deferred, version TBD
 
 - **Approved direction:** Piano Roll Notes and interchangeable full-workspace Expression views. Select pitch bend, CC1, CC11, CC64, channel pressure or poly pressure. Draw/freehand, select, move, modify and delete events with existing musical-editor interactions. Expression is clip-owned and independent of instrument. Parameter automation is track-owned. [Master Design](specifications/wf3-soundfont-player.md#wf3c-midi-performance-and-expression-editing)
 - **Recording:** Capture the selected controller while existing notes play. Preserve notes and other event types. Provide per-pass Undo and independent expression recording. Approve replacement/merge, loop passes and boundary behavior, clone propagation, poly-pressure note association and on-screen capture before implementation. Confirm event interpolation, snapping and change ordering where those affect audible playback.

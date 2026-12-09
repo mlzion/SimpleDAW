@@ -1,0 +1,789 @@
+// SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+    struct MixerStrip final : ju::Component
+    {
+        static constexpr int width = 156;
+        enum Kind { track, master, unavailable };
+
+        enum Control { mute, solo };
+        enum Parameter { gain, balance, lowEQ, midEQ, highEQ };
+        static constexpr float floorDb = -60.0f, ceilingDb = 6.0f;
+
+        struct StripSlider final : ju::Slider
+        {
+            explicit StripSlider(MixerStrip& stripIn) : strip(stripIn) {}
+
+            void mouseDown(const ju::MouseEvent& event) override
+            {
+                if (event.mods.isPopupMenu())
+                    strip.mouseDown(event);
+                if (!event.mods.isPopupMenu())
+                    ju::Slider::mouseDown(event);
+            }
+
+            void mouseDoubleClick(const ju::MouseEvent& event) override
+            {
+                if (!event.mods.isPopupMenu())
+                    ju::Slider::mouseDoubleClick(event);
+            }
+
+            void mouseWheelMove(const ju::MouseEvent& event, const ju::MouseWheelDetails& wheel) override
+            {
+                strip.mouseWheelMove(event, wheel);
+            }
+
+            MixerStrip& strip;
+        };
+
+        struct StripButton final : ju::TextButton
+        {
+            explicit StripButton(MixerStrip& stripIn) : strip(stripIn) {}
+
+            void mouseDown(const ju::MouseEvent& event) override
+            {
+                if (event.mods.isPopupMenu())
+                    strip.mouseDown(event);
+                else
+                    ju::TextButton::mouseDown(event);
+            }
+
+            void mouseUp(const ju::MouseEvent& event) override
+            {
+                if (!event.mods.isPopupMenu())
+                    ju::TextButton::mouseUp(event);
+            }
+
+            MixerStrip& strip;
+        };
+
+        struct StripMeter final : ju::Component
+        {
+            explicit StripMeter(MixerStrip& stripIn) : strip(stripIn)
+            {
+                setTitle("Left and right output level");
+                setDescription("Stereo peak level in dBFS. Click to reset peak and overload.");
+            }
+
+            void setReading(const std::array<MeterReading, 2>& next)
+            {
+                if (next != reading)
+                {
+                    reading = next;
+                    repaint();
+                }
+            }
+
+            void paint(ju::Graphics& g) override
+            {
+                auto area = getLocalBounds().reduced(2, 0);
+                g.setFont(ju::FontOptions(11.0f));
+                for (size_t ch = 0; ch < reading.size(); ++ch)
+                {
+                    auto lane = area.removeFromLeft(ch == 0 ? area.getWidth() / 2 : area.getWidth()).reduced(1, 0);
+                    const auto label = lane.removeFromBottom(12);
+                    const auto& channel = reading[ch];
+                    channel.paint(g, lane, true);
+                    g.setColour(channel.overload ? ju::Colours::salmon : ju::Colours::white);
+                    g.drawText(ch == 0 ? "L" : "R", label, ju::Justification::centred);
+                    if (!lane.isEmpty() && channel.peak > -60.0f)
+                    {
+                        const int peakY = ju::jlimit(lane.getY(), lane.getBottom() - 1, lane.getBottom()
+                            - ju::roundToInt(MeterReading::position(channel.peak) * lane.getHeight()));
+                        g.fillRect(lane.getX(), peakY, lane.getWidth(), 1);
+                    }
+                }
+            }
+
+            void mouseDown(const ju::MouseEvent& event) override
+            {
+                if (event.mods.isPopupMenu())
+                    strip.mouseDown(event);
+                else if (event.mods.isLeftButtonDown())
+                    strip.owner.resetMixerPeak(strip);
+            }
+
+            MixerStrip& strip;
+            std::array<MeterReading, 2> reading;
+        };
+
+        MixerStrip(MainGui& gui, Kind kindIn, te::EditItemID trackID = {})
+            : owner(gui), kind(kindIn), id(trackID)
+        {
+            if (kind == unavailable)
+            {
+                setEnabled(false);
+                setInterceptsMouseClicks(false, false);
+                return;
+            }
+
+            addAndMakeVisible(level);
+            volume.setName(kind == master ? "Master volume" : "Track volume");
+            volume.setSliderStyle(ju::Slider::LinearVertical);
+            volume.setRange(floorDb, ceilingDb, 0.1);
+            volume.setSkewFactorFromMidPoint(-12);
+            volume.setSliderSnapsToMousePosition(false);
+            volume.setTextValueSuffix(" dB");
+            pan.setName("Pan");
+            pan.setSliderStyle(ju::Slider::LinearHorizontal);
+            pan.setRange(-100.0, 100.0, 1.0);
+            const auto setup = [this](StripSlider& slider, Parameter parameter) {
+                slider.setScrollWheelEnabled(false);
+                slider.setPopupMenuEnabled(false);
+                slider.setDoubleClickReturnValue(true, 0);
+                slider.setPopupDisplayEnabled(true, false, &owner);
+                slider.setWantsKeyboardFocus(false);
+                slider.setLookAndFeel(&owner.mixerParameterStyle);
+                slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff44bddb));
+                slider.setTitle(slider.getName());
+                slider.setTooltip(slider.getName());
+                addAndMakeVisible(slider);
+                owner.configureLiveSlider(slider);
+                const auto begin = slider.onDragStart;
+                const auto end = slider.onDragEnd;
+                slider.onDragStart = [this, parameter, begin] {
+                    begin();
+                    owner.beginMixerParameter(*this, parameter);
+                };
+                slider.onDragEnd = [this, end] {
+                    end();
+                    owner.mixerGestureValues.clear();
+                };
+                slider.onValueChange = [this, parameter] { owner.changeMixerParameter(*this, parameter); };
+            };
+            pan.setTextBoxStyle(ju::Slider::TextBoxRight, true, 38, 20);
+            pan.getProperties().set("drawParameterTitle", true);
+            volume.setTextBoxStyle(ju::Slider::TextBoxBelow, true, 64, 20);
+            setup(volume, gain);
+            setup(pan, balance);
+
+            if (kind == track)
+            {
+                constexpr const char* bands[] { "Low", "Mid", "High" };
+                for (size_t band = 0; band < eq.size(); ++band)
+                {
+                    auto& slider = eq[band];
+                    slider.setName(bands[band]);
+                    slider.setSliderStyle(ju::Slider::LinearHorizontal);
+                    slider.setRange(trackEQMin, trackEQMax, 0.1);
+                    slider.setTextBoxStyle(ju::Slider::TextBoxRight, true, 45, 20);
+                    slider.setTextValueSuffix(" dB");
+                    slider.getProperties().set("drawParameterTitle", true);
+                    setup(slider, static_cast<Parameter>(lowEQ + band));
+                }
+                constexpr const char* names[] { "Mute", "Solo" };
+                for (size_t i = 0; i < controls.size(); ++i)
+                {
+                    controls[i].setButtonText(names[i]);
+                    controls[i].setWantsKeyboardFocus(false);
+                    controls[i].setColour(ju::TextButton::buttonOnColourId, ju::Colour(0xff327498));
+                    addAndMakeVisible(controls[i]);
+                }
+                controls[mute].onClick = [this] { owner.changeMixerSwitch(*this, mute); };
+                controls[solo].onClick = [this] { owner.changeMixerSwitch(*this, solo); };
+            }
+        }
+
+        ~MixerStrip() override
+        {
+            for (auto* slider : { &volume, &pan, &eq[0], &eq[1], &eq[2] })
+            {
+                slider->onDragEnd = nullptr;
+                slider->setLookAndFeel(nullptr);
+            }
+        }
+
+        StripSlider& slider(Parameter parameter)
+        {
+            if (parameter == gain)
+                return volume;
+            if (parameter == balance)
+                return pan;
+            return eq[static_cast<size_t>(parameter - lowEQ)];
+        }
+
+        void mouseDown(const ju::MouseEvent& event) override
+        {
+            if (kind == track && (event.mods.isLeftButtonDown() || event.mods.isRightButtonDown()))
+                owner.selectMixerTrack(id, event.mods.isPopupMenu());
+        }
+
+        void mouseWheelMove(const ju::MouseEvent& event, const ju::MouseWheelDetails& wheel) override
+        {
+            owner.mixerViewport.mouseWheelMove(event, wheel);
+        }
+
+        void resized() override
+        {
+            if (kind == unavailable)
+                return;
+
+            const bool compact = getHeight() + markerHeight < 225;
+            const bool shortFader = getHeight() < 195;
+            auto bounds = getLocalBounds().reduced(compact ? 5 : 7);
+            bounds.removeFromTop(compact ? 30 : 34);
+            if (kind == track)
+            {
+                const int rowHeight = shortFader ? 14 : compact ? 16 : 29;
+                for (auto& band : eq)
+                    band.setBounds(bounds.removeFromTop(rowHeight).reduced(2, 1));
+                for (auto& send : sendAreas)
+                    send = bounds.removeFromTop(rowHeight).reduced(2, 1);
+                auto buttons = bounds.removeFromBottom(shortFader ? 24 : compact ? 28 : 36);
+                controls[mute].setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2));
+                controls[solo].setBounds(buttons.reduced(2));
+            }
+            pan.setBounds(bounds.removeFromTop(compact ? 22 : 29).reduced(2, 1));
+            bounds.reduce(4, shortFader ? 0 : 2);
+            level.setBounds(bounds.removeFromRight(52));
+            volume.setBounds(bounds);
+            const int valueHeight = shortFader ? 14 : 20;
+            if (volume.getTextBoxHeight() != valueHeight)
+                volume.setTextBoxStyle(ju::Slider::TextBoxBelow, true, 64, valueHeight);
+        }
+
+        void paint(ju::Graphics& g) override
+        {
+            g.fillAll(selected ? ju::Colour(0xff273e50) : ju::Colour(0xff25282c));
+            g.setColour(ju::Colour(0xff101113));
+            g.fillRect(getWidth() - 1, 0, 1, getHeight());
+            g.setColour(colour);
+            g.fillRect(0, 0, getWidth(), 4);
+            g.setColour(ju::Colours::white);
+            g.setFont(14.0f);
+            g.drawFittedText(name, 5, 6, getWidth() - 10, 17, ju::Justification::centredLeft, 1);
+            g.setFont(11.0f);
+            g.setColour(ju::Colours::lightgrey);
+            g.drawFittedText(detail, 5, 23, getWidth() - 10, 12, ju::Justification::centredLeft, 1);
+            if (selected)
+            {
+                g.setColour(ju::Colour(0xff44bddb));
+                g.drawRect(getLocalBounds().reduced(1), 2);
+            }
+            if (kind == track)
+            {
+                for (size_t i = 0; i < sendAreas.size(); ++i)
+                {
+                    auto row = sendAreas[i];
+                    g.setColour(ju::Colour(0xff9aa3aa));
+                    g.drawText(i == 0 ? "FX1" : "FX2", row.removeFromLeft(32), ju::Justification::centredLeft);
+                    g.drawText("-", row.removeFromRight(38), ju::Justification::centred);
+                    g.setColour(ju::Colour(0xff161d23));
+                    g.fillRect(row.reduced(2, 4));
+                    g.setColour(ju::Colour(0xff67818f));
+                    g.fillRoundedRectangle(row.reduced(3, 6).withWidth(9).toFloat(), 2.0f);
+                }
+            }
+        }
+
+        void setIdentity(const ju::String& nextName, const ju::String& nextDetail, ju::Colour nextColour)
+        {
+            if (name == nextName && detail == nextDetail && colour == nextColour)
+                return;
+            name = nextName;
+            detail = nextDetail;
+            colour = nextColour;
+            setTitle(name);
+            setDescription(detail);
+            repaint();
+        }
+
+        MainGui& owner;
+        const Kind kind;
+        const te::EditItemID id;
+        StripSlider volume { *this }, pan { *this };
+        StripMeter level { *this };
+        std::array<StripButton, 2> controls { StripButton(*this), StripButton(*this) };
+        std::array<StripSlider, 3> eq { StripSlider(*this), StripSlider(*this), StripSlider(*this) };
+        std::array<ju::Rectangle<int>, 2> sendAreas;
+        bool selected = false;
+        ju::String name, detail;
+        ju::Colour colour { 0xff666b73 };
+    };
+
+    struct MixerOverview final : ju::Component, private ju::ValueTree::Listener
+    {
+        explicit MixerOverview(MainGui& gui) : owner(gui) { setName("Arrangement overview"); }
+        ~MixerOverview() override { observe({}); }
+
+        void observe(const ju::ValueTree& next)
+        {
+            if (model == next)
+                return;
+            if (model.isValid())
+                model.removeListener(this);
+            model = next;
+            if (model.isValid())
+                model.addListener(this);
+            scrollY = 0;
+            flashing = false;
+            repaint();
+        }
+
+        static constexpr int rowHeight = 6, lineHeight = 3;
+
+        ju::Rectangle<int> segmentBounds(te::TimeRange range, int row) const
+        {
+            if (range.isEmpty())
+                return {};
+            const int start = owner.timeX(range.getStart());
+            const int end = owner.timeX(range.getEnd());
+            const int y = row * rowHeight - scrollY + (rowHeight - lineHeight) / 2;
+            return ju::Rectangle<int>(start, y, ju::jmax(1, end - start), lineHeight)
+                .getIntersection(getLocalBounds().withTrimmedLeft(headerWidth));
+        }
+
+        void refresh(bool changed)
+        {
+            observe(owner.panels.mixerOpen && owner.edit ? owner.edit->state : ju::ValueTree{});
+            const int nextScroll = ju::jlimit(0, maxScroll(), scrollY);
+            const auto nextWindow = owner.displayedWindow();
+            const int nextCursor = owner.timeX(owner.editCursor);
+            std::optional<int> nextPlayhead;
+            if (owner.edit && ((!owner.countInPending() && owner.edit->getTransport().isPlaying()) || owner.paused))
+                nextPlayhead = owner.timeX(owner.edit->getTransport().getPosition());
+            if (changed || flashing || nextScroll != scrollY || lastViewStart != owner.viewStart
+                || lastScale != owner.pixelsPerSecond || nextWindow != window
+                || nextCursor != cursor || nextPlayhead != playhead)
+            {
+                scrollY = nextScroll;
+                lastViewStart = owner.viewStart;
+                lastScale = owner.pixelsPerSecond;
+                window = nextWindow;
+                cursor = nextCursor;
+                playhead = nextPlayhead;
+                repaint();
+            }
+        }
+
+        void resized() override { refresh(true); }
+
+        void paint(ju::Graphics& g) override
+        {
+            g.fillAll(ju::Colour(0xff17191c));
+            flashing = false;
+            if (!owner.edit || !g.reduceClipRegion(getLocalBounds().withTrimmedLeft(headerWidth)))
+                return;
+
+            if (window)
+            {
+                const int left = owner.timeX(window->getStart());
+                const int right = owner.timeX(window->getEnd());
+                g.setColour(ju::Colour(0x504273aa));
+                g.fillRect(left, 0, right - left, getHeight());
+            }
+
+            const auto pulse = pulseBrightness(ju::Time::getMillisecondCounterHiRes());
+            const int rows = static_cast<int>(owner.mixerStrips.size());
+            const int endRow = std::min(rows, (scrollY + getHeight() + rowHeight - 1) / rowHeight);
+            for (int row = scrollY / rowHeight; row < endRow; ++row)
+            {
+                const auto& strip = *owner.mixerStrips[static_cast<size_t>(row)];
+                if (auto* track = owner.trackForID(strip.id))
+                {
+                    g.setColour(strip.selected ? strip.colour.withMultipliedBrightness(ju::jmap(pulse, 0.44f, 0.82f))
+                                               : strip.colour);
+                    for (auto* clip : track->getClips())
+                    {
+                        const auto segment = segmentBounds(clip->getPosition().time, row);
+                        if (!segment.isEmpty())
+                        {
+                            g.fillRect(segment);
+                            flashing |= strip.selected;
+                        }
+                    }
+                }
+            }
+
+            g.setColour(ju::Colours::white);
+            g.drawVerticalLine(cursor, 0.0f, static_cast<float>(getHeight()));
+            if (playhead)
+            {
+                g.setColour(owner.edit->getTransport().isRecording() ? ju::Colours::red : ju::Colours::limegreen);
+                g.drawVerticalLine(*playhead, 0.0f, static_cast<float>(getHeight()));
+            }
+        }
+
+        void mouseWheelMove(const ju::MouseEvent&, const ju::MouseWheelDetails& wheel) override
+        {
+            if (wheel.deltaX != 0.0f)
+                owner.scrollTime(-wheel.deltaX * owner.visibleSeconds());
+            const int next = ju::jlimit(0, maxScroll(), scrollY - ju::roundToInt(wheel.deltaY * 72.0f));
+            if (next != scrollY)
+            {
+                scrollY = next;
+                repaint();
+            }
+        }
+
+    private:
+        int maxScroll() const
+        {
+            return ju::jmax(0, static_cast<int>(owner.mixerStrips.size()) * rowHeight - getHeight());
+        }
+
+        void valueTreePropertyChanged(ju::ValueTree& tree, const ju::Identifier&) override
+        {
+            if (te::Clip::isClipState(tree))
+                repaint();
+        }
+
+        void valueTreeChildAdded(ju::ValueTree&, ju::ValueTree& child) override
+        {
+            if (te::Clip::isClipState(child))
+                repaint();
+        }
+
+        void valueTreeChildRemoved(ju::ValueTree&, ju::ValueTree& child, int) override
+        {
+            if (te::Clip::isClipState(child))
+                repaint();
+        }
+
+        MainGui& owner;
+        ju::ValueTree model;
+        double lastViewStart = 0.0, lastScale = 0.0;
+        int scrollY = 0, cursor = 0;
+        std::optional<int> playhead;
+        std::optional<te::TimeRange> window;
+        bool flashing = false;
+    };
+
+    void initializeMixer()
+    {
+        addChildComponent(mixerPanel);
+        mixerPanel.setName("Mixer workspace");
+        addChildComponent(autoRecButton);
+        autoRecButton.setEnabled(false);
+        autoRecButton.setTooltip("Automation recording is unavailable");
+        mixerPanel.addAndMakeVisible(mixerViewport);
+        mixerViewport.setViewedComponent(&mixerTracks, false);
+        mixerViewport.setScrollBarsShown(false, true);
+        mixerPanel.addAndMakeVisible(mixerTimeline);
+        mixerAutomation.setColour(ju::Label::backgroundColourId, ju::Colour(0xff17191c));
+        mixerAutomation.setColour(ju::Label::textColourId, ju::Colours::lightgrey);
+        mixerAutomation.setInterceptsMouseClicks(false, false);
+        mixerPanel.addAndMakeVisible(mixerAutomation);
+        mixerFX1.setIdentity("FX1", "Unavailable", ju::Colour(0xff666b73));
+        mixerFX2.setIdentity("FX2", "Unavailable", ju::Colour(0xff666b73));
+        mixerMaster.setIdentity("Master", "Output", ju::Colour(0xff666b73));
+        for (auto* pinned : { &mixerFX1, &mixerFX2, &mixerMaster })
+            mixerPanel.addAndMakeVisible(*pinned);
+    }
+
+    void setMixerOpen(bool open)
+    {
+        if (panels.mixerOpen == open)
+            return;
+        panels.mixerOpen = open;
+        if (!open)
+        {
+            finishMixerGesture();
+            masterMixerMeter.reset();
+            mixerMaster.level.setReading({});
+            mixerTimeline.observe({});
+        }
+        if (open)
+        {
+            auto* focused = ju::Component::getCurrentlyFocusedComponent();
+            if (focused && (focused == &arrangement || arrangement.isParentOf(focused)
+                            || focused == &inspector || inspector.isParentOf(focused)
+                            || editingPanelArea.isParentOf(focused)))
+                mixerPreviousFocus = focused;
+            for (auto* editor : { static_cast<ju::Component*>(&effectsEditor),
+                                  static_cast<ju::Component*>(&pianoRoll),
+                                  static_cast<ju::Component*>(&drumEditor) })
+                editorAnimator.cancelAnimation(editor, true);
+            slideEditorOut({});
+        }
+        saveLayout();
+        if (!open)
+        {
+            if (mixerPreviousFocus && mixerPreviousFocus->isShowing()
+                && ju::Component::getCurrentlyFocusedComponent() == nullptr)
+                mixerPreviousFocus->grabKeyboardFocus();
+            mixerPreviousFocus = nullptr;
+        }
+    }
+
+    void layoutMixer()
+    {
+        auto bounds = mixerPanel.getLocalBounds();
+        const int timelineHeight = ju::jlimit(32, 76, bounds.getHeight() + markerHeight - 300);
+        mixerTimeline.setBounds(bounds.removeFromTop(timelineHeight));
+        mixerAutomation.setBounds(bounds.removeFromTop(24).reduced(1));
+        bounds.removeFromTop(5);
+        for (auto* pinned : { &mixerMaster, &mixerFX2, &mixerFX1 })
+            pinned->setBounds(bounds.removeFromRight(MixerStrip::width).withTrimmedBottom(mixerViewport.getScrollBarThickness()));
+        mixerViewport.setBounds(bounds);
+        mixerTracks.setSize(static_cast<int>(mixerStrips.size()) * MixerStrip::width,
+                            ju::jmax(0, bounds.getHeight() - mixerViewport.getScrollBarThickness()));
+        int x = 0;
+        for (auto& strip : mixerStrips)
+        {
+            strip->setBounds(x, 0, MixerStrip::width, mixerTracks.getHeight());
+            x += MixerStrip::width;
+        }
+    }
+
+    bool mixerLive() const { return edit && !edit->getTransport().isRecording(); }
+
+    te::VolumeAndPanPlugin::Ptr mixerVolume(const MixerStrip& strip) const
+    {
+        if (!edit)
+            return {};
+        if (strip.kind == MixerStrip::master)
+            return edit->getMasterVolumePlugin();
+        if (auto* track = trackForID(strip.id))
+            return track->getVolumePlugin();
+        return {};
+    }
+
+    void selectMixerTrack(te::EditItemID id, bool toggle)
+    {
+        actionSelection.selectTrack(id, toggle);
+        actionSelection.requestedArea = EditingArea::tracks;
+        selection = visibleTracks().indexOf(trackForID(actionSelection.singleTrack()));
+        updateControls();
+    }
+
+    std::optional<double> mixerParameterValue(const MixerStrip& strip, MixerStrip::Parameter parameter) const
+    {
+        if (parameter == MixerStrip::gain || parameter == MixerStrip::balance)
+        {
+            if (auto plugin = mixerVolume(strip))
+                return parameter == MixerStrip::gain ? plugin->getVolumeDb() : plugin->getPan() * 100.0;
+            return std::nullopt;
+        }
+
+        if (auto* track = trackForID(strip.id))
+        {
+            const auto band = static_cast<size_t>(parameter - MixerStrip::lowEQ);
+            if (auto* eq = trackEQ(track))
+                if (auto control = eq->getAutomatableParameterByID(eqGainIDs[band]))
+                    return control->getCurrentValue();
+            return 0.0;
+        }
+        return std::nullopt;
+    }
+
+    void setMixerParameter(MixerStrip& strip, MixerStrip::Parameter parameter, double value)
+    {
+        if (parameter == MixerStrip::gain || parameter == MixerStrip::balance)
+        {
+            if (auto plugin = mixerVolume(strip))
+            {
+                if (parameter == MixerStrip::gain)
+                    plugin->setVolumeDb(static_cast<float>(value));
+                else
+                    plugin->setPan(static_cast<float>(value / 100.0));
+            }
+        }
+        else if (auto* track = trackForID(strip.id))
+        {
+            setTrackEQ(*track, static_cast<size_t>(parameter - MixerStrip::lowEQ), static_cast<float>(value));
+        }
+    }
+
+    void beginMixerParameter(MixerStrip& strip, MixerStrip::Parameter parameter)
+    {
+        mixerGestureValues.clear();
+        if (strip.kind != MixerStrip::track || !mixerLive())
+            return;
+        if (!actionSelection.tracks.contains(strip.id))
+            selectMixerTrack(strip.id, false);
+
+        const auto& slider = strip.slider(parameter);
+        for (const auto& candidate : mixerStrips)
+            if (actionSelection.tracks.contains(candidate->id))
+                if (const auto value = mixerParameterValue(*candidate, parameter);
+                    value && *value >= slider.getMinimum() - 0.001 && *value <= slider.getMaximum() + 0.001)
+                    mixerGestureValues.emplace(candidate->id, ju::jlimit(slider.getMinimum(), slider.getMaximum(), *value));
+    }
+
+    void changeMixerParameter(MixerStrip& strip, MixerStrip::Parameter parameter)
+    {
+        if (!mixerLive() || !mixerParameterValue(strip, parameter))
+            return;
+        auto& slider = strip.slider(parameter);
+        const char* name = parameter == MixerStrip::gain ? (strip.kind == MixerStrip::master ? "Master volume" : "Track volume")
+            : parameter == MixerStrip::balance ? (strip.kind == MixerStrip::master ? "Master pan" : "Track pan")
+            : "Track EQ";
+        beginParameterChange(slider, name);
+        const auto requested = slider.getValue();
+        const auto leader = mixerGestureValues.find(strip.id);
+        if (parameterGesture == &slider && leader != mixerGestureValues.end())
+        {
+            const auto [low, high] = std::minmax_element(mixerGestureValues.begin(), mixerGestureValues.end(),
+                [](const auto& a, const auto& b) { return a.second < b.second; });
+            const auto delta = ju::jlimit(slider.getMinimum() - low->second, slider.getMaximum() - high->second,
+                                          requested - leader->second);
+            slider.setValue(leader->second + delta, ju::dontSendNotification);
+            for (const auto& candidate : mixerStrips)
+                if (const auto start = mixerGestureValues.find(candidate->id); start != mixerGestureValues.end())
+                    setMixerParameter(*candidate, parameter,
+                                      ju::jlimit(slider.getMinimum(), slider.getMaximum(), start->second + delta));
+        }
+        else
+            setMixerParameter(strip, parameter, requested);
+        updateControls();
+    }
+
+    void changeMixerSwitch(MixerStrip& strip, MixerStrip::Control control)
+    {
+        auto* leader = trackForID(strip.id);
+        if (!leader || !mixerLive())
+            return;
+        if (!actionSelection.tracks.contains(strip.id))
+            selectMixerTrack(strip.id, false);
+        const bool mute = control == MixerStrip::mute;
+        const auto isOn = [mute](const te::AudioTrack& track) {
+            return mute ? track.isMuted(false) : track.isSolo(false);
+        };
+        const bool requested = !isOn(*leader);
+        const auto& property = mute ? te::IDs::mute : te::IDs::solo;
+        auto& undo = edit->getUndoManager();
+        undo.beginNewTransaction(mute ? "Mute tracks" : "Solo tracks");
+        // Tracktion's Mute and Solo setters write these properties without an undo manager.
+        for (const auto& candidate : mixerStrips)
+            if (actionSelection.tracks.contains(candidate->id))
+                if (auto* track = trackForID(candidate->id); track && isOn(*track) != requested)
+                    track->state.setProperty(property, requested, &undo);
+        undo.beginNewTransaction();
+        updateControls();
+    }
+
+    bool ownsMixerGesture(MixerStrip& strip) const
+    {
+        return parameterGesture == &strip.volume || parameterGesture == &strip.pan
+            || std::any_of(strip.eq.begin(), strip.eq.end(), [this](const auto& slider) { return parameterGesture == &slider; });
+    }
+
+    void finishMixerGesture()
+    {
+        mixerGestureValues.clear();
+        if (parameterGesture && (ownsMixerGesture(mixerMaster)
+            || std::any_of(mixerStrips.begin(), mixerStrips.end(), [this](const auto& strip) { return ownsMixerGesture(*strip); })))
+            finishParameterGesture(*parameterGesture);
+    }
+
+    void refreshMixerStrip(MixerStrip& strip)
+    {
+        const auto refresh = [&](MixerStrip::Parameter parameter) {
+            auto& slider = strip.slider(parameter);
+            const auto value = mixerParameterValue(strip, parameter);
+            slider.setEnabled(value.has_value() && mixerLive());
+            if (value && parameterGesture != &slider && !slider.isMouseButtonDown())
+                slider.setValue(*value, ju::dontSendNotification);
+        };
+        refresh(MixerStrip::gain);
+        refresh(MixerStrip::balance);
+        if (strip.kind == MixerStrip::track)
+            for (const auto band : { MixerStrip::lowEQ, MixerStrip::midEQ, MixerStrip::highEQ })
+                refresh(band);
+    }
+
+    void resetMixerPeak(MixerStrip& strip)
+    {
+        if (strip.kind == MixerStrip::master)
+        {
+            if (masterMixerMeter)
+                masterMixerMeter->resetPeak();
+        }
+        else if (auto found = meters.find(strip.id); found != meters.end())
+        {
+            found->second->resetPeak();
+        }
+        updateControls();
+    }
+
+    void refreshMixer()
+    {
+        if (!panels.mixerOpen)
+            return;
+
+        const auto tracks = visibleTracks();
+        size_t index = 0;
+        bool changed = false;
+        bool overviewChanged = false;
+        for (auto* track : tracks)
+        {
+            if (drumMaster::isLane(*track))
+                continue;
+
+            const auto position = mixerStrips.begin() + static_cast<std::ptrdiff_t>(index);
+            const auto found = std::find_if(position, mixerStrips.end(),
+                [track](const auto& strip) { return strip->id == track->itemID; });
+            if (found == mixerStrips.end())
+            {
+                auto strip = std::make_unique<MixerStrip>(*this, MixerStrip::track, track->itemID);
+                mixerTracks.addAndMakeVisible(*strip);
+                mixerStrips.insert(position, std::move(strip));
+                changed = true;
+            }
+            else if (found != position)
+            {
+                std::rotate(position, found, found + 1);
+                changed = true;
+            }
+
+            const ju::String detail = drumMaster::isMaster(*track) ? "Drum Master" : trackTypeName(trackType(*track));
+            auto& strip = *mixerStrips[index++];
+            const auto colour = trackColour(*track);
+            const bool selected = actionSelection.tracks.contains(track->itemID);
+            overviewChanged |= strip.colour != colour || strip.selected != selected;
+            strip.setIdentity(track->getName(), detail, colour);
+            if (strip.selected != selected)
+            {
+                strip.selected = selected;
+                strip.repaint();
+            }
+            strip.controls[MixerStrip::mute].setToggleState(track->isMuted(false), ju::dontSendNotification);
+            strip.controls[MixerStrip::solo].setToggleState(track->isSolo(false), ju::dontSendNotification);
+            strip.controls[MixerStrip::mute].setEnabled(mixerLive());
+            strip.controls[MixerStrip::solo].setEnabled(mixerLive());
+            refreshMixerStrip(strip);
+            const auto meter = meters.find(strip.id);
+            strip.level.setReading(meter != meters.end() && meter->second->source != nullptr
+                                       ? meter->second->stereo : std::array<MeterReading, 2>{});
+        }
+        if (index != mixerStrips.size())
+        {
+            for (auto it = mixerStrips.begin() + static_cast<std::ptrdiff_t>(index); it != mixerStrips.end(); ++it)
+            {
+                auto& strip = **it;
+                if (parameterGesture && (ownsMixerGesture(strip) || mixerGestureValues.contains(strip.id)))
+                    finishMixerGesture();
+            }
+            mixerStrips.resize(index);
+            changed = true;
+        }
+        if (changed)
+            layoutMixer();
+        mixerTimeline.refresh(changed || overviewChanged);
+        refreshMixerStrip(mixerMaster);
+        mixerMaster.level.setReading(masterMixerMeter && masterMixerMeter->source != nullptr
+                                         ? masterMixerMeter->stereo : std::array<MeterReading, 2>{});
+    }
+
+    struct MixerViewport final : ju::Viewport
+    {
+        void mouseWheelMove(const ju::MouseEvent&, const ju::MouseWheelDetails& wheel) override
+        {
+            const auto delta = wheel.deltaX == 0 ? wheel.deltaY : wheel.deltaX;
+            setViewPosition(getViewPositionX() - ju::roundToInt(delta * 240), 0);
+        }
+    };
+
+    ju::Component mixerPanel, mixerTracks;
+    MixerViewport mixerViewport;
+    MixerOverview mixerTimeline { *this };
+    ju::Label mixerAutomation { "Automation lane area", "Automation" };
+    ju::TextButton autoRecButton { "AUTO REC" };
+    EffectParameterStyle mixerParameterStyle { true };
+    MixerStrip mixerFX1 { *this, MixerStrip::unavailable }, mixerFX2 { *this, MixerStrip::unavailable },
+               mixerMaster { *this, MixerStrip::master };
+    std::vector<std::unique_ptr<MixerStrip>> mixerStrips;
+    std::map<te::EditItemID, double> mixerGestureValues;
+    ju::Component::SafePointer<ju::Component> mixerPreviousFocus;
+    std::unique_ptr<Meter> masterMixerMeter;

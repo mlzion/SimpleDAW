@@ -5,6 +5,8 @@
 class EffectParameterStyle final : public ju::LookAndFeel_V4
 {
 public:
+    explicit EffectParameterStyle(bool filledThumbIn = false) : filledThumb(filledThumbIn) {}
+
     int getSliderThumbRadius(ju::Slider&) override { return 7; }
 
     ju::Slider::SliderLayout getSliderLayout(ju::Slider& slider) override
@@ -58,7 +60,10 @@ public:
             return;
         const auto handle = ju::jlimit(low + 1.0f, high - 11.0f, position - 5.0f);
         g.setColour(ju::Colours::white.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.45f));
-        g.drawRect(run(handle, 10.0f, 3.0f), 1.5f);
+        if (filledThumb)
+            g.fillRoundedRectangle(run(handle, 10.0f, 3.0f), 2.0f);
+        else
+            g.drawRect(run(handle, 10.0f, 3.0f), 1.5f);
     }
 
 private:
@@ -67,5 +72,7 @@ private:
         return slider.isHorizontal() && static_cast<bool>(slider.getProperties()["drawParameterTitle"]);
     }
 
-    static int titleWidth(int sliderWidth) { return ju::jmin(74, sliderWidth / 2); }
+    int titleWidth(int sliderWidth) const { return ju::jmin(filledThumb ? 33 : 74, sliderWidth / 2); }
+
+    bool filledThumb;
 };
