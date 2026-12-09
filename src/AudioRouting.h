@@ -17,6 +17,7 @@ const ju::Identifier internalProperty { "simpleDawRoutingPlugin" };
 constexpr auto directRole = 3;
 constexpr auto returnRole = 4;
 constexpr auto auditionRole = 5;
+constexpr auto masterMuteRole = auditionRole + 3;
 
 inline int busRole(Bus bus) { return static_cast<int>(bus) + 1; }
 
@@ -215,8 +216,24 @@ inline bool prepareSource(te::AudioTrack& track)
     return prepareAuditionGate(track, auditionRole);
 }
 
+inline te::VolumeAndPanPlugin* masterMuteGate(te::Edit& edit)
+{
+    for (auto* plugin : edit.getMasterPluginList())
+        if (static_cast<int>(plugin->state.getProperty(internalProperty, 0)) == masterMuteRole)
+            return dynamic_cast<te::VolumeAndPanPlugin*>(plugin);
+    return nullptr;
+}
+
 inline bool prepare(te::Edit& edit)
 {
+    if (!masterMuteGate(edit))
+    {
+        auto state = pluginState(te::VolumeAndPanPlugin::xmlTypeName, masterMuteRole);
+        state.setProperty(te::IDs::panLaw, static_cast<int>(te::PanLawLinear), nullptr);
+        state.setProperty(te::IDs::ignoreVca, true, nullptr);
+        if (!edit.getMasterPluginList().insertPlugin(state, -1))
+            return false;
+    }
     std::set<int> occupied;
     for (auto plugin : te::getAllPlugins(edit, true))
     {

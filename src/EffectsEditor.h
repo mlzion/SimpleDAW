@@ -277,14 +277,15 @@ public:
 
         const auto type = plugin->getPluginType();
         int occurrence = 0;
-        for (auto* insert : track->pluginList.getPlugins())
+        const auto& list = track ? track->pluginList : edit()->getMasterPluginList();
+        for (auto* insert : list)
         {
             if (insert->getPluginType() == type)
                 ++occurrence;
             if (insert == plugin)
                 break;
         }
-        title.setText(plugin->getName() + " " + ju::String(occurrence) + "  |  " + track->getName(),
+        title.setText(plugin->getName() + " " + ju::String(occurrence) + "  |  " + (track ? track->getName() : ju::String("Master")),
                       ju::dontSendNotification);
         const bool enabled = plugin->isEnabled();
         bypass.setButtonText(enabled ? "ACTIVE" : "BYPASSED");
@@ -1103,10 +1104,13 @@ private:
         auto* project = edit();
         auto* track = project && ids.track.isValid() && ids.plugin.isValid()
             ? te::findAudioTrackForID(*project, ids.track) : nullptr;
-        if (track)
-            for (auto* plugin : track->pluginList.getPlugins())
-                if (plugin->itemID == ids.plugin)
+        if (project && ids.plugin.isValid() && (track || !ids.track.isValid()))
+        {
+            const auto& list = track ? track->pluginList : project->getMasterPluginList();
+            for (auto* plugin : list)
+                if (plugin->itemID == ids.plugin && !audioRouting::isInternal(*plugin))
                     return { track, plugin };
+        }
         return {};
     }
 

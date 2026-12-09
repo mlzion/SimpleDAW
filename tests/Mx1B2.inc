@@ -76,9 +76,9 @@
                    && firstStrip->volume.getHeight() == firstStrip->level.getHeight()
                    && firstStrip->level.getHeight() > 24
                    && firstStrip->getWidth() == MixerStrip::width
-                   && firstStrip->getHeight() == gui.mixerMaster.getHeight()
-                   && gui.mixerFX1.isVisible() && gui.mixerFX2.isVisible(),
-                   "Mixer defaults, send range, equal rows, fader and meter alignment, and pinned buses"))
+                   && firstStrip->getHeight() == gui.mixerTracks.getHeight()
+                   && gui.busSelectors[1].isVisible() && gui.busSelectors[2].isVisible(),
+                   "Mixer defaults, send range, equal rows, fader and meter alignment, and fixed selectors"))
             return false;
 
         firstStrip->sends[0].setValue(-12, ju::sendNotificationSync);
@@ -86,12 +86,14 @@
         firstStrip->masterSendButton.onClick();
         if (!check(sendIs(*first, Bus::fx1, -12) && sendIs(*first, Bus::fx2, 6)
                    && audioRouting::masterSend(*first) == false
-                   && !gui.inspectorMasterSend.getToggleState()
-                   && near(gui.inspectorSends[0].getValue(), -12) && near(gui.inspectorSends[1].getValue(), 6)
                    && sendIs(*second, Bus::fx1, silent) && sendIs(*second, Bus::fx2, silent),
-                   "Mixer changes the selected track's native sends and refreshes Inspector values"))
+                   "Mixer changes the selected track's native sends"))
             return false;
         gui.mixerButton->onClick();
+        if (!check(gui.inspectorMasterSend.isVisible() && !gui.inspectorMasterSend.getToggleState()
+                   && near(gui.inspectorSends[0].getValue(), -12) && near(gui.inspectorSends[1].getValue(), 6),
+                   "restored Track Inspector reads Mixer send values"))
+            return false;
         gui.inspectorSends[1].setValue(silent, ju::sendNotificationSync);
         gui.inspectorMasterSend.onClick();
         if (!check(sendIs(*first, Bus::fx2, silent) && audioRouting::masterSend(*first) == true

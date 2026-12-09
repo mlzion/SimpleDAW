@@ -131,7 +131,6 @@
         auto* strip = stripFor(audio->itemID);
         auto* drumStrip = stripFor(drum->itemID);
         auto* liveStrip = stripFor(live->itemID);
-        auto& master = gui.mixerMaster;
         if (!check(strip && drumStrip && liveStrip, "find Mixer strips for all fixtures"))
             return false;
 
@@ -147,15 +146,23 @@
                     return bounds.intersects(meter) || bounds.intersects(pan) || bounds.intersects(fader);
                 });
         };
+        const auto separateMasterControls = [&] {
+            const auto meter = gui.inspectorMeter.getBounds();
+            const auto volume = gui.inspectorVolume.getBounds();
+            const auto pan = gui.inspectorPan.getBounds();
+            return meter.getHeight() == LevelMeter::horizontalStereoHeight
+                && volume.getHeight() > 0 && pan.getHeight() > 0
+                && !meter.intersects(volume) && !meter.intersects(pan) && !volume.intersects(pan);
+        };
         const auto minimumWindowMeterHeight = strip->level.getHeight();
-        if (!check(separateControls(*strip) && separateControls(master),
+        if (!check(separateControls(*strip) && separateMasterControls(),
                    "R30 Mixer keeps controls and meters separate at minimum window size"))
             return false;
         gui.setSize(1920, 1080);
-        if (!check(separateControls(*strip) && separateControls(master)
+        if (!check(separateControls(*strip) && separateMasterControls()
                    && strip->level.getHeight() > minimumWindowMeterHeight
-                   && strip->getWidth() == MixerStrip::width && master.getRight() == gui.mixerPanel.getWidth(),
-                   "R30 Mixer uses the extra workspace height and keeps the output pinned"))
+                   && strip->getWidth() == MixerStrip::width && gui.inspectorDivider.getX() == gui.mixerPanel.getRight(),
+                   "R30 Mixer uses the extra workspace height and keeps the Bus Inspector fixed"))
             return false;
 
         ju::AudioBuffer<float> block(2, parameters.blockSize);
@@ -184,12 +191,10 @@
             }
             return false;
         };
-        const auto leftDominant = [](const MixerStrip& channel) {
-            const auto& lr = channel.level.reading;
+        const auto leftDominant = [](const std::array<MeterReading, 2>& lr) {
             return lr[0].level > -24 && lr[1].level > -36 && lr[0].level - lr[1].level > 8;
         };
-        const auto silent = [](const MixerStrip& channel) {
-            const auto& lr = channel.level.reading;
+        const auto silent = [](const std::array<MeterReading, 2>& lr) {
             return lr[0].level <= -59 && lr[1].level <= -59;
         };
 
@@ -215,15 +220,14 @@
                          static_cast<int>(gui.countInPending()), gui.status.getText().toRawUTF8());
             return false;
         }
-        const auto checkStereo = [&](const MixerStrip& channel, const char* message) {
-            const bool passed = waitFor([&] { return leftDominant(channel); });
+        const auto checkStereo = [&](const std::array<MeterReading, 2>& reading, const char* message) {
+            const bool passed = waitFor([&] { return leftDominant(reading); });
             if (!passed)
-                std::fprintf(stderr, "Mixer B3: %s level %.1f/%.1f dBFS\n", channel.name.toRawUTF8(),
-                             channel.level.reading[0].level, channel.level.reading[1].level);
+                std::fprintf(stderr, "Mixer B3: level %.1f/%.1f dBFS\n", reading[0].level, reading[1].level);
             return check(passed, message);
         };
-        if (!checkStereo(*strip, "stage 2: R23/R28 track tap shows asymmetric stereo playback")
-            || !checkStereo(master, "stage 3: R24/R28 Master tap shows asymmetric stereo playback"))
+        if (!checkStereo(strip->level.reading, "stage 2: R23/R28 track tap shows asymmetric stereo playback")
+            || !checkStereo(gui.inspectorMeter.reading, "stage 3: R24/R28 Master tap shows asymmetric stereo playback"))
             return false;
         auto* context = gui.edit->getCurrentPlaybackContext();
         auto* shared = gui.meters.at(audio->itemID).get();
@@ -238,17 +242,17 @@
                    && gui.edit->getCurrentPlaybackContext() == context && gui.meters.at(audio->itemID).get() == shared,
                    "R31/R35 workspace switching keeps transport, graph context and track meter client"))
             return false;
-        if (!check(waitFor([&] { return leftDominant(*strip) && leftDominant(master); }),
+        if (!check(waitFor([&] { return leftDominant(strip->level.reading) && leftDominant(gui.inspectorMeter.reading); }),
                    "R24 re-opened mixer resumes output metering"))
             return false;
 
-        master.pan.setValue(100, ju::sendNotificationSync);
+        gui.inspectorPan.setValue(100, ju::sendNotificationSync);
         if (!check(waitFor([&] {
-                return master.level.reading[0].level <= -59 && master.level.reading[1].level > -36
-                    && leftDominant(*strip);
+                return gui.inspectorMeter.reading[0].level <= -59 && gui.inspectorMeter.reading[1].level > -36
+                    && leftDominant(strip->level.reading);
             }), "stage 4: R24/R27 Master pan affects the output tap only"))
             return false;
-        master.pan.setValue(0, ju::sendNotificationSync);
+        gui.inspectorPan.setValue(0, ju::sendNotificationSync);
 
         const auto trackLeft = strip->level.reading[0].level;
         strip->volume.setValue(-12, ju::sendNotificationSync);
@@ -258,23 +262,23 @@
                 return lr[0].level < trackLeft - 8 && lr[0].level > -40 && lr[1].level <= -59;
             }), "stage 4: R27 track fader and pan affect the stereo tap"))
             return false;
-        const auto masterLeft = master.level.reading[0].level;
-        master.volume.setValue(-12, ju::sendNotificationSync);
+        const auto masterLeft = gui.inspectorMeter.reading[0].level;
+        gui.inspectorVolume.setValue(-12, ju::sendNotificationSync);
         if (!check(waitFor([&] {
-                return master.level.reading[0].level < masterLeft - 8 && master.level.reading[0].level > -50
-                    && strip->level.reading[0].level > master.level.reading[0].level + 8;
+                return gui.inspectorMeter.reading[0].level < masterLeft - 8 && gui.inspectorMeter.reading[0].level > -50
+                    && strip->level.reading[0].level > gui.inspectorMeter.reading[0].level + 8;
             }), "stage 4: R24/R27 Master fader attenuates the output tap only"))
             return false;
 
         strip->controls[MixerStrip::mute].onClick();
-        if (!check(waitFor([&] { return silent(*strip) && silent(master); }), "stage 4: R27 track mute settles to silence"))
+        if (!check(waitFor([&] { return silent(strip->level.reading) && silent(gui.inspectorMeter.reading); }), "stage 4: R27 track mute settles to silence"))
             return false;
         strip->controls[MixerStrip::mute].onClick();
-        if (!check(waitFor([&] { return strip->level.reading[0].level > -40 && master.level.reading[0].level > -50; }),
+        if (!check(waitFor([&] { return strip->level.reading[0].level > -40 && gui.inspectorMeter.reading[0].level > -50; }),
                    "stage 4: R27 unmuting restores both taps before the solo check"))
             return false;
         liveStrip->controls[MixerStrip::solo].onClick();
-        if (!check(waitFor([&] { return silent(*strip) && silent(master); }), "stage 4: R27 another track's solo suppresses the channel"))
+        if (!check(waitFor([&] { return silent(strip->level.reading) && silent(gui.inspectorMeter.reading); }), "stage 4: R27 another track's solo suppresses the channel"))
             return false;
         liveStrip->controls[MixerStrip::solo].onClick();
 
@@ -311,16 +315,16 @@
                    "stage 5: R31 workspace switching keeps recording and context"))
             return false;
         transport.stop(true, false);
-        if (!check(waitFor([&] { return silent(*liveStrip) && silent(master); }), "stage 5: R29 silent input returns to idle"))
+        if (!check(waitFor([&] { return silent(liveStrip->level.reading) && silent(gui.inspectorMeter.reading); }), "stage 5: R29 silent input returns to idle"))
             return false;
 
-        master.volume.setValue(0, ju::sendNotificationSync);
+        gui.inspectorVolume.setValue(0, ju::sendNotificationSync);
         drumStrip->pan.setValue(100, ju::sendNotificationSync);
         gui.seek(14.0, false);
         gui.play();
         if (!check(waitFor([&] {
                 const auto& lr = drumStrip->level.reading;
-                return lr[0].level <= -59 && lr[1].level > -36 && master.level.reading[1].level > -36;
+                return lr[0].level <= -59 && lr[1].level > -36 && gui.inspectorMeter.reading[1].level > -36;
             }), "stage 6: R25/R34 panned Drum Master playback reaches track and output taps"))
             return false;
 

@@ -64,7 +64,6 @@
         auto* drumStrip = stripFor(drumID);
         if (!check(leader && peer && drumStrip, "find B2 channel fixtures"))
             return false;
-        auto& output = gui.mixerMaster;
         leader->volume.setValue(-14, ju::sendNotificationSync);
         leader->pan.setValue(-35, ju::sendNotificationSync);
         leader->controls[Strip::mute].onClick();
@@ -231,13 +230,13 @@
                    "Mixer reads the Inspector gain from the same EQ instance"))
             return false;
 
-        output.pan.setValue(40, ju::sendNotificationSync);
+        gui.inspectorPan.setValue(40, ju::sendNotificationSync);
         const auto initialMaster = master->getVolumeDb();
         history.clearUndoHistory();
-        output.volume.onDragStart();
-        output.volume.setValue(-4, ju::sendNotificationSync);
-        output.volume.setValue(-7, ju::sendNotificationSync);
-        output.volume.onDragEnd();
+        gui.inspectorVolume.onDragStart();
+        gui.inspectorVolume.setValue(-4, ju::sendNotificationSync);
+        gui.inspectorVolume.setValue(-7, ju::sendNotificationSync);
+        gui.inspectorVolume.onDragEnd();
         gui.useHistory(false);
         if (!check(near(master->getVolumeDb(), initialMaster) && !history.canUndo()
                    && near(firstPlugin->getVolumeDb(), -60), "R18 one undo restores only the Master fader"))
@@ -264,9 +263,8 @@
                    && near(firstPlugin->getVolumeDb(), -60) && near(firstPlugin->getPan(), 0.25),
                    "R20 scrolling over active fader and pan changes only the viewport"))
             return false;
-        if (!check(!gui.mixerFX1.isEnabled() && !gui.mixerFX2.isEnabled()
-                   && gui.mixerFX1.detail == "Unavailable" && gui.mixerFX2.detail == "Unavailable",
-                   "R21 FX returns remain disabled"))
+        if (!check(gui.busSelectors[1].isEnabled() && gui.busSelectors[2].isEnabled(),
+                   "FX returns are accessible through the fixed bus selectors"))
             return false;
 
         leader->controls[Strip::mute].onClick();
@@ -292,6 +290,6 @@
             && near(savedPeer->volume.getValue(), -51)
             && near(savedDrum->volume.getValue(), -6) && near(savedDrum->pan.getValue(), -20)
             && savedDrum->controls[Strip::solo].getToggleState()
-            && near(output.volume.getValue(), -7) && near(output.pan.getValue(), 40),
+            && near(gui.inspectorVolume.getValue(), -7) && near(gui.inspectorPan.getValue(), 40),
             "R22 reopened track, Drum Master and output controls read saved values");
     }
