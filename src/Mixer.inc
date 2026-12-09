@@ -486,17 +486,20 @@
             return;
         if (!actionSelection.tracks.contains(strip.id))
             selectMixerTrack(strip.id, false);
-        const bool requested = control == MixerStrip::mute ? !leader->isMuted(false) : !leader->isSolo(false);
-        edit->getUndoManager().beginNewTransaction(control == MixerStrip::mute ? "Mute tracks" : "Solo tracks");
+        const bool mute = control == MixerStrip::mute;
+        const auto isOn = [mute](const te::AudioTrack& track) {
+            return mute ? track.isMuted(false) : track.isSolo(false);
+        };
+        const bool requested = !isOn(*leader);
+        const auto& property = mute ? te::IDs::mute : te::IDs::solo;
+        auto& undo = edit->getUndoManager();
+        undo.beginNewTransaction(mute ? "Mute tracks" : "Solo tracks");
+        // Tracktion's Mute and Solo setters write these properties without an undo manager.
         for (const auto& candidate : mixerStrips)
             if (actionSelection.tracks.contains(candidate->id))
-                if (auto* track = trackForID(candidate->id))
-                {
-                    if (control == MixerStrip::mute)
-                        track->setMute(requested);
-                    else
-                        track->setSolo(requested);
-                }
+                if (auto* track = trackForID(candidate->id); track && isOn(*track) != requested)
+                    track->state.setProperty(property, requested, &undo);
+        undo.beginNewTransaction();
         updateControls();
     }
 
