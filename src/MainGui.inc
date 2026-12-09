@@ -671,6 +671,39 @@ public:
                     plugin->setPan(static_cast<float>(inspectorPan.getValue() / 100));
                 }
         };
+        configureMasterSendButton(inspectorMasterSend);
+        inspectorControls.addChildComponent(inspectorMasterSend);
+        inspectorMasterSend.onClick = [this] {
+            auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
+            if (!track || !mixerLive())
+                return;
+            if (const auto state = audioRouting::masterSend(*track))
+            {
+                auto& history = edit->getUndoManager();
+                history.beginNewTransaction("Master Send");
+                audioRouting::setMasterSend(*track, !*state);
+                history.beginNewTransaction();
+                updateControls();
+            }
+        };
+        for (size_t index = 0; index < inspectorSends.size(); ++index)
+        {
+            auto& slider = inspectorSends[index];
+            const auto bus = audioRouting::buses[index];
+            configureSendSlider(slider, bus, 76, 26);
+            configureLiveSlider(slider);
+            slider.setLookAndFeel(&inspectorParameterStyle);
+            slider.onValueChange = [this, index, bus] {
+                auto& slider = inspectorSends[index];
+                auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
+                if (!track || !mixerLive() || !audioRouting::sendLevel(*track, bus))
+                    return;
+                beginParameterChange(slider, bus == audioRouting::Bus::fx1 ? "FX1 send" : "FX2 send");
+                audioRouting::setSendLevel(*track, bus, static_cast<float>(slider.getValue()));
+                updateControls();
+            };
+            inspectorControls.addChildComponent(slider);
+        }
         inspectorGain.onValueChange = [this] {
             if (auto* clip = inspectedAudioClip())
             {
@@ -976,9 +1009,11 @@ public:
             inspector.setBounds(area.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
             inspectorDivider.setBounds(area.removeFromRight(8));
             inspectorViewport.setBounds(inspector.getLocalBounds().withTrimmedTop(inspectorContext == EditingArea::tracks ? 66 : 110));
+            const bool showTrackSends = inspectorContext == EditingArea::tracks && inspectorMasterSend.isVisible();
+            constexpr int sendRowHeight = 32;
             inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
                                       inspectorContext == EditingArea::tracks
-                                          ? 884
+                                          ? 884 + (showTrackSends ? 3 * sendRowHeight : 0)
                                           : 310);
             auto controls = inspectorControls.getLocalBounds().reduced(8);
             auto identity = controls.removeFromTop(32);
@@ -1001,6 +1036,12 @@ public:
             inspectorMeter.setBounds(fader.removeFromBottom(LevelMeter::horizontalHeight).reduced(2, 0));
             inspectorVolume.setBounds(fader.withSizeKeepingCentre(fader.getWidth(), 36));
             inspectorPan.setBounds(trackControls.removeFromTop(36));
+            if (showTrackSends)
+            {
+                inspectorMasterSend.setBounds(trackControls.removeFromTop(sendRowHeight).reduced(2));
+                for (auto& send : inspectorSends)
+                    send.setBounds(trackControls.removeFromTop(sendRowHeight).reduced(2));
+            }
             for (auto& eq : inspectorEQ)
                 eq.setBounds(trackControls.removeFromTop(32));
             eqBypass.setBounds(trackControls.removeFromTop(32).reduced(2));
@@ -1085,6 +1126,7 @@ public:
     #include "../tests/Mixer.inc"
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
+    #include "../tests/Mx1B2.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
@@ -4790,6 +4832,33 @@ private:
                 }
         }
         updateControls();
+    }
+
+    static void configureMasterSendButton(ju::TextButton& button)
+    {
+        button.setButtonText("Master Send");
+        button.setTooltip("Send this track directly to Master");
+        button.setColour(ju::TextButton::buttonOnColourId, ju::Colour(0xff267447));
+        button.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff293137));
+    }
+
+    static void configureSendSlider(ju::Slider& slider, audioRouting::Bus bus, int valueWidth, int valueHeight)
+    {
+        slider.setName(bus == audioRouting::Bus::fx1 ? "FX1" : "FX2");
+        slider.setTitle(slider.getName());
+        slider.setTooltip(slider.getName() + " send level (dB)");
+        slider.setSliderStyle(ju::Slider::LinearHorizontal);
+        slider.setRange(audioRouting::silentSendDb, audioRouting::maxSendDb, 0.1);
+        slider.setSkewFactorFromMidPoint(-18.0);
+        slider.setScrollWheelEnabled(false);
+        slider.setDoubleClickReturnValue(true, audioRouting::silentSendDb);
+        slider.setTextBoxStyle(ju::Slider::TextBoxRight, true, valueWidth, valueHeight);
+        slider.textFromValueFunction = [](double db) {
+            return db <= audioRouting::silentSendDb ? ju::String::fromUTF8("−∞") : ju::String(db, 1);
+        };
+        slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff44bddb));
+        slider.getProperties().set("drawParameterTitle", true);
+        slider.getProperties().set("fillFromMinimum", true);
     }
 
     void configureLiveSlider(ju::Slider& slider)
@@ -9014,6 +9083,24 @@ private:
             if (!inspectorPan.isMouseButtonDown())
                 inspectorPan.setValue(volume->getPan() * 100, ju::dontSendNotification);
         }
+        auto* sendTrack = panels.mixerOpen ? actionTrack() : inspectorTrack;
+        const auto masterState = sendTrack ? audioRouting::masterSend(*sendTrack) : std::nullopt;
+        const bool sendLayoutChanged = inspectorMasterSend.isVisible() != masterState.has_value();
+        inspectorMasterSend.setVisible(masterState.has_value());
+        inspectorMasterSend.setEnabled(liveInspector && masterState.has_value());
+        inspectorMasterSend.setToggleState(masterState.value_or(false), ju::dontSendNotification);
+        for (size_t index = 0; index < inspectorSends.size(); ++index)
+        {
+            auto& slider = inspectorSends[index];
+            const auto level = sendTrack ? audioRouting::sendLevel(*sendTrack, audioRouting::buses[index]) : std::nullopt;
+            slider.setParameterContext(level ? sendTrack->state : ju::ValueTree{});
+            slider.setVisible(level.has_value());
+            slider.setEnabled(liveInspector && level.has_value());
+            if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
+                slider.setValue(*level, ju::dontSendNotification);
+        }
+        if (sendLayoutChanged && !panels.mixerOpen && panels.inspectorOpen)
+            resized();
         if (inspectorTrack)
         {
             static_cast<ju::Button*>(trackInspectorToggles[0])->setToggleState(inspectorTrack->isMuted(false), ju::dontSendNotification);
@@ -9387,6 +9474,8 @@ private:
     ju::ComboBox inspectorOutput, inspectorAutomation;
     EffectParameterStyle inspectorParameterStyle;
     std::array<ParameterSlider, 3> inspectorEQ;
+    ju::TextButton inspectorMasterSend;
+    std::array<ParameterSlider, 2> inspectorSends;
     std::vector<ju::Component*> trackInputButtons, heightInspectorButtons, colourInspectorButtons;
     std::vector<ju::Component*> trackInspectorToggles;
     ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;

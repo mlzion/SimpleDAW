@@ -40,7 +40,8 @@ public:
             return vertical ? bar.reduced(inset, 0).withY(start).withHeight(length)
                             : bar.reduced(0, inset).withX(start).withWidth(length);
         };
-        const bool bipolar = slider.getMinimum() < 0 && slider.getMaximum() > 0;
+        const bool bipolar = slider.getMinimum() < 0 && slider.getMaximum() > 0
+            && !static_cast<bool>(slider.getProperties()["fillFromMinimum"]);
         const auto zero = bipolar ? slider.getPositionOfValue(0) : vertical ? bar.getBottom() - 1 : bar.getX() + 1;
         const auto low = vertical ? bar.getY() : bar.getX();
         const auto high = vertical ? bar.getBottom() : bar.getRight();

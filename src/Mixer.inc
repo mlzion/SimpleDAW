@@ -6,8 +6,8 @@
         static constexpr int width = 156;
         enum Kind { track, master, unavailable };
 
-        enum Control { mute, solo };
-        enum Parameter { gain, balance, lowEQ, midEQ, highEQ };
+        enum Control { mute, solo, masterSend };
+        enum Parameter { gain, balance, lowEQ, midEQ, highEQ, fx1Send, fx2Send };
         static constexpr float floorDb = -60.0f, ceilingDb = 6.0f;
 
         struct StripSlider final : ju::Slider
@@ -130,13 +130,14 @@
             const auto setup = [this](StripSlider& slider, Parameter parameter) {
                 slider.setScrollWheelEnabled(false);
                 slider.setPopupMenuEnabled(false);
-                slider.setDoubleClickReturnValue(true, 0);
+                slider.setDoubleClickReturnValue(true, parameter >= fx1Send ? audioRouting::silentSendDb : 0.0);
                 slider.setPopupDisplayEnabled(true, false, &owner);
                 slider.setWantsKeyboardFocus(false);
                 slider.setLookAndFeel(&owner.mixerParameterStyle);
                 slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff44bddb));
                 slider.setTitle(slider.getName());
-                slider.setTooltip(slider.getName());
+                if (parameter < fx1Send)
+                    slider.setTooltip(slider.getName());
                 addAndMakeVisible(slider);
                 owner.configureLiveSlider(slider);
                 const auto begin = slider.onDragStart;
@@ -171,6 +172,16 @@
                     slider.getProperties().set("drawParameterTitle", true);
                     setup(slider, static_cast<Parameter>(lowEQ + band));
                 }
+                for (size_t index = 0; index < sends.size(); ++index)
+                {
+                    auto& slider = sends[index];
+                    owner.configureSendSlider(slider, audioRouting::buses[index], 40, 20);
+                    setup(slider, static_cast<Parameter>(fx1Send + index));
+                }
+                owner.configureMasterSendButton(masterSendButton);
+                masterSendButton.setWantsKeyboardFocus(false);
+                masterSendButton.onClick = [this] { owner.changeMixerSwitch(*this, masterSend); };
+                addAndMakeVisible(masterSendButton);
                 constexpr const char* names[] { "Mute", "Solo" };
                 for (size_t i = 0; i < controls.size(); ++i)
                 {
@@ -186,7 +197,7 @@
 
         ~MixerStrip() override
         {
-            for (auto* slider : { &volume, &pan, &eq[0], &eq[1], &eq[2] })
+            for (auto* slider : { &volume, &pan, &eq[0], &eq[1], &eq[2], &sends[0], &sends[1] })
             {
                 slider->onDragEnd = nullptr;
                 slider->setLookAndFeel(nullptr);
@@ -199,6 +210,8 @@
                 return volume;
             if (parameter == balance)
                 return pan;
+            if (parameter >= fx1Send)
+                return sends[static_cast<size_t>(parameter - fx1Send)];
             return eq[static_cast<size_t>(parameter - lowEQ)];
         }
 
@@ -220,20 +233,28 @@
 
             const bool compact = getHeight() + markerHeight < 225;
             const bool shortFader = getHeight() < 195;
-            auto bounds = getLocalBounds().reduced(compact ? 5 : 7);
+            const int inset = compact ? 5 : 7;
+            auto bounds = getLocalBounds().reduced(inset, kind == track && shortFader ? 3 : inset);
             bounds.removeFromTop(compact ? 30 : 34);
             if (kind == track)
             {
                 const int rowHeight = shortFader ? 14 : compact ? 16 : 29;
                 for (auto& band : eq)
                     band.setBounds(bounds.removeFromTop(rowHeight).reduced(2, 1));
-                for (auto& send : sendAreas)
-                    send = bounds.removeFromTop(rowHeight).reduced(2, 1);
-                auto buttons = bounds.removeFromBottom(shortFader ? 24 : compact ? 28 : 36);
+                masterSendButton.setBounds(bounds.removeFromTop(rowHeight).reduced(2, 1));
+                for (auto& send : sends)
+                {
+                    send.setBounds(bounds.removeFromTop(rowHeight).reduced(2, 1));
+                    const auto height = std::min(20, send.getHeight());
+                    if (send.getTextBoxHeight() != height)
+                        send.setTextBoxStyle(ju::Slider::TextBoxRight, true, 40, height);
+                }
+                auto buttons = bounds.removeFromBottom(shortFader ? 22 : compact ? 28 : 36);
                 controls[mute].setBounds(buttons.removeFromLeft(buttons.getWidth() / 2).reduced(2));
                 controls[solo].setBounds(buttons.reduced(2));
             }
-            pan.setBounds(bounds.removeFromTop(compact ? 22 : 29).reduced(2, 1));
+            const int panHeight = kind == track && shortFader ? 19 : compact ? 22 : 29;
+            pan.setBounds(bounds.removeFromTop(panHeight).reduced(2, 1));
             bounds.reduce(4, shortFader ? 0 : 2);
             level.setBounds(bounds.removeFromRight(52));
             volume.setBounds(bounds);
@@ -260,20 +281,6 @@
                 g.setColour(ju::Colour(0xff44bddb));
                 g.drawRect(getLocalBounds().reduced(1), 2);
             }
-            if (kind == track)
-            {
-                for (size_t i = 0; i < sendAreas.size(); ++i)
-                {
-                    auto row = sendAreas[i];
-                    g.setColour(ju::Colour(0xff9aa3aa));
-                    g.drawText(i == 0 ? "FX1" : "FX2", row.removeFromLeft(32), ju::Justification::centredLeft);
-                    g.drawText("-", row.removeFromRight(38), ju::Justification::centred);
-                    g.setColour(ju::Colour(0xff161d23));
-                    g.fillRect(row.reduced(2, 4));
-                    g.setColour(ju::Colour(0xff67818f));
-                    g.fillRoundedRectangle(row.reduced(3, 6).withWidth(9).toFloat(), 2.0f);
-                }
-            }
         }
 
         void setIdentity(const ju::String& nextName, const ju::String& nextDetail, ju::Colour nextColour)
@@ -295,7 +302,8 @@
         StripMeter level { *this };
         std::array<StripButton, 2> controls { StripButton(*this), StripButton(*this) };
         std::array<StripSlider, 3> eq { StripSlider(*this), StripSlider(*this), StripSlider(*this) };
-        std::array<ju::Rectangle<int>, 2> sendAreas;
+        StripButton masterSendButton { *this };
+        std::array<StripSlider, 2> sends { StripSlider(*this), StripSlider(*this) };
         bool selected = false;
         ju::String name, detail;
         ju::Colour colour { 0xff666b73 };
@@ -558,6 +566,8 @@
 
         if (auto* track = trackForID(strip.id))
         {
+            if (parameter >= MixerStrip::fx1Send)
+                return audioRouting::sendLevel(*track, audioRouting::buses[parameter - MixerStrip::fx1Send]);
             const auto band = static_cast<size_t>(parameter - MixerStrip::lowEQ);
             if (auto* eq = trackEQ(track))
                 if (auto control = eq->getAutomatableParameterByID(eqGainIDs[band]))
@@ -581,7 +591,10 @@
         }
         else if (auto* track = trackForID(strip.id))
         {
-            setTrackEQ(*track, static_cast<size_t>(parameter - MixerStrip::lowEQ), static_cast<float>(value));
+            if (parameter >= MixerStrip::fx1Send)
+                audioRouting::setSendLevel(*track, audioRouting::buses[parameter - MixerStrip::fx1Send], static_cast<float>(value));
+            else
+                setTrackEQ(*track, static_cast<size_t>(parameter - MixerStrip::lowEQ), static_cast<float>(value));
         }
     }
 
@@ -608,6 +621,8 @@
         auto& slider = strip.slider(parameter);
         const char* name = parameter == MixerStrip::gain ? (strip.kind == MixerStrip::master ? "Master volume" : "Track volume")
             : parameter == MixerStrip::balance ? (strip.kind == MixerStrip::master ? "Master pan" : "Track pan")
+            : parameter == MixerStrip::fx1Send ? "FX1 send"
+            : parameter == MixerStrip::fx2Send ? "FX2 send"
             : "Track EQ";
         beginParameterChange(slider, name);
         const auto requested = slider.getValue();
@@ -636,19 +651,29 @@
             return;
         if (!actionSelection.tracks.contains(strip.id))
             selectMixerTrack(strip.id, false);
-        const bool mute = control == MixerStrip::mute;
-        const auto isOn = [mute](const te::AudioTrack& track) {
-            return mute ? track.isMuted(false) : track.isSolo(false);
+        const auto current = [control](te::AudioTrack& track) -> std::optional<bool> {
+            if (control == MixerStrip::masterSend)
+                return audioRouting::masterSend(track);
+            return control == MixerStrip::mute ? track.isMuted(false) : track.isSolo(false);
         };
-        const bool requested = !isOn(*leader);
-        const auto& property = mute ? te::IDs::mute : te::IDs::solo;
+        const auto leaderState = current(*leader);
+        if (!leaderState)
+            return;
+        const bool requested = !*leaderState;
+        const bool mute = control == MixerStrip::mute;
         auto& undo = edit->getUndoManager();
-        undo.beginNewTransaction(mute ? "Mute tracks" : "Solo tracks");
-        // Tracktion's Mute and Solo setters write these properties without an undo manager.
+        undo.beginNewTransaction(control == MixerStrip::masterSend ? "Master Send" : mute ? "Mute tracks" : "Solo tracks");
         for (const auto& candidate : mixerStrips)
             if (actionSelection.tracks.contains(candidate->id))
-                if (auto* track = trackForID(candidate->id); track && isOn(*track) != requested)
-                    track->state.setProperty(property, requested, &undo);
+                if (auto* track = trackForID(candidate->id))
+                    if (const auto state = current(*track); state && *state != requested)
+                    {
+                        if (control == MixerStrip::masterSend)
+                            audioRouting::setMasterSend(*track, requested);
+                        else
+                            // Tracktion's mute and solo setters do not record undo.
+                            track->state.setProperty(mute ? te::IDs::mute : te::IDs::solo, requested, &undo);
+                    }
         undo.beginNewTransaction();
         updateControls();
     }
@@ -656,7 +681,8 @@
     bool ownsMixerGesture(MixerStrip& strip) const
     {
         return parameterGesture == &strip.volume || parameterGesture == &strip.pan
-            || std::any_of(strip.eq.begin(), strip.eq.end(), [this](const auto& slider) { return parameterGesture == &slider; });
+            || std::any_of(strip.eq.begin(), strip.eq.end(), [this](const auto& slider) { return parameterGesture == &slider; })
+            || std::any_of(strip.sends.begin(), strip.sends.end(), [this](const auto& slider) { return parameterGesture == &slider; });
     }
 
     void finishMixerGesture()
@@ -679,8 +705,28 @@
         refresh(MixerStrip::gain);
         refresh(MixerStrip::balance);
         if (strip.kind == MixerStrip::track)
+        {
             for (const auto band : { MixerStrip::lowEQ, MixerStrip::midEQ, MixerStrip::highEQ })
                 refresh(band);
+            refreshMixerSends(strip);
+        }
+    }
+
+    void refreshMixerSends(MixerStrip& strip)
+    {
+        auto* track = trackForID(strip.id);
+        const auto state = track ? audioRouting::masterSend(*track) : std::nullopt;
+        const bool live = mixerLive();
+        strip.masterSendButton.setEnabled(state.has_value() && live);
+        strip.masterSendButton.setToggleState(state.value_or(false), ju::dontSendNotification);
+        for (size_t index = 0; index < strip.sends.size(); ++index)
+        {
+            auto& slider = strip.sends[index];
+            const auto level = track ? audioRouting::sendLevel(*track, audioRouting::buses[index]) : std::nullopt;
+            slider.setEnabled(level.has_value() && live);
+            if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
+                slider.setValue(*level, ju::dontSendNotification);
+        }
     }
 
     void resetMixerPeak(MixerStrip& strip)
@@ -700,7 +746,11 @@
     void refreshMixer()
     {
         if (!panels.mixerOpen)
+        {
+            for (const auto& strip : mixerStrips)
+                refreshMixerSends(*strip);
             return;
+        }
 
         const auto tracks = visibleTracks();
         size_t index = 0;

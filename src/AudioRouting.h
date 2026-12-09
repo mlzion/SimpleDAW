@@ -4,11 +4,14 @@
 #pragma once
 
 #include <mutex>
+#include <optional>
 
 namespace audioRouting
 {
 enum class Bus { fx1 = 0, fx2 };
 constexpr std::array buses { Bus::fx1, Bus::fx2 };
+constexpr float silentSendDb = -100.0f;
+constexpr float maxSendDb = 6.0f;
 const ju::Identifier returnProperty { "simpleDawFxReturn" };
 const ju::Identifier internalProperty { "simpleDawRoutingPlugin" };
 constexpr auto directRole = 3;
@@ -284,11 +287,25 @@ inline bool isBusSoloed(te::Edit& edit, Bus bus)
     return false;
 }
 
+inline std::optional<float> sendLevel(te::AudioTrack& track, Bus bus)
+{
+    if (auto* send = routingPlugin<te::AuxSendPlugin>(track, busRole(bus)))
+        return send->getGainDb();
+    return std::nullopt;
+}
+
+inline std::optional<bool> masterSend(te::AudioTrack& track)
+{
+    if (auto* gate = routingPlugin<te::VolumeAndPanPlugin>(track, directRole))
+        return gate->getSliderPos() > 0.0f;
+    return std::nullopt;
+}
+
 inline bool setSendLevel(te::AudioTrack& track, Bus bus, float db)
 {
     if (auto* send = routingPlugin<te::AuxSendPlugin>(track, busRole(bus)))
     {
-        send->setGainDb(ju::jlimit(-100.0f, 6.0f, db));
+        send->setGainDb(ju::jlimit(silentSendDb, maxSendDb, db));
         return true;
     }
     return false;
