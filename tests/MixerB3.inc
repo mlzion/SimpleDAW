@@ -167,6 +167,34 @@
 
         ju::AudioBuffer<float> block(2, parameters.blockSize);
         ju::MidiBuffer midi;
+        struct StartupSample
+        {
+            const char* stage;
+            double streamTime, transportTime, graphTime;
+            int64_t referenceEnd;
+            float cpuUsage, left, right;
+            bool transportPlaying, context, graphAllocated, graphPlaying, playPending, preparing;
+        };
+        std::array<StartupSample, 8> startup {};
+        size_t startupSize = 0;
+        bool traceStartup = false;
+        int startupBlocks = 0, advancingBlocks = 0;
+        std::array<float, 2> startupPeaks {};
+        const auto sampleStartup = [&](const char* stage) {
+            auto* context = gui.edit->getCurrentPlaybackContext();
+            auto* head = context ? context->getNodePlayHead() : nullptr;
+            startup[startupSize++] = {
+                stage, manager.getCurrentStreamTime(), transport.getPosition().inSeconds(),
+                head ? context->getPosition().inSeconds() : 0.0,
+                head ? head->getReferenceSampleRange().getEnd() : 0,
+                manager.getCpuUsage(), block.getMagnitude(0, 0, block.getNumSamples()),
+                block.getMagnitude(1, 0, block.getNumSamples()),
+                transport.isPlaying(), context != nullptr, context && context->isPlaybackGraphAllocated(),
+                head && head->isPlaying(), context && context->isPlayPending(),
+                gui.edit->simpleDawTransportStart.preparing.load(std::memory_order_acquire)
+            };
+        };
+        block.clear();
         const auto step = [&](bool inputSignal) {
             block.clear();
             if (inputSignal)
@@ -177,10 +205,25 @@
                     block.setSample(1, n, sign * 0.5f);
                 }
             midi.clear();
+            const auto before = traceStartup ? manager.getCurrentStreamTime() : 0.0;
             host.processBlock(block, midi);
+            if (traceStartup)
+            {
+                ++startupBlocks;
+                advancingBlocks += manager.getCurrentStreamTime() > before;
+                for (int channel = 0; channel < block.getNumChannels(); ++channel)
+                {
+                    auto& peak = startupPeaks[static_cast<size_t>(channel)];
+                    peak = std::max(peak, block.getMagnitude(channel, 0, block.getNumSamples()));
+                }
+                if (startupBlocks <= 2)
+                    sampleStartup(startupBlocks == 1 ? "block 1 before dispatch" : "block 2 before dispatch");
+            }
             ju::MessageManager::getInstance()->runDispatchLoopUntil(12);
             gui.pollMeters();
             gui.updateControls();
+            if (traceStartup && startupBlocks <= 2)
+                sampleStartup(startupBlocks == 1 ? "block 1 after dispatch" : "block 2 after dispatch");
         };
         const auto waitFor = [&](auto&& predicate, bool inputSignal = false) {
             for (int i = 0; i < 100; ++i)
@@ -204,13 +247,43 @@
         gui.pollMeters();
         gui.seek(0.0, false);
         const auto start = transport.getPosition();
+        sampleStartup("before play");
         gui.play();
-        if (!check(transport.isPlaying() && waitFor([&] {
-                return transport.isPlaying() && transport.getPosition() > start
-                    && block.getMagnitude(0, 0, block.getNumSamples()) > 0.01f
-                    && block.getMagnitude(1, 0, block.getNumSamples()) > 0.01f;
-            }), "stage 1: hosted transport advances and both output channels carry audio"))
+        sampleStartup("after play");
+        traceStartup = true;
+        const bool startedWithAudio = transport.isPlaying() && waitFor([&] {
+            return transport.isPlaying() && transport.getPosition() > start
+                && block.getMagnitude(0, 0, block.getNumSamples()) > 0.01f
+                && block.getMagnitude(1, 0, block.getNumSamples()) > 0.01f;
+        });
+        traceStartup = false;
+        if (!check(startedWithAudio, "stage 1: hosted transport advances and both output channels carry audio"))
         {
+            sampleStartup("failure");
+            const auto deviceSetup = audioDevices.getAudioDeviceSetup();
+            auto* routedOutput = audio->getOutput().getOutputDevice(true);
+            std::fprintf(stderr, "Mixer B3 startup: type=%s JUCE output=%s mask=%s "
+                         "engine rate=%.0f block=%d wave outputs=%d default=%s route=%s route enabled=%d "
+                         "callbacks driven=%d stream advances=%d max output=%.4f/%.4f\n",
+                         audioDevices.getCurrentAudioDeviceType().toRawUTF8(),
+                         deviceSetup.outputDeviceName.toRawUTF8(), deviceSetup.outputChannels.toString(16).toRawUTF8(),
+                         manager.getSampleRate(), manager.getBlockSize(), manager.getNumWaveOutDevices(),
+                         manager.getDefaultWaveOutDeviceID().toRawUTF8(),
+                         routedOutput ? routedOutput->getDeviceID().toRawUTF8() : "(none)",
+                         static_cast<int>(routedOutput && routedOutput->isEnabled()),
+                         startupBlocks, advancingBlocks, startupPeaks[0], startupPeaks[1]);
+            for (size_t i = 0; i < startupSize; ++i)
+            {
+                const auto& sample = startup[i];
+                std::fprintf(stderr, "Mixer B3 startup %s: stream=%.6f transport=%.6f graph=%.6f ref end=%lld "
+                             "cpu=%.3f output=%.4f/%.4f playing=%d context=%d allocated=%d "
+                             "graph playing=%d play pending=%d preparing=%d\n",
+                             sample.stage, sample.streamTime, sample.transportTime, sample.graphTime,
+                             static_cast<long long>(sample.referenceEnd), sample.cpuUsage, sample.left, sample.right,
+                             static_cast<int>(sample.transportPlaying), static_cast<int>(sample.context),
+                             static_cast<int>(sample.graphAllocated), static_cast<int>(sample.graphPlaying),
+                             static_cast<int>(sample.playPending), static_cast<int>(sample.preparing));
+            }
             const auto* context = gui.edit->getCurrentPlaybackContext();
             const auto* head = context ? context->getNodePlayHead() : nullptr;
             std::fprintf(stderr, "Mixer B3: position %.3f s, output %.4f/%.4f, transport playing=%d, graph playing=%d, "
