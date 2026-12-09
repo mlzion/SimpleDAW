@@ -178,12 +178,13 @@ if(BUILD_TESTING)
     add_test(NAME mx1_b2 COMMAND SimpleDAW --mx1-b2-test)
     add_test(NAME mx1_b3a COMMAND SimpleDAW --mx1-b3a-test)
     add_test(NAME mx1_b3b COMMAND SimpleDAW --mx1-b3b-test)
+    add_test(NAME mx1_b4b COMMAND SimpleDAW --mx1-b4b-test)
     add_test(NAME mixer_b1 COMMAND SimpleDAW --mixer-b1-test)
     add_test(NAME mixer_b2 COMMAND SimpleDAW --mixer-b2-test)
     add_test(NAME mixer_b3 COMMAND SimpleDAW --mixer-b3-test)
     add_test(NAME piano_roll COMMAND SimpleDAW --piano-roll-test)
     set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
         effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
-        inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b
+        inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b mx1_b4b
         PROPERTIES TIMEOUT 60)
 endif()

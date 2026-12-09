@@ -1189,7 +1189,7 @@ public:
             || command == "--midi-import-test" || command == "--midi-inspector-test"
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
-            || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test"
+            || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test" || command == "--mx1-b4b-test"
             || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
         auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
@@ -1238,6 +1238,8 @@ public:
                 passed = MainGui::testMx1B3A(*engine);
             else if (command == "--mx1-b3b-test")
                 passed = MainGui::testMx1B3B(*engine);
+            else if (command == "--mx1-b4b-test")
+                passed = MainGui::testMx1B4B(*engine);
             else if (command == "--mixer-b1-test")
                 passed = MainGui::testMixerB1(*engine);
             else if (command == "--mixer-b2-test")

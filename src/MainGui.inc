@@ -1134,6 +1134,7 @@ public:
     #include "../tests/Mx1B2.inc"
     #include "../tests/Mx1B3A.inc"
     #include "../tests/Mx1B3B.inc"
+    #include "../tests/Mx1B4B.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
