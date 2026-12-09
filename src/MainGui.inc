@@ -227,7 +227,12 @@
                     return;
                 }
             }
-            if (wheel.deltaY != 0.0f)
+            if (owner.panels.mixerOpen)
+            {
+                const auto delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
+                owner.scrollTime(-delta * getWidth() / owner.pixelsPerSecond);
+            }
+            else if (wheel.deltaY != 0.0f)
                 owner.scrollRows(wheel.deltaY > 0 ? -1 : 1);
             else if (wheel.deltaX != 0.0f)
                 owner.scrollTime(-wheel.deltaX * getWidth() / owner.pixelsPerSecond);
@@ -727,7 +732,7 @@ public:
             auto& slider = inspectorEQ[index];
             slider.setName(eqLabels[index]);
             slider.setTooltip(eqLabels[index]);
-            slider.setRange(-12, 12, 0.1);
+            slider.setRange(trackEQMin, trackEQMax, 0.1);
             slider.setTextBoxStyle(ju::Slider::TextBoxRight, false, 76, 26);
             slider.setTextValueSuffix(" dB");
             slider.setDoubleClickReturnValue(true, 0);
@@ -916,20 +921,29 @@ public:
         layoutRow(first, area.removeFromTop(42), { 10, 10, 10, 10, 10, 25, 12, 13 }, { 5, 6 });
         layoutRow(second, area.removeFromTop(42), { 10, 10, 10, 10, 24, 13, 11, 12 }, { 4, 5 });
         area.removeFromTop(4);
-        auto toolbar = area.removeFromTop(112);
-        auto historyControls = toolbar.removeFromLeft(220).withTrimmedRight(8).withTrimmedTop(17);
-        layoutRow(historyButtons, historyControls.removeFromTop(42));
-        historySummary.setBounds(historyControls.removeFromTop(35).reduced(2));
-        for (size_t i = 0; i < actionGroups.size(); ++i)
+        for (auto& group : actionGroups)
         {
-            auto& group = actionGroups[i];
-            auto bounds = toolbar.removeFromLeft(toolbar.getWidth() / static_cast<int>(actionGroups.size() - i));
-            group.frame.setBounds(bounds.withTrimmedRight(5));
-            bounds = bounds.withTrimmedTop(17).withTrimmedBottom(6).reduced(9, 0);
-            const auto middle = group.buttons.begin() + group.buttons.size() / 2;
-            layoutRow(std::vector<ju::Component*>(group.buttons.begin(), middle), bounds.removeFromTop(42));
-            bounds.removeFromTop(4);
-            layoutRow(std::vector<ju::Component*>(middle, group.buttons.end()), bounds.removeFromTop(42));
+            group.frame.setVisible(!panels.mixerOpen);
+            for (auto* control : group.buttons)
+                control->setVisible(!panels.mixerOpen);
+        }
+        if (!panels.mixerOpen)
+        {
+            auto toolbar = area.removeFromTop(112);
+            auto historyControls = toolbar.removeFromLeft(220).withTrimmedRight(8).withTrimmedTop(17);
+            layoutRow(historyButtons, historyControls.removeFromTop(42));
+            historySummary.setBounds(historyControls.removeFromTop(35).reduced(2));
+            for (size_t i = 0; i < actionGroups.size(); ++i)
+            {
+                auto& group = actionGroups[i];
+                auto bounds = toolbar.removeFromLeft(toolbar.getWidth() / static_cast<int>(actionGroups.size() - i));
+                group.frame.setBounds(bounds.withTrimmedRight(5));
+                bounds = bounds.withTrimmedTop(17).withTrimmedBottom(6).reduced(9, 0);
+                const auto middle = group.buttons.begin() + group.buttons.size() / 2;
+                layoutRow(std::vector<ju::Component*>(group.buttons.begin(), middle), bounds.removeFromTop(42));
+                bounds.removeFromTop(4);
+                layoutRow(std::vector<ju::Component*>(middle, group.buttons.end()), bounds.removeFromTop(42));
+            }
         }
         area.removeFromTop(4);
         status.setBounds(area.removeFromBottom(26));
@@ -941,9 +955,14 @@ public:
         inspectorDivider.setVisible(showInspector);
         editingPanelArea.setVisible(!panels.mixerOpen);
         mixerPanel.setVisible(panels.mixerOpen);
-        arrangement.setVisible(!panels.mixerOpen);
+        for (auto* control : trackCreationButtons)
+            control->setVisible(!panels.mixerOpen);
         if (panels.mixerOpen)
         {
+            arrangement.setBounds(area.removeFromTop(rulerHeight));
+            layoutRow({ navigation[0], navigation[1], navigation[2], navigation[3], navigation[4], navigation[5] },
+                      arrangement.getBounds().removeFromTop(34).withWidth(headerWidth).translated(0, 28),
+                      { 1, 1, 1, 1, 2, 2 });
             mixerPanel.setBounds(area);
             layoutMixer();
             return;
@@ -3921,8 +3940,18 @@ private:
     void layoutNavigation(ju::Rectangle<int> bounds)
     {
         heightButton->setVisible(!panels.mixerOpen);
-        for (auto* control : navigation)
-            control->setVisible(!panels.mixerOpen);
+        inspectorButton->setVisible(!panels.mixerOpen);
+        autoRecButton.setVisible(panels.mixerOpen);
+        for (size_t i = 0; i < navigation.size(); ++i)
+            navigation[i]->setVisible(!panels.mixerOpen || i < 6);
+        if (panels.mixerOpen)
+        {
+            mixerButton->setBounds(bounds.removeFromRight(96).reduced(2));
+            autoRecButton.setBounds(bounds.removeFromRight(104).reduced(2));
+            layoutRow(historyButtons, bounds.removeFromLeft(168));
+            historySummary.setBounds(bounds.removeFromLeft(156).reduced(2));
+            return;
+        }
         heightButton->setBounds(bounds.removeFromLeft(headerWidth));
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
         mixerButton->setBounds(bounds.removeFromRight(88).reduced(2));
@@ -5993,7 +6022,17 @@ private:
         if (!track || edit->getTransport().isRecording())
             return;
         beginParameterChange(inspectorEQ[band], "Track EQ");
-        auto* eq = trackEQ(track);
+        setTrackEQ(*track, band, static_cast<float>(inspectorEQ[band].getValue()));
+        updateControls();
+    }
+
+    static constexpr double trackEQMin = -12.0, trackEQMax = 12.0;
+
+    void setTrackEQ(te::AudioTrack& track, size_t band, float gain)
+    {
+        auto* eq = trackEQ(&track);
+        if (!eq && gain == 0.0f)
+            return;
         if (!eq)
         {
             auto plugin = edit->getPluginCache().createNewPlugin(te::EqualiserPlugin::xmlTypeName,
@@ -6005,13 +6044,12 @@ private:
             eq->getAutomatableParameterByID("Low-pass freq")->setParameter(100.0f, ju::sendNotification);
             eq->getAutomatableParameterByID("Mid freq 1")->setParameter(1000.0f, ju::sendNotification);
             eq->getAutomatableParameterByID("High-pass freq")->setParameter(10000.0f, ju::sendNotification);
-            const auto fader = track->pluginList.indexOf(track->getVolumePlugin());
-            track->pluginList.insertPlugin(plugin, fader >= 0 ? fader : track->pluginList.size(), nullptr);
+            const auto fader = track.pluginList.indexOf(track.getVolumePlugin());
+            track.pluginList.insertPlugin(plugin, fader >= 0 ? fader : track.pluginList.size(), nullptr);
         }
         if (auto parameter = eq->getAutomatableParameterByID(eqGainIDs[band]))
-            parameter->setParameter(static_cast<float>(inspectorEQ[band].getValue()), ju::sendNotification);
+            parameter->setParameter(gain, ju::sendNotification);
         edit->markAsChanged();
-        updateControls();
     }
 
     static bool canInsertInstrument(te::AudioTrack& track)
@@ -6451,7 +6489,6 @@ private:
         masterMixerMeter.reset();
         trackHeightOverrides.clear();
         finishMixerGesture();
-        mixerSelection.clear();
         mixerStrips.clear();
         layoutMixer();
         mixerViewport.setViewPosition(0, 0);
@@ -7824,7 +7861,8 @@ private:
         g.fillRect(0, 0, width, rulerHeight);
         g.setFont(ju::FontOptions(14.0f, ju::Font::bold));
         g.setColour(ju::Colours::white);
-        g.drawText("TRACKS", 10, 0, headerWidth, 56, ju::Justification::centredLeft);
+        g.drawText(panels.mixerOpen ? "TIMELINE" : "TRACKS", 10, 0, headerWidth,
+                   panels.mixerOpen ? 26 : 56, ju::Justification::centredLeft);
         if (!edit)
         {
             g.drawText("Choose File > New or Open", area, ju::Justification::centred);
@@ -8017,7 +8055,7 @@ private:
 
     void paintArrangementSelection(ju::Graphics& g) const
     {
-        if (!edit)
+        if (!edit || panels.mixerOpen)
             return;
         if (trackDropIndicator)
         {
@@ -8245,7 +8283,8 @@ private:
 
     void arrangementDown(const ju::MouseEvent& event)
     {
-        if (!edit || (!event.mods.isLeftButtonDown() && !event.mods.isRightButtonDown()))
+        if (!edit || (panels.mixerOpen && (event.x < headerWidth || event.y >= rulerHeight))
+            || (!event.mods.isLeftButtonDown() && !event.mods.isRightButtonDown()))
             return;
         const bool toggle = event.mods.isRightButtonDown();
         const auto area = event.x < headerWidth ? EditingArea::tracks : EditingArea::timeline;
@@ -9109,8 +9148,9 @@ private:
         }
 
         updateProjectTitle();
-        historySummary.setButtonText(edit && edit->getUndoManager().canUndo()
-            ? historyDescription(edit->getUndoManager().getUndoDescription()) : "Nothing to undo");
+        historySummary.setButtonText(panels.mixerOpen ? ju::String("HISTORY")
+            : edit && edit->getUndoManager().canUndo()
+                ? historyDescription(edit->getUndoManager().getUndoDescription()) : ju::String("Nothing to undo"));
         undoButton->setEnabled(canUseHistory(false));
         redoButton->setEnabled(canUseHistory(true));
 

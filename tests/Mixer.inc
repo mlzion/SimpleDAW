@@ -43,7 +43,7 @@
         gui.mixerButton->onClick();
         if (!check(gui.mixerPanel.isVisible() && gui.mixerButton->getToggleState() && !gui.inspector.isVisible()
                    && !gui.editingPanelArea.isVisible() && gui.pianoRoll.clip.get() == clip.get()
-                   && !gui.arrangement.isVisible() && gui.mixerPanel.getWidth() == gui.getWidth() - 10
+                   && (gui.arrangement.isVisible() && gui.arrangement.getHeight() == rulerHeight) && gui.mixerPanel.getWidth() == gui.getWidth() - 10
                    && gui.mixerTimeline.getHeight() > 0
                    && gui.mixerAutomation.getY() >= gui.mixerTimeline.getBottom()
                    && gui.mixerViewport.getY() >= gui.mixerAutomation.getBottom(),
@@ -83,7 +83,10 @@
             return false;
 
         gui.setSize(1060, 580);
-        if (!check(!gui.arrangement.isVisible() && !gui.heightButton->isVisible()
+        if (!check((gui.arrangement.isVisible() && gui.arrangement.getHeight() == rulerHeight) && !gui.heightButton->isVisible()
+                   && !gui.inspectorButton->isVisible() && !gui.actionGroups.front().frame.isVisible()
+                   && gui.autoRecButton.isVisible() && !gui.autoRecButton.isEnabled()
+                   && gui.historySummary.getY() >= gui.mixerPanel.getBottom()
                    && gui.mixerStrips.front()->getWidth() == MixerStrip::width
                    && gui.playButton->isVisible() && gui.playButton->isEnabled()
                    && gui.recordButton->isVisible() && gui.recordButton->isEnabled()

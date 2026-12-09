@@ -132,11 +132,11 @@
         const auto right = ju::ModifierKeys::rightButtonModifier;
         leader->mouseDown(mouse(*leader, left));
         peer->volume.mouseDown(mouse(peer->volume, right));
-        if (!check(gui.mixerSelection == ItemSelection { firstID, secondID }
-                   && gui.actionSelection.singleTrack() == firstID, "R16 left select and right add without modifiers"))
+        if (!check(gui.actionSelection.tracks == ItemSelection { firstID, secondID }
+                   && leader->selected && peer->selected, "R16 left select and right add without modifiers"))
             return false;
         peer->mouseDown(mouse(*peer, right));
-        if (!check(gui.mixerSelection == ItemSelection { firstID }, "R16 right click removes an already selected strip"))
+        if (!check(gui.actionSelection.tracks == ItemSelection { firstID }, "R16 right click removes an already selected strip"))
             return false;
 
         auto& history = gui.edit->getUndoManager();
@@ -177,6 +177,58 @@
         peer->volume.onDragEnd();
         if (!check(near(firstPlugin->getVolumeDb(), -60) && near(secondPlugin->getVolumeDb(), -51),
                    "R17 group preserves offset at lower limit when dragged from the other strip"))
+            return false;
+
+        history.clearUndoHistory();
+        leader->pan.onDragStart();
+        leader->pan.setValue(-100, ju::sendNotificationSync);
+        leader->pan.onDragEnd();
+        if (!check(near(firstPlugin->getPan(), -0.75) && near(secondPlugin->getPan(), -1.0),
+                   "grouped pan preserves its offset at the lower limit"))
+            return false;
+        gui.useHistory(false);
+        if (!check(near(firstPlugin->getPan(), 0.25) && near(secondPlugin->getPan(), 0) && !history.canUndo(),
+                   "one undo restores both pan values"))
+            return false;
+
+        leader->eq[0].setValue(2, ju::sendNotificationSync);
+        peer->eq[0].setValue(5, ju::sendNotificationSync);
+        const auto* firstEQ = trackEQ(first);
+        const auto lowGain = [](te::AudioTrack* track) {
+            return trackEQ(track)->getAutomatableParameterByID(eqGainIDs[0])->getCurrentValue();
+        };
+        if (!check(firstEQ && trackEQ(second), "Mixer creates the Inspector's tagged track EQ"))
+            return false;
+        history.clearUndoHistory();
+        leader->eq[0].onDragStart();
+        leader->eq[0].setValue(12, ju::sendNotificationSync);
+        leader->eq[0].onDragEnd();
+        if (!check(near(lowGain(first), 9) && near(lowGain(second), 12), "grouped EQ respects the shared gain limit"))
+            return false;
+        gui.useHistory(false);
+        if (!check(near(lowGain(first), 2) && near(lowGain(second), 5) && !history.canUndo(),
+                   "one undo restores both EQ gains"))
+            return false;
+
+        leader->controls[Strip::mute].onClick();
+        leader->controls[Strip::solo].onClick();
+        if (!check(first->isMuted(false) && second->isMuted(false) && first->isSolo(false) && second->isSolo(false),
+                   "ganged Mute and Solo apply the leader's requested state"))
+            return false;
+        gui.useHistory(false);
+        gui.useHistory(false);
+        if (!check(!first->isMuted(false) && !second->isMuted(false) && !first->isSolo(false) && !second->isSolo(false),
+                   "undo restores both tracks' switch states"))
+            return false;
+
+        leader->mouseDown(mouse(*leader, left));
+        gui.mixerButton->onClick();
+        if (!check(near(gui.inspectorEQ[0].getValue(), 2), "Inspector reads the Mixer EQ gain"))
+            return false;
+        gui.inspectorEQ[0].setValue(-4, ju::sendNotificationSync);
+        gui.mixerButton->onClick();
+        if (!check(trackEQ(first) == firstEQ && near(leader->eq[0].getValue(), -4),
+                   "Mixer reads the Inspector gain from the same EQ instance"))
             return false;
 
         output.pan.setValue(40, ju::sendNotificationSync);
