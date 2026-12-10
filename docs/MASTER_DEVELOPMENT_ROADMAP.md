@@ -11,7 +11,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.26.6 | Mixer Foundation | Integrated |
 | v0.26.7 | Bus Inspector and FX Routing | Integrated |
 | v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
-| v0.27.0 | MIDI Control and VMI Integration | In development; existing v0.34.0-vmi branch requires reconciliation |
+| v0.27.0 | MIDI Control and VMI Integration | In development; active branch v0.27.0-vmi created from v0.34.0-vmi, which is retained for history. Application version and current-main reconciliation pending before next build. |
 | v0.28.0 | Next selected task | Unassigned |
 
 ## Planned inventory — not execution order
