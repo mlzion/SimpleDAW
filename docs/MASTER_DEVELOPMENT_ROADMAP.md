@@ -1,5 +1,53 @@
 # SimpleDAW Master Development Roadmap
 
+## Authoritative version register — owner direction 2026-12-10
+
+Version numbers replace phase identifiers for new work. Historical identifiers remain for traceability only. Planned work uses v0.50.0 and above; shelved work uses v0.90.xx (display convention; use unpadded numeric patch components for semantic-version tooling). These are inventory placeholders, not release commitments or execution order. When selected, move a task to the next available active version, remove its placeholder, and start from accepted main. Preserve historical branches, tags and evidence; reconcile in-progress or shelved branches before integration. Each active version has a dedicated branch, intermediate B/CB builds, owner acceptance and explicit merge authorization. Documentation-only administration does not authorize builds or application merges.
+
+| Version | Scope | Status |
+| --- | --- | --- |
+| v0.26.4 | SoundFont Player | Merged |
+| v0.26.5 | Original 4OSC work | Historical suspended branch, PR #55 |
+| v0.26.6 | Mixer Foundation | Integrated |
+| v0.26.7 | Bus Inspector and FX Routing | Integrated |
+| v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
+| v0.27.0 | MIDI Control and VMI Integration | In development; active branch v0.27.0-vmi created from v0.34.0-vmi, which is retained for history. Application version reconciled to 0.27.0; current-main documentation integrated into active branch. Next build and owner acceptance pending. |
+| v0.28.0 | Next selected task | Unassigned |
+
+## Planned inventory — not execution order
+
+| Placeholder | Scope |
+| --- | --- |
+| v0.50.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor; audit before implementation |
+| v0.51.0 | SoundFont and drum sample resources |
+| v0.52.0 | Track management and parent/child routing |
+| v0.53.0 | Timeline and clip editing |
+| v0.54.0 | Drum Mixer and live drum recording |
+| v0.55.0 | Advanced recording and takes |
+| v0.56.0 | MIDI Expression and controller overdubbing |
+| v0.57.0 | Automation Foundation |
+| v0.58.0 | Advanced automation and LFO |
+| v0.59.0 | Finished song export |
+| v0.60.0 | Project safety and workflow refinement |
+| v0.61.0 | Performance audit and optimization |
+
+## Shelved inventory
+
+| Placeholder | Scope |
+| --- | --- |
+| v0.90.01 | 4OSC Synthesizer — preserve original branch and PR |
+| v0.90.02 | Mixing Assistant — provisional shelving |
+| v0.90.03 | Mastering Assistant — provisional shelving |
+
+## Release milestones
+
+v0.99.0 — final release qualification; v1.0.0 — first stable release.
+
+## Historical reference — superseded numbering and sequence
+
+The following retained material records previous decisions and detailed scope. Its version assignments, next-task statements and sequencing are not authoritative. Preserve applicable technical requirements subject to owner review.
+
+
 ## Active sequence — owner approved 2026-12-09
 
 MX1 v0.26.7 is integrated into main. TU1 v0.26.8 Chromatic Tuner (Recording Utilities) is owner accepted at CB1, application `072335a8c3bac417835e3940b15211323516d5dc`, and authorized for integration into main. Level 3 publication deferred. Next: AU1 v0.26.9 Automation Foundation, deferred until next week. This supersedes earlier next-phase statements; remaining historical scope is retained. See [TU1 plan](TU1-Plan.md).
@@ -30,8 +78,6 @@ The table and detailed design gates below retain prior scope and decisions for r
 | v0.32.0 | Timeline, Audio Clip Editor and WF6 structural editing | Parent/child routing available. Verify Glue, Group/Ungroup, remaining overlap rules and non-destructive waveform edits and Undo. Qualify mutation during playback and note termination. Clip locking requires IDEA-001 promotion. |
 | v0.33.0 | Advanced recording and takes | Timeline safety and structural editing. Accept punch/loop behavior, capture preview, keep/delete handling, take grouping/editing/audition and save/reopen under approved Rules 28–82. Decide Add Takes and review actual monitoring latency. |
 | v0.34.0 | MIDI routing, import and controller mapping | WF3C and VST3. Reconcile track channel semantics with hybrid monitoring and plugin/MPE behavior. Verify lossless channel-aware import or clear atomic rejection, MIDI Learn mappings and reconnect behavior. ChordMidi design review is a candidate follow-on. |
-
-**v0.34.0 preliminary VMI detour (owner approved):** Basic bidirectional mixer volume/pan and transport including Normal/Punch mode, following TU1. This limited exercise precedes the full MIDI milestone and does not waive its existing gates. See [A01 research](research/vmi-a01.md), [A02 protocol](specifications/vmi-a02.md), and [B1 implementation/acceptance](specifications/vmi-b1.md). Future effects, amplifier, instrument and automation control remain deferred.
 | v0.35.0 | Automation and track LFO | Stable mixer routing and supported parameter inventory. Verify lanes, curves, WRITE/manual precedence, persistence and track lifecycle, with phase/reset rules for LFO. Shapeable automation clips and clip LFO require separate approval. |
 | v0.36.0 | Mixing Assistance | MX0–MX2 and automation foundations. Approve musical UX and analysis/suggestion behavior first. Live acceptance on real songs by musicians using reversible controls and meaningful audition. |
 | v0.37.0 | Mastering Assistant, render and export | Mixing Assistance, analysis and approved loudness/export criteria. Verify level-matched audition, final mix output, range and formats, processed/dry stems, reversible render/freeze and file error handling for approved scope. |
@@ -78,3 +124,7 @@ Preserve the [CB3 historical benchmark and CSV](../research/wf3b-cb3/loading-rep
 - **D06 — Resources:** Approve melodic library inclusion/rights, percussion selection and package, pattern format/GM mapping and default-kit coverage.
 - **D07 — Assistants/automation:** Confirm Mixer and Mastering Assistant feature sets and acceptance material, track LFO arbitration, automation touch/WRITE and whether to promote shapeable or clip modulation.
 - **D08 — Workflow/release:** Confirm recovery/cleanup policy, export formats and behavior, late-stage sandbox promotions, hardware/performance thresholds, compatibility scope at v1.0, release packaging and eventual mainline integration. Windows qualification is deferred; any compilation requires separate owner authorization.
+
+## v0.27.0 — VMI implementation references
+
+Historical v0.34.0-vmi work continues as v0.27.0-vmi. See [A01 research](research/vmi-a01.md), [A02 protocol](specifications/vmi-a02.md), and [B1 implementation and acceptance](specifications/vmi-b1.md). Existing protocol unchanged.

@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## Current development — v0.27.0
+
+MIDI Control and VMI Integration is active on `v0.27.0-vmi`. Original `v0.34.0-vmi` retained at `ea592480d4aee3e1653efd3433882e1804057a46`. Application version reconciled; next build and owner acceptance pending. Historical sequence statements below are superseded by the authoritative roadmap.
+
 ## Active sequence — owner approved 2026-12-09
 
 MX1 v0.26.7 is integrated into main. TU1 v0.26.8 Chromatic Tuner (Recording Utilities) is owner accepted at CB1, application `072335a8c3bac417835e3940b15211323516d5dc`, and authorized for integration into main. Level 3 publication deferred. Next: AU1 v0.26.9 Automation Foundation, deferred until next week. This supersedes earlier next-phase statements; remaining historical scope is retained. See [TU1 plan](docs/TU1-Plan.md).
