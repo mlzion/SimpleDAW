@@ -15,7 +15,18 @@ constexpr int mixerSlots = standardTracks + drumLanes + buses;
 constexpr int transportChannel = 6;
 constexpr double floorDb = -60, ceilingDb = 6, midpointDb = -12;
 
-enum class Control { volume, pan, play, stop, record, recordingMode };
+enum class Control
+{
+    volume, pan, mute, solo, arm, fx1Send, fx2Send, lowEQ, midEQ, highEQ,
+    play, stop, record, pause, loop, recordingMode
+};
+
+constexpr std::array mixerControls { Control::volume, Control::pan, Control::mute, Control::solo,
+    Control::arm, Control::fx1Send, Control::fx2Send, Control::lowEQ, Control::midEQ, Control::highEQ };
+constexpr std::array transportControls { Control::play, Control::stop, Control::record,
+    Control::pause, Control::loop, Control::recordingMode };
+
+constexpr bool isStateValue(int value) { return value == 0 || value == 127; }
 
 struct Address
 {
@@ -35,7 +46,7 @@ constexpr Address mixerAddress(int slot, Control control)
                          : slot < standardTracks + drumLanes ? slot - standardTracks
                          : slot - standardTracks - drumLanes;
     const int firstChannel = slot < standardTracks ? 1 : slot < standardTracks + drumLanes ? 3 : 5;
-    return { firstChannel + groupIndex / 12, 10 * (groupIndex % 12) + (control == Control::pan ? 1 : 0) };
+    return { firstChannel + groupIndex / 12, 10 * (groupIndex % 12) + static_cast<int>(control) };
 }
 
 constexpr std::optional<Command> decode(int channel, int cc, int value)
@@ -44,27 +55,24 @@ constexpr std::optional<Command> decode(int channel, int cc, int value)
         return {};
     if (channel == transportChannel)
     {
-        if (cc == 5 && (value == 0 || value == 127))
-            return Command { Control::recordingMode, value };
-        if (value == 127)
-        {
-            switch (cc)
-            {
-                case 0: return Command { Control::play, value };
-                case 1: return Command { Control::stop, value };
-                case 2: return Command { Control::record, value };
-                default: break;
-            }
-        }
+        if (cc >= static_cast<int>(transportControls.size()))
+            return {};
+        const auto control = transportControls[cc];
+        const bool absolute = control == Control::loop || control == Control::recordingMode;
+        if (absolute ? isStateValue(value) : value == 127)
+            return Command { control, value };
         return {};
     }
 
     constexpr std::array counts { 12, 12, 12, 4, buses };
     constexpr std::array starts { 0, 12, standardTracks, standardTracks + 12, standardTracks + drumLanes };
     const int block = cc / 10, offset = cc % 10;
-    if (block >= counts[channel - 1] || offset > 1)
+    if (block >= counts[channel - 1])
         return {};
-    return Command { offset == 0 ? Control::volume : Control::pan, value, starts[channel - 1] + block };
+    const auto control = mixerControls[offset];
+    if (control >= Control::mute && control <= Control::arm && !isStateValue(value))
+        return {};
+    return Command { control, value, starts[channel - 1] + block };
 }
 
 inline const double volumeSkew = std::log(0.5) / std::log((midpointDb - floorDb) / (ceilingDb - floorDb));
@@ -88,6 +96,33 @@ inline float panFromMidi(int value)
 inline int panToMidi(double pan)
 {
     return static_cast<int>(std::lround(64 + std::clamp(pan, -1.0, 1.0) * (pan < 0 ? 64 : 63)));
+}
+
+inline double sendSkew(double minimum, double maximum, double midpoint)
+{
+    return std::log(0.5) / std::log((midpoint - minimum) / (maximum - minimum));
+}
+
+inline double sendFromMidi(int value, double minimum, double maximum, double skew)
+{
+    return std::round(10 * (minimum + (maximum - minimum) * std::pow(value / 127.0, 1.0 / skew))) / 10;
+}
+
+inline int sendToMidi(double db, double minimum, double maximum, double skew)
+{
+    const auto normalized = std::clamp((db - minimum) / (maximum - minimum), 0.0, 1.0);
+    return static_cast<int>(std::lround(127 * std::pow(normalized, skew)));
+}
+
+inline double eqFromMidi(int value, double minimum, double maximum)
+{
+    const auto db = panFromMidi(value) * (value < 64 ? -minimum : maximum);
+    return std::round(10 * db) / 10;
+}
+
+inline int eqToMidi(double db, double minimum, double maximum)
+{
+    return panToMidi(db / (db < 0 ? -minimum : maximum));
 }
 
 class Feedback

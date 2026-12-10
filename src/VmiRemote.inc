@@ -1,7 +1,15 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    using VmiTargets = std::array<te::VolumeAndPanPlugin::Ptr, simpleDaw::vmi::mixerSlots>;
+    struct VmiTarget
+    {
+        te::AudioTrack* track = nullptr;
+        te::VolumeAndPanPlugin::Ptr fader;
+        te::PluginList* plugins = nullptr;
+        std::optional<audioRouting::Bus> fxBus;
+    };
+
+    using VmiTargets = std::array<VmiTarget, simpleDaw::vmi::mixerSlots>;
 
     struct VmiInput final : ju::MidiInputCallback
     {
@@ -117,7 +125,10 @@
             {
                 vmiInput.port = ju::MidiInput::openDevice(device.identifier, &vmiInput);
                 if (vmiInput.port)
+                {
                     vmiInput.port->start();
+                    vmiFeedback.reset();
+                }
             }
         }
         if (vmiOutputSelection.identifier.isNotEmpty())
@@ -137,49 +148,187 @@
     {
         using namespace simpleDaw::vmi;
         VmiTargets targets {};
+        const auto assignTrack = [&](int slot, te::AudioTrack& track,
+                                     std::optional<audioRouting::Bus> bus = std::nullopt) {
+            targets[slot] = { &track, audioRouting::fader(track), &track.pluginList, bus };
+        };
         int standard = 0;
-        for (auto* track : audioRouting::arrangementTracks(*edit))
+        for (auto* track : visibleTracks())
             if (!drumMaster::isDrum(*track) && standard < standardTracks)
-                targets[standard++] = audioRouting::fader(*track);
+                assignTrack(standard++, *track);
 
         const auto busStart = standardTracks + drumLanes;
-        targets[busStart] = edit->getMasterVolumePlugin();
+        targets[busStart] = { nullptr, edit->getMasterVolumePlugin(), &edit->getMasterPluginList(), {} };
         for (size_t index = 0; index < audioRouting::buses.size(); ++index)
             if (auto* track = audioRouting::returnTrack(*edit, audioRouting::buses[index]))
-                targets[busStart + 1 + index] = audioRouting::fader(*track);
+                assignTrack(busStart + 1 + static_cast<int>(index), *track, audioRouting::buses[index]);
         if (auto* master = drumMaster::find(*edit))
         {
-            targets[busStart + 3] = audioRouting::fader(*master);
+            assignTrack(busStart + 3, *master);
             const auto lanes = drumMaster::lanes(*master);
             for (int index = 0; index < std::min(lanes.size(), drumLanes); ++index)
-                targets[standardTracks + index] = audioRouting::fader(*lanes[index]);
+                assignTrack(standardTracks + index, *lanes[index]);
         }
         return targets;
     }
 
-    static int vmiMixerValue(const te::VolumeAndPanPlugin& fader, simpleDaw::vmi::Control control)
+    static MixerStrip::Parameter vmiMixerParameter(simpleDaw::vmi::Control control)
     {
         using namespace simpleDaw::vmi;
-        return control == Control::volume ? volumeToMidi(fader.getVolumeDb()) : panToMidi(fader.getPan());
+        constexpr std::array parameters { MixerStrip::gain, MixerStrip::balance,
+            MixerStrip::fx1Send, MixerStrip::fx2Send, MixerStrip::lowEQ, MixerStrip::midEQ, MixerStrip::highEQ };
+        const int index = static_cast<int>(control);
+        return parameters[index <= 1 ? index : index - 3];
     }
 
-    void applyVmiCommand(const simpleDaw::vmi::Command& command, const VmiTargets& targets)
+    static double vmiSendSkew()
+    {
+        static const auto skew = simpleDaw::vmi::sendSkew(audioRouting::silentSendDb, audioRouting::maxSendDb,
+                                                        sendSliderMidpoint);
+        return skew;
+    }
+
+    static bool vmiTrackCanArm(const VmiTarget& target)
+    {
+        return target.track && !target.fxBus && !drumMaster::isDrum(*target.track);
+    }
+
+    std::optional<int> vmiMixerValue(const VmiTarget& target, simpleDaw::vmi::Control control) const
     {
         using namespace simpleDaw::vmi;
-        if (command.mixerSlot >= 0)
+        if (!target.plugins)
+            return std::nullopt;
+        const auto stateValue = [](std::optional<bool> state) -> std::optional<int> {
+            if (state)
+                return *state ? 127 : 0;
+            return std::nullopt;
+        };
+        if (control == Control::arm)
         {
-            const auto& fader = targets[command.mixerSlot];
-            // Feedback sent back by a controller is already the current quantized value.
-            if (mixerLive() && fader && command.value != vmiMixerValue(*fader, command.control))
-            {
-                if (command.control == Control::volume)
-                    fader->setVolumeDb(volumeFromMidi(command.value));
-                else
-                    fader->setPan(panFromMidi(command.value));
-            }
-            return;
+            if (vmiTrackCanArm(target))
+                return trackIsArmed(*target.track) ? 127 : 0;
+            return std::nullopt;
+        }
+        if (control == Control::mute || control == Control::solo)
+        {
+            if (control == Control::mute && (!target.track || target.fxBus))
+                return stateValue(busMuteValue(target.track));
+            if (control == Control::solo && target.fxBus)
+                return stateValue(audioRouting::busSoloValue(*edit, *target.fxBus));
+            if (target.track)
+                return stateValue(mixerSwitchValue(*target.track,
+                    control == Control::mute ? MixerStrip::mute : MixerStrip::solo));
+            return std::nullopt;
+        }
+        const auto value = mixerParameterValue(target.track, target.fader.get(), target.plugins, vmiMixerParameter(control));
+        if (!value)
+            return std::nullopt;
+        switch (control)
+        {
+            case Control::volume: return volumeToMidi(*value);
+            case Control::pan: return panToMidi(*value / 100);
+            case Control::fx1Send:
+            case Control::fx2Send:
+                return sendToMidi(*value, audioRouting::silentSendDb, audioRouting::maxSendDb, vmiSendSkew());
+            default: return eqToMidi(*value, trackEQMin, trackEQMax);
+        }
+    }
+
+    void setVmiMixerParameter(const VmiTarget& target, const simpleDaw::vmi::Command& command)
+    {
+        using namespace simpleDaw::vmi;
+        double minimum = trackEQMin, maximum = trackEQMax;
+        double requested = eqFromMidi(command.value, minimum, maximum);
+        const auto parameter = vmiMixerParameter(command.control);
+        if (parameter == MixerStrip::gain)
+        {
+            minimum = floorDb;
+            maximum = ceilingDb;
+            requested = volumeFromMidi(command.value);
+        }
+        else if (parameter == MixerStrip::balance)
+        {
+            minimum = -100;
+            maximum = 100;
+            requested = panFromMidi(command.value) * 100.0;
+        }
+        else if (parameter >= MixerStrip::fx1Send)
+        {
+            minimum = audioRouting::silentSendDb;
+            maximum = audioRouting::maxSendDb;
+            requested = sendFromMidi(command.value, minimum, maximum, vmiSendSkew());
         }
 
+        auto& undo = edit->getUndoManager();
+        undo.beginNewTransaction("Remote mixer");
+        const auto values = target.track && !target.fxBus && actionSelection.tracks.contains(target.track->itemID)
+            ? selectedMixerValues(parameter, minimum, maximum) : MixerValues {};
+        if (target.track && values.contains(target.track->itemID))
+        {
+            const auto actual = setGroupedMixerParameter(values, parameter, values.at(target.track->itemID),
+                                                         requested, minimum, maximum);
+            if (std::abs(actual - requested) > 0.0001)
+                vmiFeedback.forget(mixerAddress(command.mixerSlot, command.control));
+        }
+        else
+            setMixerParameter(target.track, target.fader.get(), target.plugins, parameter, requested);
+        undo.beginNewTransaction();
+        updateControls();
+    }
+
+    void applyVmiMixerCommand(const simpleDaw::vmi::Command& command, const VmiTarget& target)
+    {
+        using namespace simpleDaw::vmi;
+        const auto current = vmiMixerValue(target, command.control);
+        // A controller may return the last feedback value. Leave the native value intact.
+        if (!current || *current == command.value)
+            return;
+
+        if (mixerLive())
+        {
+            const bool enabled = command.value == 127;
+            switch (command.control)
+            {
+                case Control::arm: setTrackInputArmed(*target.track, enabled); break;
+                case Control::mute:
+                    if (!target.track || target.fxBus)
+                        setBusMuted(target.track, enabled);
+                    else
+                        setMixerSwitch(*target.track, MixerStrip::mute, enabled);
+                    break;
+                case Control::solo:
+                    if (target.fxBus)
+                        setBusSoloed(*target.fxBus, enabled);
+                    else
+                        setMixerSwitch(*target.track, MixerStrip::solo, enabled);
+                    break;
+                default: setVmiMixerParameter(target, command); break;
+            }
+        }
+        if (vmiMixerValue(target, command.control) != command.value)
+            vmiFeedback.forget(mixerAddress(command.mixerSlot, command.control));
+    }
+
+    int vmiTransportValue(simpleDaw::vmi::Control control) const
+    {
+        using namespace simpleDaw::vmi;
+        switch (control)
+        {
+            case Control::play: return playActive() ? 127 : 0;
+            case Control::stop: return vmiTransportStopped() ? 127 : 0;
+            case Control::record: return recordActive() ? 127 : 0;
+            case Control::pause: return paused ? 127 : 0;
+            case Control::loop: return edit->getTransport().looping.get() ? 127 : 0;
+            case Control::recordingMode: return edit->recordingPunchInOut ? 127 : 0;
+            default: return 0;
+        }
+    }
+
+    void applyVmiTransportCommand(const simpleDaw::vmi::Command& command)
+    {
+        using namespace simpleDaw::vmi;
+        if (command.control != Control::stop && vmiTransportValue(command.control) == command.value)
+            return;
         switch (command.control)
         {
             case Control::play:
@@ -198,8 +347,18 @@
                 if (editingStopped())
                     record();
                 break;
+            case Control::pause:
+                if (!countInPending())
+                    pause();
+                break;
+            case Control::loop: setLoopEnabled(command.value == 127); break;
             case Control::recordingMode: setRecordingPunch(command.value == 127); break;
             default: break;
+        }
+        if (vmiTransportValue(command.control) != command.value)
+        {
+            const auto cc = static_cast<int>(command.control) - static_cast<int>(Control::play);
+            vmiFeedback.forget({ transportChannel, cc });
         }
     }
 
@@ -224,26 +383,43 @@
 
         const auto targets = vmiTargets();
         for (size_t index = 0; index < count; ++index)
-            applyVmiCommand(commands[index], targets);
+        {
+            const auto& command = commands[index];
+            if (command.mixerSlot >= 0)
+                applyVmiMixerCommand(command, targets[command.mixerSlot]);
+            else
+                applyVmiTransportCommand(command);
+        }
 
         if (!vmiOutput)
             return;
-        const auto send = [this](Address address, std::uint64_t destination, int value) {
+        sendVmiFeedback(targets, [this](Address address, int value) {
+            vmiOutput->sendMessageNow(ju::MidiMessage::controllerEvent(address.channel, address.cc, value));
+        });
+    }
+
+    template<typename Send>
+    void sendVmiFeedback(const VmiTargets& targets, Send emit)
+    {
+        using namespace simpleDaw::vmi;
+        const auto send = [&](Address address, std::uint64_t destination, int value) {
             if (vmiFeedback.update(address, destination, value))
-                vmiOutput->sendMessageNow(ju::MidiMessage::controllerEvent(address.channel, address.cc, value));
+                emit(address, value);
         };
         for (int slot = 0; slot < mixerSlots; ++slot)
-            for (const auto control : { Control::volume, Control::pan })
+            for (const auto control : mixerControls)
             {
                 const auto address = mixerAddress(slot, control);
-                if (const auto& fader = targets[slot])
-                    send(address, fader->itemID.getRawID(), vmiMixerValue(*fader, control));
+                const auto& target = targets[slot];
+                if (const auto value = vmiMixerValue(target, control))
+                {
+                    const auto id = target.track ? target.track->itemID.getRawID() : 0;
+                    send(address, id, *value);
+                }
                 else
                     vmiFeedback.forget(address);
             }
 
-        send({ transportChannel, 0 }, 0, playActive() ? 127 : 0);
-        send({ transportChannel, 1 }, 0, vmiTransportStopped() ? 127 : 0);
-        send({ transportChannel, 2 }, 0, recordActive() ? 127 : 0);
-        send({ transportChannel, 5 }, 0, edit->recordingPunchInOut ? 127 : 0);
+        for (size_t cc = 0; cc < transportControls.size(); ++cc)
+            send({ transportChannel, static_cast<int>(cc) }, 0, vmiTransportValue(transportControls[cc]));
     }

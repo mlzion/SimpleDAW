@@ -24,13 +24,13 @@ int main()
         {
             const auto press = decode(channel, cc, 127);
             const auto release = decode(channel, cc, 0);
-            const bool mixer = channel <= 5 && cc / 10 < counts[channel - 1] && cc % 10 < 2;
-            const bool transport = channel == 6 && (cc <= 2 || cc == 5);
+            const bool mixer = channel <= 5 && cc / 10 < counts[channel - 1];
+            const bool transport = channel == 6 && cc < 6;
             check(press.has_value() == (mixer || transport), "Press address validity");
-            check(release.has_value() == (mixer || (channel == 6 && cc == 5)), "Release address validity");
+            check(release.has_value() == (mixer || (channel == 6 && (cc == 4 || cc == 5))), "Release address validity");
             if (mixer && press)
             {
-                const auto control = cc % 10 == 0 ? Control::volume : Control::pan;
+                const auto control = mixerControls[cc % 10];
                 check(press->mixerSlot == starts[channel - 1] + cc / 10 && press->control == control,
                       "Mixer destination and control");
                 const auto address = mixerAddress(press->mixerSlot, control);
@@ -45,12 +45,17 @@ int main()
     checkTransport(0, 127, Control::play);
     checkTransport(1, 127, Control::stop);
     checkTransport(2, 127, Control::record);
+    checkTransport(3, 127, Control::pause);
+    checkTransport(4, 0, Control::loop);
+    checkTransport(4, 127, Control::loop);
     checkTransport(5, 0, Control::recordingMode);
     checkTransport(5, 127, Control::recordingMode);
     for (int value = 1; value < 127; ++value)
     {
+        for (int cc = 2; cc <= 4; ++cc)
+            check(!decode(1, cc, value), "Reject intermediate mixer switch values");
         check(!decode(6, 5, value), "Reject intermediate recording mode values");
-        for (int cc = 0; cc <= 2; ++cc)
+        for (int cc = 0; cc <= 4; ++cc)
             check(!decode(6, cc, value), "Reject intermediate button values");
     }
     check(!decode(0, 0, 127) && !decode(17, 0, 127) && !decode(1, -1, 127)
@@ -61,10 +66,17 @@ int main()
     check(panFromMidi(0) == -1 && panFromMidi(64) == 0 && panFromMidi(127) == 1, "Pan endpoints and exact centre");
     check(volumeToMidi(-100) == 0 && volumeToMidi(12) == 127
         && panToMidi(-2) == 0 && panToMidi(2) == 127, "Feedback clamps out-of-range values");
+    const auto skew = sendSkew(-100, 6, -18);
+    check(sendFromMidi(0, -100, 6, skew) == -100 && sendFromMidi(127, -100, 6, skew) == 6
+        && std::abs(sendFromMidi(64, -100, 6, skew) + 18) < 0.3, "Send endpoints and native taper");
+    check(eqFromMidi(0, -12, 12) == -12 && eqFromMidi(64, -12, 12) == 0
+        && eqFromMidi(127, -12, 12) == 12, "EQ endpoints and exact unity");
     for (int value = 0; value <= 127; ++value)
     {
         check(volumeToMidi(volumeFromMidi(value)) == value, "Volume round trip");
         check(panToMidi(panFromMidi(value)) == value, "Pan round trip");
+        check(sendToMidi(sendFromMidi(value, -100, 6, skew), -100, 6, skew) == value, "Send round trip");
+        check(eqToMidi(eqFromMidi(value, -12, 12), -12, 12) == value, "EQ round trip");
         if (value > 0)
         {
             check(volumeFromMidi(value) > volumeFromMidi(value - 1), "Volume is strictly increasing");

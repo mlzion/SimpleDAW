@@ -136,6 +136,7 @@ if(BUILD_TESTING)
     target_include_directories(SimpleDawVmiProtocolTest PRIVATE src)
     target_compile_features(SimpleDawVmiProtocolTest PRIVATE cxx_std_20)
     add_test(NAME vmi_protocol COMMAND SimpleDawVmiProtocolTest)
+    add_test(NAME vmi_application COMMAND SimpleDAW --vmi-application-test)
     if(SIMPLEDAW_TEST_SOUNDFONT)
         find_package(PkgConfig REQUIRED)
         if(NOT TARGET PkgConfig::FLUIDSYNTH)
@@ -197,5 +198,5 @@ if(BUILD_TESTING)
     set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
         effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
         inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b mx1_b4b
-        PROPERTIES TIMEOUT 60)
+        vmi_application PROPERTIES TIMEOUT 60)
 endif()

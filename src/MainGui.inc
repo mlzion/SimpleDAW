@@ -1127,6 +1127,7 @@ public:
 
     #include "PianoRollTest.inc"
     #include "../tests/Mixer.inc"
+    #include "../tests/VmiApplication.inc"
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
     #include "../tests/Mx1B2.inc"
@@ -4853,6 +4854,8 @@ private:
         button.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff293137));
     }
 
+    static constexpr double sendSliderMidpoint = -18.0;
+
     static void configureSendSlider(ju::Slider& slider, audioRouting::Bus bus, int valueWidth, int valueHeight)
     {
         slider.setName(bus == audioRouting::Bus::fx1 ? "FX1" : "FX2");
@@ -4860,7 +4863,7 @@ private:
         slider.setTooltip(slider.getName() + " send level (dB)");
         slider.setSliderStyle(ju::Slider::LinearHorizontal);
         slider.setRange(audioRouting::silentSendDb, audioRouting::maxSendDb, 0.1);
-        slider.setSkewFactorFromMidPoint(-18.0);
+        slider.setSkewFactorFromMidPoint(sendSliderMidpoint);
         slider.setScrollWheelEnabled(false);
         slider.setDoubleClickReturnValue(true, audioRouting::silentSendDb);
         slider.setTextBoxStyle(ju::Slider::TextBoxRight, true, valueWidth, valueHeight);
@@ -6153,11 +6156,6 @@ private:
 
     static constexpr double trackEQMin = -12.0, trackEQMax = 12.0;
 
-    void setTrackEQ(te::AudioTrack& track, size_t band, float gain)
-    {
-        setChannelEQ(track.pluginList, audioRouting::fader(track), band, gain);
-    }
-
     void setChannelEQ(te::PluginList& list, te::VolumeAndPanPlugin* volume, size_t band, float gain)
     {
         auto* eq = channelEQ(&list);
@@ -7124,6 +7122,12 @@ private:
 
     void toggleLoop()
     {
+        if (edit)
+            setLoopEnabled(!edit->getTransport().looping.get());
+    }
+
+    void setLoopEnabled(bool enabled)
+    {
         if (!edit || edit->getTransport().isRecording())
             return;
         if (countInPending())
@@ -7131,8 +7135,10 @@ private:
         if (edit->recordingPunchInOut)
             return report("Select Normal recording mode to enable Loop");
         auto& transport = edit->getTransport();
+        if (transport.looping.get() == enabled)
+            return;
         transport.setLoopRange(loopRange());
-        transport.looping = !transport.looping.get();
+        transport.looping = enabled;
         edit->markAsChanged();
     }
 
@@ -7452,17 +7458,23 @@ private:
 
     void armTrackInput(te::AudioTrack& track)
     {
+        setTrackInputArmed(track, !trackIsArmed(track));
+    }
+
+    void setTrackInputArmed(te::AudioTrack& track, bool armed)
+    {
         if (!editingStopped() || drumMaster::isDrum(track) || !trackHasEnabledInput(track))
             return;
         const auto id = track.itemID;
-        const bool armed = trackIsArmed(track);
+        if (trackIsArmed(track) == armed)
+            return;
         auto& undo = edit->getUndoManager();
-        undo.beginNewTransaction(armed ? "Disarm track" : "Arm track");
+        undo.beginNewTransaction(armed ? "Arm track" : "Disarm track");
         for (auto* input : edit->getAllInputDevices())
             if (input->getTargets().contains(id) && input->getInputDevice().isEnabled())
             {
                 input->getInputDevice().setMonitorMode(te::InputDevice::MonitorMode::automatic);
-                input->setRecordingEnabled(id, !armed);
+                input->setRecordingEnabled(id, armed);
             }
         edit->markAsChanged();
         edit->restartPlayback();

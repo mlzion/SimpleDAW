@@ -296,12 +296,17 @@ inline bool setBusSolo(te::Edit& edit, Bus bus, bool enabled)
     return false;
 }
 
-inline bool isBusSoloed(te::Edit& edit, Bus bus)
+inline std::optional<bool> busSoloValue(te::Edit& edit, Bus bus)
 {
     if (auto* track = returnTrack(edit, bus))
         if (auto* gate = routingPlugin<BusSoloGate>(*track, auditionRole + busRole(bus)))
             return gate->isSelected();
-    return false;
+    return std::nullopt;
+}
+
+inline bool isBusSoloed(te::Edit& edit, Bus bus)
+{
+    return busSoloValue(edit, bus).value_or(false);
 }
 
 inline std::optional<float> sendLevel(te::AudioTrack& track, Bus bus)
