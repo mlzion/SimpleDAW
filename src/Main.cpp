@@ -22,6 +22,7 @@ namespace te = tracktion;
 namespace ju = juce;
 #include "DrumMaster.h"
 #include "AudioRouting.h"
+#include "TunerWindow.h"
 #include "Batch2Effects.h"
 #include "LibraryEffects.h"
 #include "AmericanClean.h"
@@ -863,6 +864,7 @@ private:
             const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : editCursor;
             if (newStart)
                 transport.setPosition(target);
+            closeTuner();
             const bool countIn = newStart && beginCountIn(PendingTransport::recording, target);
             edit->setCountInMode(te::Edit::CountIn::none);
             transport.record(false);
@@ -1191,6 +1193,7 @@ public:
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
             || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test" || command == "--mx1-b4b-test"
             || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
+            || command == "--tuner-lifecycle-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
         auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
         auto behaviour = std::make_unique<SimpleDawEngineBehaviour>(testing);
@@ -1250,6 +1253,8 @@ public:
                 passed = MainGui::testDrumGrid(*engine);
             else if (command == "--drum-master-test")
                 passed = runDrumMasterTest(*engine) && MainGui::testDrumUi(*engine) && MainGui::testDrumPlayback(*engine);
+            else if (command == "--tuner-lifecycle-test")
+                passed = MainGui::testTunerLifecycle(*engine);
             else if (command == "--device-setup-test")
                 passed = DeviceSetup::test(*engine) && MainGui::testPlaybackOutput(*engine);
             else if (command == "--audio-overlap-test")

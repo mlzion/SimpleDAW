@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## Active sequence — owner approved 2026-12-09
+
+MX1 v0.26.7 is integrated into main. TU1 v0.26.8 Chromatic Tuner (Recording Utilities) is owner accepted at CB1, application `072335a8c3bac417835e3940b15211323516d5dc`, and authorized for integration into main. Level 3 publication deferred. Next: AU1 v0.26.9 Automation Foundation, deferred until next week. This supersedes earlier next-phase statements; remaining historical scope is retained. See [TU1 plan](docs/TU1-Plan.md).
+
 ## v0.26.6 — MX0 Mixer Foundation (OWNER ACCEPTED)
 
 Accepted application `3edfe88add787d9d5c795a0e594512d117a95a58`. Owner authorized integration into main with explicit outstanding qualification; formal Level 3 publication remains pending. General cosmetic cleanup deferred. Next: v0.26.7 MX1 Bus Inspector, FX sends/returns and Master processing. [Closure](docs/MX0-Closure.md).
