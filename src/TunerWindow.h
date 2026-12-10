@@ -89,7 +89,6 @@ class Display final : public ju::Component
 public:
     Display()
     {
-        setSize(450, 245);
         addAndMakeVisible(source);
         source.setTitle("Armed audio source");
         source.setTextWhenNothingSelected("No armed audio input");
@@ -178,11 +177,15 @@ class Window final : public ju::DocumentWindow
 {
 public:
     explicit Window(std::function<void()> closeIn)
-        : DocumentWindow("Chromatic Tuner", ju::Colour(0xff171b20), closeButton), close(std::move(closeIn))
+        : DocumentWindow("Chromatic Tuner", ju::Colour(0xff171b20), closeButton, false),
+          close(std::move(closeIn))
     {
-        setUsingNativeTitleBar(true);
-        setContentNonOwned(&display, true);
-        centreWithSize(getWidth(), getHeight());
+        setUsingNativeTitleBar(false);
+        setTitleBarButtonsRequired(closeButton, false);
+        setResizable(false, false);
+        setDraggable(true);
+        setContentNonOwned(&display, false);
+        setContentComponentSize(450, 245);
     }
 
     ~Window() override { clearContentComponent(); }

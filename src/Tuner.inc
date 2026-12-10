@@ -23,6 +23,8 @@
         tunerWindow = std::make_unique<chromaticTuner::Window>([this] { closeTuner(); });
         tunerWindow->display.source.onChange = [this] { updateTuner(); };
         updateTuner();
+        tunerWindow->centreAroundComponent(getTopLevelComponent(), tunerWindow->getWidth(), tunerWindow->getHeight());
+        tunerWindow->addToDesktop();
         tunerWindow->setVisible(true);
     }
 
