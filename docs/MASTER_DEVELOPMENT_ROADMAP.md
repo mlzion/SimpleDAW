@@ -1,5 +1,53 @@
 # SimpleDAW Master Development Roadmap
 
+## Authoritative version register — owner direction 2026-12-10
+
+Version numbers replace phase identifiers for new work. Historical identifiers remain for traceability only. Planned work uses v0.50.0 and above; shelved work uses v0.90.xx (display convention; use unpadded numeric patch components for semantic-version tooling). These are inventory placeholders, not release commitments or execution order. When selected, move a task to the next available active version, remove its placeholder, and start from accepted main. Preserve historical branches, tags and evidence; reconcile in-progress or shelved branches before integration. Each active version has a dedicated branch, intermediate B/CB builds, owner acceptance and explicit merge authorization. Documentation-only administration does not authorize builds or application merges.
+
+| Version | Scope | Status |
+| --- | --- | --- |
+| v0.26.4 | SoundFont Player | Merged |
+| v0.26.5 | Original 4OSC work | Historical suspended branch, PR #55 |
+| v0.26.6 | Mixer Foundation | Integrated |
+| v0.26.7 | Bus Inspector and FX Routing | Integrated |
+| v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
+| v0.27.0 | MIDI Control and VMI Integration | In development; existing v0.34.0-vmi branch requires reconciliation |
+| v0.28.0 | Next selected task | Unassigned |
+
+## Planned inventory — not execution order
+
+| Placeholder | Scope |
+| --- | --- |
+| v0.50.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor; audit before implementation |
+| v0.51.0 | SoundFont and drum sample resources |
+| v0.52.0 | Track management and parent/child routing |
+| v0.53.0 | Timeline and clip editing |
+| v0.54.0 | Drum Mixer and live drum recording |
+| v0.55.0 | Advanced recording and takes |
+| v0.56.0 | MIDI Expression and controller overdubbing |
+| v0.57.0 | Automation Foundation |
+| v0.58.0 | Advanced automation and LFO |
+| v0.59.0 | Finished song export |
+| v0.60.0 | Project safety and workflow refinement |
+| v0.61.0 | Performance audit and optimization |
+
+## Shelved inventory
+
+| Placeholder | Scope |
+| --- | --- |
+| v0.90.01 | 4OSC Synthesizer — preserve original branch and PR |
+| v0.90.02 | Mixing Assistant — provisional shelving |
+| v0.90.03 | Mastering Assistant — provisional shelving |
+
+## Release milestones
+
+v0.99.0 — final release qualification; v1.0.0 — first stable release.
+
+## Historical reference — superseded numbering and sequence
+
+The following retained material records previous decisions and detailed scope. Its version assignments, next-task statements and sequencing are not authoritative. Preserve applicable technical requirements subject to owner review.
+
+
 ## Active sequence — owner approved 2026-12-09
 
 MX1 v0.26.7 is integrated into main. TU1 v0.26.8 Chromatic Tuner (Recording Utilities) is owner accepted at CB1, application `072335a8c3bac417835e3940b15211323516d5dc`, and authorized for integration into main. Level 3 publication deferred. Next: AU1 v0.26.9 Automation Foundation, deferred until next week. This supersedes earlier next-phase statements; remaining historical scope is retained. See [TU1 plan](TU1-Plan.md).
