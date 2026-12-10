@@ -7,6 +7,8 @@
 #include <tracktion_engine/playback/graph/tracktion_EditNodeBuilder.h>
 #include <tracktion_engine/playback/graph/tracktion_TracktionNodePlayer.h>
 #include "MidiPlaybackNotes.h"
+#include "VmiProtocol.h"
+#include "VmiMidiPort.h"
 #include "LinuxAudioStartup.h"
 #include <memory>
 #include <array>

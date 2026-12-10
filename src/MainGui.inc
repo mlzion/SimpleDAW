@@ -429,15 +429,7 @@ public:
         button(second, "NEXT BAR", [this] { seekBar(1); });
         button(second, "END", [this] { if (edit) seek(edit->getLength().inSeconds(), false); });
         combo(recordMode, second, { "NORMAL", "TIME-SELECTION PUNCH" }, "Recording mode");
-        recordMode.onChange = [this] {
-            if (ready())
-            {
-                edit->recordingPunchInOut = recordMode.getSelectedId() == 2;
-                edit->markAsChanged();
-                if (edit->recordingPunchInOut)
-                    edit->getTransport().looping = false;
-            }
-        };
+        recordMode.onChange = [this] { setRecordingPunch(recordMode.getSelectedId() == 2); };
         clickButton = &button(second, "METRONOME", [this] {
             settings.setValue("metronomeEnabled", !settings.getBoolValue("metronomeEnabled"));
             if (!settings.saveIfNeeded())
@@ -650,7 +642,7 @@ public:
             slider->setTooltip(slider->getName());
         inspectorVolume.setSliderStyle(ju::Slider::LinearHorizontal);
         inspectorVolume.setScrollWheelEnabled(false);
-        inspectorVolume.setRange(-60, 6, 0.1);
+        inspectorVolume.setRange(simpleDaw::vmi::floorDb, simpleDaw::vmi::ceilingDb, 0.1);
         inspectorVolume.setTextValueSuffix(" dB");
         inspectorVolume.setDoubleClickReturnValue(true, 0);
         inspectorPan.setRange(-100, 100, 1);
@@ -853,6 +845,7 @@ public:
         report("Create or open a project to begin");
         setSize(1440, 850);
         updateControls();
+        loadVmiPorts();
         startTimerHz(30);
     }
 
@@ -4187,6 +4180,8 @@ private:
             case 3:
             {
                 add({ devices, monitoringReport });
+                addVmiPortMenu(menu, true);
+                addVmiPortMenu(menu, false);
                 menu.addItem("Metronome & Count-in…", [this] { showMetronomeSettings(); });
                 menu.addItem("SimpleDAW Resource Root…", [this] { chooseResourceRoot(); });
                 menu.addItem("Refresh Drum Library", [this] { if (ensureResourceDirectories()) refreshDrumLibrary(); });
@@ -6676,6 +6671,11 @@ private:
         arrangement.waves.clear();
         parameterGesture = nullptr;
         closeTuner();
+        {
+            const std::scoped_lock lock(vmiInput.mutex);
+            vmiInput.count = 0;
+        }
+        vmiFeedback.reset();
         edit = std::move(next);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         std::atomic_store(&edit->simpleDawSoundFontRoot,
@@ -7042,6 +7042,27 @@ private:
         }
     }
 #endif
+
+    bool playActive() const
+    {
+        return edit && ((edit->getTransport().isPlaying() && !edit->getTransport().isRecording())
+                        || pendingTransport == PendingTransport::playback);
+    }
+
+    bool recordActive() const
+    {
+        return edit && (edit->getTransport().isRecording() || pendingTransport == PendingTransport::recording);
+    }
+
+    void setRecordingPunch(bool punch)
+    {
+        if (!editingStopped() || edit->recordingPunchInOut == punch)
+            return;
+        edit->recordingPunchInOut = punch;
+        edit->markAsChanged();
+        if (punch)
+            edit->getTransport().looping = false;
+    }
 
     void play()
     {
@@ -9027,16 +9048,14 @@ private:
             hideEffectsEditor();
             report("The edited effect is no longer available");
         }
-        playButton->setToggleState(edit && ((edit->getTransport().isPlaying() && !edit->getTransport().isRecording())
-                                    || pendingTransport == PendingTransport::playback), ju::dontSendNotification);
+        playButton->setToggleState(playActive(), ju::dontSendNotification);
         pauseButton->setToggleState(paused, ju::dontSendNotification);
         loopButton->setToggleState(edit && edit->getTransport().looping.get(), ju::dontSendNotification);
         clickButton->setToggleState(settings.getBoolValue("metronomeEnabled"), ju::dontSendNotification);
         countButton->setToggleState(settings.getBoolValue("countInEnabled"), ju::dontSendNotification);
         for (auto* control : trackCreationButtons)
             control->setEnabled(editingStopped() && canAddTrack());
-        recordButton->setToggleState(edit && (edit->getTransport().isRecording()
-                                      || pendingTransport == PendingTransport::recording), ju::dontSendNotification);
+        recordButton->setToggleState(recordActive(), ju::dontSendNotification);
         inspectorButton->setToggleState(panels.inspectorOpen && !panels.mixerOpen, ju::dontSendNotification);
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
         updateTransportAppearance();
@@ -9433,6 +9452,7 @@ private:
                 return !te::findClipForID(*edit, entry.first);
             });
         }
+        serviceVmi();
         updateTuner();
         updateControls();
     }
@@ -9565,6 +9585,7 @@ private:
     ju::Component editingPanelArea;
     #include "BusInspector.inc"
     #include "Mixer.inc"
+    #include "VmiRemote.inc"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     std::unique_ptr<ju::Viewport> soundFontPanel;
     bool pendingSoundFontPlay = false;

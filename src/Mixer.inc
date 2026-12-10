@@ -7,7 +7,7 @@
 
         enum Control { mute, solo, masterSend };
         enum Parameter { gain, balance, lowEQ, midEQ, highEQ, fx1Send, fx2Send };
-        static constexpr float floorDb = -60.0f, ceilingDb = 6.0f;
+        static constexpr float floorDb = simpleDaw::vmi::floorDb, ceilingDb = simpleDaw::vmi::ceilingDb;
 
         struct StripSlider final : ju::Slider
         {
@@ -112,7 +112,7 @@
             volume.setName("Track volume");
             volume.setSliderStyle(ju::Slider::LinearVertical);
             volume.setRange(floorDb, ceilingDb, 0.1);
-            volume.setSkewFactorFromMidPoint(-12);
+            volume.setSkewFactorFromMidPoint(simpleDaw::vmi::midpointDb);
             volume.setSliderSnapsToMousePosition(false);
             volume.setTextValueSuffix(" dB");
             pan.setName("Pan");
