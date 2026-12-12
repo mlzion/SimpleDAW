@@ -47,7 +47,7 @@
         gui.actionSelection.setClips({ clip->itemID });
         gui.editCursor = seconds(0);
         gui.updateControls();
-        if (!check(gui.snap.getSelectedId() == snapBar, "startup defaults to bar snap"))
+        if (!check(gui.timelineSnap() == snapBar, "startup defaults to bar snap"))
             return false;
         const auto original = clip->getPosition();
         if (!check(gui.inspectorButton->isVisible()
@@ -107,7 +107,7 @@
 
         const auto selected = gui.actionSelection.clips;
         const auto checkThresholds = [&](int grid, double increment, double anchor) {
-            gui.snap.setSelectedId(grid, ju::dontSendNotification);
+            gui.setTimelineSnap(grid);
             gui.draggingRange = true;
             gui.dragAnchor = anchor;
             const auto fixed = seconds(8.0);
@@ -143,7 +143,7 @@
             || !checkThresholds(snapOff, 0.010, 8.002))
             return false;
 
-        gui.snap.setSelectedId(snapOff, ju::dontSendNotification);
+        gui.setTimelineSnap(snapOff);
         gui.seek(1.234);
         if (!check(gui.editCursor == seconds(1.234), "Snap Off leaves cursor positioning unquantized"))
             return false;
@@ -184,7 +184,7 @@
             "a real 5 ms ruler drag commits a 10 ms Snap Off window"))
             return false;
         gui.pixelsPerSecond = 100.0;
-        gui.snap.setSelectedId(snapBar, ju::dontSendNotification);
+        gui.setTimelineSnap(snapBar);
         auto previewFollowed = true;
         const auto first = rulerPoint(0.2);
         drag(first, {50, 110, 50}, [&](int offset) {
@@ -205,7 +205,7 @@
         if (!check(!gui.timeSelection, "returning to the origin clears the previous window"))
             return false;
 
-        gui.snap.setSelectedId(snapOff, ju::dontSendNotification);
+        gui.setTimelineSnap(snapOff);
         gui.setTimeSelection({seconds(2), seconds(4)});
         gui.editCursor = seconds(1);
         auto& transport = gui.edit->getTransport();

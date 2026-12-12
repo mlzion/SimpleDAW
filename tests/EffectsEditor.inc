@@ -183,7 +183,7 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
     const auto visibleEffects = audioInserts(first);
     const int reverbRow = static_cast<int>(std::distance(visibleEffects.begin(),
         std::find(visibleEffects.begin(), visibleEffects.end(), reverb)));
-    if (!check(editor.bypassFlashStart.has_value()
+    if (!check(editor.bypass.getToggleState()
             && EffectsEditor::bypassFlashColour(0) != EffectsEditor::bypassFlashColour(800)
             && EffectsEditor::bypassFlashColour(0) == EffectsEditor::bypassFlashColour(1600),
                "CB1 bypass uses a periodic yellow pulse")

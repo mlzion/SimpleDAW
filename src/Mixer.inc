@@ -176,7 +176,7 @@
             {
                 controls[i].setButtonText(names[i]);
                 controls[i].setWantsKeyboardFocus(false);
-                controls[i].setColour(ju::TextButton::buttonOnColourId, ju::Colour(0xff327498));
+                owner.configureStatusButton(controls[i], i == mute ? muteColour : soloColour);
                 addAndMakeVisible(controls[i]);
             }
             controls[mute].onClick = [this] { owner.changeMixerSwitch(*this, mute); };
@@ -253,11 +253,20 @@
             g.setColour(colour);
             g.fillRect(0, 0, getWidth(), 4);
             g.setColour(ju::Colours::white);
-            g.setFont(14.0f);
-            g.drawFittedText(name, 5, 6, getWidth() - 10, 17, ju::Justification::centredLeft, 1);
-            g.setFont(11.0f);
-            g.setColour(ju::Colours::lightgrey);
-            g.drawFittedText(detail, 5, 23, getWidth() - 10, 12, ju::Justification::centredLeft, 1);
+            g.setFont(16.0f);
+            auto title = ju::Rectangle<int>(5, 6, getWidth() - 10, 21);
+            if (detail == "Audio" || detail == "MIDI")
+            {
+                g.drawText(detail.substring(0, 1), title.removeFromRight(18), ju::Justification::centredRight);
+                title.removeFromRight(4);
+            }
+            g.drawText(name, title, ju::Justification::centredLeft, true);
+            if (detail == "Mixed legacy")
+            {
+                g.setFont(11.0f);
+                g.setColour(ju::Colours::lightgrey);
+                g.drawFittedText(detail, 5, 24, getWidth() - 10, 12, ju::Justification::centredLeft, 1);
+            }
             if (selected)
             {
                 g.setColour(ju::Colour(0xff44bddb));

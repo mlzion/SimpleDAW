@@ -188,11 +188,11 @@
         auto& undo = gui.edit->getUndoManager();
         undo.clearUndoHistory();
         const auto seconds = [](double value) { return te::TimePosition::fromSeconds(value); };
-        gui.snap.setSelectedId(snapOff, ju::dontSendNotification);
+        gui.setTimelineSnap(snapOff);
         if (!check(gui.snappedMarkerPosition(1.234) == seconds(1.234) && !gui.songMarkers().isValid(),
                    "markers are optional and Snap Off preserves exact time"))
             return false;
-        gui.snap.setSelectedId(snapBar, ju::dontSendNotification);
+        gui.setTimelineSnap(snapBar);
         if (!check(gui.snappedMarkerPosition(1.234) == gui.snapRulerPosition(1.234, false),
                    "markers use the shared timeline snap grid"))
             return false;

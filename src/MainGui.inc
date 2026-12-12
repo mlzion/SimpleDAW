@@ -13,7 +13,7 @@
     enum class RulerHandle { none, cursor, centre, start, end };
     enum class ClipDragEdge { none, start, end };
     static constexpr int snapOff = 1, snapThirtySecond = 6, snapHalf = 7, snapBar = 8;
-    static constexpr std::array timelineSnapOrder { snapOff, snapThirtySecond, 4, 3, 2, snapHalf, snapBar };
+    static constexpr std::array timelineSnapOrder { snapBar, snapHalf, 2, 3, 4, snapThirtySecond, snapOff };
     enum class UniversalAction
     {
         cut, remove, copy, paste, up, down, left, right,
@@ -230,15 +230,18 @@
                     return;
                 }
             }
+            if (event.mods.isAnyMouseButtonDown())
+                return;
             if (owner.panels.mixerOpen)
             {
                 const auto delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
-                owner.scrollTime(-delta * getWidth() / owner.pixelsPerSecond);
+                owner.scrollTime(-delta * owner.visibleSeconds());
+                return;
             }
-            else if (wheel.deltaY != 0.0f)
+            if (wheel.deltaX != 0.0f)
+                owner.scrollTime(-wheel.deltaX * owner.visibleSeconds());
+            if (wheel.deltaY != 0.0f)
                 owner.scrollRows(wheel.deltaY > 0 ? -1 : 1);
-            else if (wheel.deltaX != 0.0f)
-                owner.scrollTime(-wheel.deltaX * getWidth() / owner.pixelsPerSecond);
         }
 
         ju::AudioThumbnail& waveform(te::EditItemID id, const ju::File& file)
@@ -254,39 +257,6 @@
         ju::AudioFormatManager formats;
         ju::AudioThumbnailCache cache { 48 };
         std::map<te::EditItemID, std::unique_ptr<Wave>> waves;
-    };
-
-    enum class Arrow { screenLeft, screenRight, left, right, up, down };
-
-    struct ArrowButton final : ju::TextButton
-    {
-        explicit ArrowButton(Arrow direction) : arrow(direction) {}
-
-        void paintButton(ju::Graphics& g, bool hovered, bool pressed) override
-        {
-            ju::TextButton::paintButton(g, hovered, pressed);
-            const bool horizontal = arrow != Arrow::up && arrow != Arrow::down;
-            const bool reverse = arrow == Arrow::left || arrow == Arrow::screenLeft || arrow == Arrow::up;
-            const bool doubleArrow = arrow == Arrow::screenLeft || arrow == Arrow::screenRight;
-            const float sign = reverse ? -1.0f : 1.0f;
-            const auto centre = getLocalBounds().toFloat().getCentre();
-            g.setColour(ju::Colours::white);
-            const auto drawTriangle = [&](float offset) {
-                const auto x = centre.x + offset;
-                const auto y = centre.y;
-                ju::Path triangle;
-                if (horizontal)
-                    triangle.addTriangle(x - 5 * sign, y - 7, x - 5 * sign, y + 7, x + 6 * sign, y);
-                else
-                    triangle.addTriangle(x - 7, y - 5 * sign, x + 7, y - 5 * sign, x, y + 6 * sign);
-                g.fillPath(triangle);
-            };
-            drawTriangle(doubleArrow ? -6.0f : 0.0f);
-            if (doubleArrow)
-                drawTriangle(6.0f);
-        }
-
-        Arrow arrow;
     };
 
     struct Splitter final : ju::Component
@@ -401,12 +371,10 @@ public:
         inspector.setInterceptsMouseClicks(true, false);
         inspector.addMouseListener(this, false);
 
-        recordButton = &button(first, "RECORD", [this] { record(); }, 0xffa60000);
-        button(first, "STOP", [this] { stop(); });
-        playButton = &button(first, "PLAY", [this] { play(); }, 0xff006e17);
-        pauseButton = &button(first, "PAUSE", [this] { pause(); }, 0xff735100);
-        loopButton = &button(first, "LOOP", [this] { toggleLoop(); }, 0xff18395c);
-        first.push_back(&position);
+        recordButton = &button(transportButtons, "RECORD", [this] { record(); }, 0xffa60000);
+        button(transportButtons, "STOP", [this] { stop(); });
+        playButton = &button(transportButtons, "PLAY", [this] { play(); }, 0xff006e17);
+        pauseButton = &button(transportButtons, "PAUSE", [this] { pause(); }, 0xff735100);
         addAndMakeVisible(tempo);
         tempo.setJustification(ju::Justification::centred);
         tempo.setFont(ju::FontOptions(16.0f, ju::Font::bold));
@@ -414,8 +382,7 @@ public:
         tempo.setTooltip("Tempo in BPM. Press Enter to apply.");
         tempo.onFocusLost = [this] { updateControls(); };
         tempo.onReturnKey = [this] { applyTempo(); };
-        first.push_back(&tempo);
-        combo(signature, first, { "2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8" }, "Time signature");
+        combo(signature, { "2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8" }, "Time signature");
         signature.onChange = [this] {
             if (ready() && signature.getSelectedId() != 0)
             {
@@ -424,31 +391,42 @@ public:
             }
         };
 
-        button(second, "START", [this] { seek(0.0); });
-        button(second, "PREV BAR", [this] { seekBar(-1); });
-        button(second, "NEXT BAR", [this] { seekBar(1); });
-        button(second, "END", [this] { if (edit) seek(edit->getLength().inSeconds(), false); });
-        combo(recordMode, second, { "NORMAL", "TIME-SELECTION PUNCH" }, "Recording mode");
-        recordMode.onChange = [this] { setRecordingPunch(recordMode.getSelectedId() == 2); };
-        clickButton = &button(second, "METRONOME", [this] {
+        recordMode = &button(transportOptions, "NORMAL", [this] {
+            if (editingStopped())
+            {
+                setRecordingPunch(!edit->recordingPunchInOut);
+                updateControls();
+            }
+        }, 0xff18395c);
+        recordMode->setTitle("Recording mode");
+        recordMode->setTooltip("Switch between Normal and time-selection Punch recording");
+        loopButton = &button(transportOptions, "LOOP", [this] { toggleLoop(); }, 0xff18395c);
+        clickButton = &button(metronomeControls, "METRONOME", [this] {
             settings.setValue("metronomeEnabled", !settings.getBoolValue("metronomeEnabled"));
             if (!settings.saveIfNeeded())
                 report("Could not save metronome preferences");
             applyMetronomeSettings();
             updateControls();
         });
-        countButton = &button(second, "COUNT-IN", [this] {
+        countButton = &button(metronomeControls, "COUNT-IN", [this] {
             settings.setValue("countInEnabled", !settings.getBoolValue("countInEnabled"));
             if (!settings.saveIfNeeded())
                 report("Could not save count-in preferences");
             updateControls();
         });
-        combo(snap, second, {}, "Timeline snap");
-        const std::array<ju::String, 7> snapNames { "SNAP OFF", "SNAP 1/32", "SNAP 1/16",
-                                                    "SNAP 1/8", "SNAP 1/4", "SNAP 1/2", "SNAP 1 Bar" };
-        for (size_t i = 0; i < timelineSnapOrder.size(); ++i)
-            snap.addItem(snapNames[i], timelineSnapOrder[i]);
-        snap.setSelectedId(snapBar, ju::dontSendNotification);
+        constexpr std::array snapNames { "Bar", "1/2", "1/4", "1/8", "1/16", "1/32", "Off" };
+        for (size_t index = 0; index < snapButtons.size(); ++index)
+        {
+            auto& control = snapButtons[index];
+            control.setButtonText(snapNames[index]);
+            control.setTitle("Timeline snap " + control.getButtonText());
+            control.setTooltip(control.getTitle());
+            control.setRadioGroupId(1);
+            control.setClickingTogglesState(true);
+            control.onClick = [this] { updateControls(); };
+            addAndMakeVisible(control);
+        }
+        setTimelineSnap(snapBar);
 
         using Action = UniversalAction;
         addActionGroup(0, "EDIT", 0xff263e53, { { "CUT", Action::cut }, { "DELETE", Action::remove },
@@ -465,7 +443,6 @@ public:
         historySummary.setTooltip("Show command history");
         historySummary.onClick = [this] { showCommandHistory(); };
         addAndMakeVisible(historySummary);
-        snap.onChange = [this] { updateControls(); };
         inspectorButton = &button(inspectorToggle, "INSPECTOR", [this] {
             if (panels.mixerOpen)
             {
@@ -480,10 +457,6 @@ public:
         mixerButton = &button(inspectorToggle, "MIXER", [this] { setMixerOpen(!panels.mixerOpen); });
         mixerButton->setWantsKeyboardFocus(false);
 
-        navigationButton(Arrow::screenLeft, "Scroll left one screen", [this] { navigateTime(-1, true); });
-        navigationButton(Arrow::screenRight, "Scroll right one screen", [this] { navigateTime(1, true); });
-        navigationButton(Arrow::left, "Scroll left one bar", [this] { navigateTime(-1, false); });
-        navigationButton(Arrow::right, "Scroll right one bar", [this] { navigateTime(1, false); });
         auto configureZoom = [](ju::Button& control) {
             control.setWantsKeyboardFocus(false);
             control.setRepeatSpeed(330, 110, 65);
@@ -494,8 +467,6 @@ public:
         auto& zoomIn = button(navigation, "Zoom +", [this] { navigateZoom(1.25); }, 0xff193c57);
         zoomIn.setTooltip("Zoom into the active workspace");
         configureZoom(zoomIn);
-        navigationButton(Arrow::up, "Scroll up", [this] { navigateRows(-1); });
-        navigationButton(Arrow::down, "Scroll down", [this] { navigateRows(1); });
         drumKitButton = std::make_unique<ju::TextButton>("DRUM LANES");
         inspectorControls.addChildComponent(*drumKitButton);
         drumKitButton->onClick = [this] { showDrumLanes(); };
@@ -623,12 +594,14 @@ public:
             else if (auto* track = actionTrack())
                 toggleTrackSolo(*track);
         });
+        configureStatusButton(mute, muteColour);
+        configureStatusButton(solo, soloColour);
         inspectorControls.addChildComponent(mute);
         inspectorControls.addChildComponent(solo);
         for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain,
                              &inspectorFadeIn, &inspectorFadeOut })
         {
-            slider->setTextBoxStyle(ju::Slider::TextBoxRight, false, 76, 26);
+            configureInspectorSlider(*slider);
             slider->setChangeNotificationOnlyOnRelease(true);
             inspectorControls.addChildComponent(*slider);
         }
@@ -641,7 +614,6 @@ public:
                              &inspectorFadeIn, &inspectorFadeOut })
             slider->setTooltip(slider->getName());
         inspectorVolume.setSliderStyle(ju::Slider::LinearHorizontal);
-        inspectorVolume.setScrollWheelEnabled(false);
         inspectorVolume.setRange(simpleDaw::vmi::floorDb, simpleDaw::vmi::ceilingDb, 0.1);
         inspectorVolume.setTextValueSuffix(" dB");
         inspectorVolume.setDoubleClickReturnValue(true, 0);
@@ -703,7 +675,7 @@ public:
         {
             auto& slider = inspectorSends[index];
             const auto bus = audioRouting::buses[index];
-            configureSendSlider(slider, bus, 76, 26);
+            configureSendSlider(slider, bus, 76, 26, true);
             configureLiveSlider(slider);
             slider.setLookAndFeel(&inspectorParameterStyle);
             slider.onValueChange = [this, index, bus] {
@@ -729,7 +701,7 @@ public:
         };
         for (auto* slider : { &inspectorVelocity, &inspectorTranspose })
         {
-            slider->setTextBoxStyle(ju::Slider::TextBoxRight, false, 76, 26);
+            configureInspectorSlider(*slider);
             slider->setChangeNotificationOnlyOnRelease(true);
             inspectorControls.addChildComponent(*slider);
         }
@@ -760,8 +732,7 @@ public:
                 updateControls();
             }
         };
-        clipMute.setColour(ju::TextButton::buttonOnColourId, ju::Colours::yellow);
-        clipMute.setColour(ju::TextButton::textColourOnId, ju::Colours::black);
+        configureStatusButton(clipMute, muteColour);
         inspectorControls.addChildComponent(clipMute);
         inspectorFadeIn.onValueChange = [this] { setInspectorFade(true); };
         inspectorFadeOut.onValueChange = [this] { setInspectorFade(false); };
@@ -770,10 +741,15 @@ public:
         inspectorControls.addChildComponent(inspectorLoopCount);
         inspectorLoopCount.setEditable(true);
         inspectorLoopCount.setName("Loop count");
-        inspectorLoopCount.setTooltip("Clip loop repeat count");
+        inspectorLoopCount.setTitle("Loop count");
+        inspectorLoopCount.setJustificationType(ju::Justification::centred);
+        inspectorLoopCount.setColour(ju::Label::backgroundColourId, ju::Colour(0xff161d23));
+        inspectorLoopCount.setColour(ju::Label::outlineColourId, ju::Colour(0xff67818f));
+        inspectorLoopCount.setTooltip("Clip loop repeat count (1–" + ju::String(maxLoopCount) + "). Click to edit.");
         inspectorLoopCount.onTextChange = [this] { changeClipLoop(inspectorContext == EditingArea::timeline ? selectedClip() : nullptr, false); };
         button(trackInputButtons, "INPUT", [this] { chooseInspectorInput(); });
-        button(trackInputButtons, "RECORD ARM", [this] { armInspectorInput(); });
+        auto& arm = button(trackInputButtons, "RECORD ARM", [this] { armInspectorInput(); });
+        configureStatusButton(arm, armColour, ju::Colours::white);
         for (auto* control : trackInputButtons)
             inspectorControls.addChildComponent(control);
         const char* eqLabels[] = { "LOW 100 Hz", "MID 1 kHz", "HIGH 10 kHz" };
@@ -783,7 +759,7 @@ public:
             slider.setName(eqLabels[index]);
             slider.setTooltip(eqLabels[index]);
             slider.setRange(trackEQMin, trackEQMax, 0.1);
-            slider.setTextBoxStyle(ju::Slider::TextBoxRight, false, 76, 26);
+            configureInspectorSlider(slider);
             slider.setTextValueSuffix(" dB");
             slider.setDoubleClickReturnValue(true, 0);
             configureLiveSlider(slider);
@@ -930,8 +906,7 @@ public:
         auto menuRow = area.removeFromTop(28);
         tunerButton.setBounds(menuRow.removeFromRight(88).reduced(3, 2));
         menuBar.setBounds(menuRow);
-        layoutRow(first, area.removeFromTop(42), { 10, 10, 10, 10, 10, 25, 12, 13 }, { 5, 6 });
-        layoutRow(second, area.removeFromTop(42), { 10, 10, 10, 10, 24, 13, 11, 12 }, { 4, 5 });
+        layoutTransport(area.removeFromTop(84));
         area.removeFromTop(4);
         for (auto& group : actionGroups)
         {
@@ -1059,9 +1034,7 @@ public:
         if (panels.mixerOpen)
         {
             arrangement.setBounds(area.removeFromTop(rulerHeight));
-            layoutRow({ navigation[0], navigation[1], navigation[2], navigation[3], navigation[4], navigation[5] },
-                      arrangement.getBounds().removeFromTop(34).withWidth(headerWidth).translated(0, 28),
-                      { 1, 1, 1, 1, 2, 2 });
+            layoutRow(navigation, arrangement.getBounds().removeFromTop(34).withWidth(headerWidth).translated(0, 28));
             mixerPanel.setBounds(area);
             layoutMixer();
             if (editingPanelArea.isVisible())
@@ -1450,7 +1423,7 @@ public:
         gui.setProject(te::createEmptyEdit(engine, project), project);
         if (!gui.ensureTestArrangementTracks(2))
             return false;
-        gui.snap.setSelectedId(1, ju::dontSendNotification);
+        gui.setTimelineSnap(1);
         gui.panels.inspectorOpen = true;
         gui.resized();
         auto* first = gui.trackAt(0);
@@ -1596,7 +1569,7 @@ public:
         if (!check(te::findClipForID(*gui.edit, audioID) && second->getClips().size() == 1, "undo restores audio clip"))
             return false;
 
-        gui.snap.setSelectedId(4, ju::dontSendNotification);
+        gui.setTimelineSnap(4);
         click({ gui.timeX(seconds(2.71)), rowY(1) });
         gui.seek(2.71, false);
         const auto snapped = gui.pasteStart();
@@ -1647,12 +1620,12 @@ public:
                    "paste preserves timing, track offsets and selection"))
             return false;
 
-        gui.snap.setSelectedId(1, ju::dontSendNotification);
+        gui.setTimelineSnap(1);
         if (!check(gui.canDispatch(Action::left) && !gui.canDispatch(Action::endMinus)
                 && !gui.canDispatch(Action::up) && gui.incompatiblePlacement(Action::up).isNotEmpty(),
                    "Snap Off retains horizontal MOVE and blocks an incompatible vertical group move"))
             return false;
-        gui.snap.setSelectedId(4, ju::dontSendNotification);
+        gui.setTimelineSnap(4);
         for (const auto action : { Action::startMinus, Action::startPlus, Action::endMinus, Action::endPlus,
                                    Action::split, Action::trim, Action::duplicate, Action::clone })
             if (!check(!gui.canDispatch(action), "all group SIZE and MODIFY actions are disabled"))
@@ -1729,14 +1702,14 @@ public:
         {
             gui.edit->tempoSequence.getTempoAt(te::TimePosition{}).setBpm(bpm);
             const auto clipPosition = [&] { return te::findClipForID(*gui.edit, pastedMidiID)->getPosition(); };
-            gui.snap.setSelectedId(grid, ju::dontSendNotification);
+            gui.setTimelineSnap(grid);
             const auto gridStart = clipPosition().getStart();
             gui.dispatchAction(Action::right);
             if (!check(near((clipPosition().getStart() - gridStart).inSeconds(),
                             60.0 / bpm / (1 << (grid - 2))), "Snap On uses the selected grid division"))
                 return false;
             gui.useHistory(false);
-            gui.snap.setSelectedId(1, ju::dontSendNotification);
+            gui.setTimelineSnap(1);
             for (const auto action : { Action::right, Action::left, Action::startPlus, Action::startMinus,
                                        Action::endMinus, Action::endPlus })
             {
@@ -1952,7 +1925,7 @@ public:
         const auto middle = start + length / 2;
         auto* track = static_cast<te::AudioTrack*>(clip.getTrack());
         const auto count = track->getClips().size();
-        gui.snap.setSelectedId(1, ju::dontSendNotification);
+        gui.setTimelineSnap(1);
         gui.actionSelection.setClips({ clip.itemID });
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.editCursor = start;
@@ -2191,7 +2164,7 @@ public:
         if (midi->getPosition().getLength() != pattern)
             return false;
         gui.useHistory(true);
-        gui.snap.setSelectedId(1, ju::dontSendNotification);
+        gui.setTimelineSnap(1);
         auto size = gui.clipChanges(UniversalAction::endPlus, { midi.get() });
         if (!gui.applyClipChanges(size, "Resize loop")
             || std::abs(midi->getPosition().getLength().inSeconds() - 3.03) > 1.0e-6)
@@ -3327,7 +3300,7 @@ public:
         const auto find = [&] { return te::findClipForID(*gui.edit, id); };
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.actionSelection.setClips({ id });
-        gui.snap.setSelectedId(1, ju::dontSendNotification);
+        gui.setTimelineSnap(1);
         const auto original = find()->getPosition();
         gui.dispatchAction(Action::endMinus);
         const auto atMinimum = find()->getPosition();
@@ -3341,12 +3314,12 @@ public:
         gui.useHistory(true);
         if (!check(find()->getPosition() == atMinimum, "Redo restores exact threshold"))
             return false;
-        gui.snap.setSelectedId(4, ju::dontSendNotification);
+        gui.setTimelineSnap(4);
         if (!check(!gui.canDispatch(Action::endMinus) && !gui.canDispatch(Action::startPlus),
                    "Snap On does not override the minimum"))
             return false;
 
-        gui.snap.setSelectedId(1, ju::dontSendNotification);
+        gui.setTimelineSnap(1);
         find()->setPosition({ { seconds(1), seconds(1.04) }, {} });
         if (!check(!gui.canDispatch(Action::startPlus) && !gui.canDispatch(Action::endMinus)
                 && !gui.canDispatch(Action::startMinus) && gui.canDispatch(Action::endPlus),
@@ -3462,7 +3435,7 @@ public:
             || !check(!gui.hasProjectChanges(), "saving clears dirty state"))
             return false;
 
-        gui.snap.setSelectedId(4, ju::dontSendNotification);
+        gui.setTimelineSnap(4);
         const auto from = te::TimePosition::fromSeconds(gui.snapSeconds(0.68));
         if (!check(insertAudio(*firstTrack, audio, from), "import WAV"))
             return false;
@@ -3991,17 +3964,44 @@ private:
         }
     }
 
-    void navigationButton(Arrow arrow, const ju::String& title, std::function<void()> action)
+    void layoutTransport(ju::Rectangle<int> bounds)
     {
-        auto& control = *buttons.add(new ArrowButton(arrow));
-        control.setTitle(title);
-        control.setTooltip(title);
-        control.setWantsKeyboardFocus(false);
-        control.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff292929));
-        control.setRepeatSpeed(330, 110, 65);
-        control.onClick = std::move(action);
-        addAndMakeVisible(control);
-        navigation.push_back(&control);
+        constexpr int buttonSize = 72;
+        auto modes = bounds.removeFromLeft(112);
+        for (auto* control : transportOptions)
+            control->setBounds(modes.removeFromTop(42).reduced(2));
+        bounds.removeFromLeft(4);
+        for (auto* control : transportButtons)
+            control->setBounds(bounds.removeFromLeft(buttonSize + 4).withSizeKeepingCentre(buttonSize, buttonSize));
+        bounds.removeFromLeft(8);
+
+        auto display = bounds.removeFromLeft(bounds.getWidth() * 2 / 5);
+        position.setBounds(display.removeFromTop(42).reduced(2));
+        layoutRow(metronomeControls, display);
+        bounds.removeFromLeft(8);
+        bounds.removeFromRight(bounds.getWidth() % 2);
+        layoutRow({ &tempo, &signature }, bounds.removeFromTop(42));
+        for (size_t index = 0; index < snapButtons.size(); ++index)
+        {
+            const auto left = bounds.getWidth() * static_cast<int>(index) / static_cast<int>(snapButtons.size());
+            const auto right = bounds.getWidth() * static_cast<int>(index + 1) / static_cast<int>(snapButtons.size());
+            snapButtons[index].setBounds(bounds.withX(bounds.getX() + left).withWidth(right - left).reduced(2));
+        }
+    }
+
+    void setTimelineSnap(int id)
+    {
+        for (size_t index = 0; index < snapButtons.size(); ++index)
+            if (timelineSnapOrder[index] == id)
+                snapButtons[index].setToggleState(true, ju::dontSendNotification);
+    }
+
+    int timelineSnap() const
+    {
+        for (size_t index = 0; index < snapButtons.size(); ++index)
+            if (snapButtons[index].getToggleState())
+                return timelineSnapOrder[index];
+        return snapBar;
     }
 
     void layoutNavigation(ju::Rectangle<int> bounds)
@@ -4009,20 +4009,18 @@ private:
         heightButton->setVisible(!panels.mixerOpen);
         inspectorButton->setVisible(!panels.mixerOpen);
         autoRecButton.setVisible(panels.mixerOpen);
-        for (size_t i = 0; i < navigation.size(); ++i)
-            navigation[i]->setVisible(!panels.mixerOpen || i < 6);
         if (panels.mixerOpen)
         {
             mixerButton->setBounds(bounds.removeFromRight(96).reduced(2));
             autoRecButton.setBounds(bounds.removeFromRight(104).reduced(2));
             layoutRow(historyButtons, bounds.removeFromLeft(168));
-            historySummary.setBounds(bounds.removeFromLeft(156).reduced(2));
+            historySummary.setBounds(bounds.removeFromLeft(220).reduced(2));
             return;
         }
         heightButton->setBounds(bounds.removeFromLeft(headerWidth));
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
         mixerButton->setBounds(bounds.removeFromRight(88).reduced(2));
-        layoutRow(navigation, bounds, { 8, 8, 8, 8, 12, 12, 8, 8 }, { 4, 6 });
+        layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(220, bounds.getWidth()), bounds.getHeight()));
     }
 
     void navigateTime(int direction, bool byScreen)
@@ -4035,16 +4033,6 @@ private:
             scrollTime(direction * visibleSeconds());
         else
             scrollBar(direction);
-    }
-
-    void navigateRows(int direction)
-    {
-        if (pianoRollHasFocus())
-            pianoRoll.scrollPitch(direction);
-        else if (drumGridHasFocus())
-            scrollDrumRows(direction);
-        else
-            scrollRows(direction);
     }
 
     void navigateZoom(double factor)
@@ -4095,7 +4083,7 @@ private:
             reveal(edit->getTransport().getPosition());
     }
 
-    void combo(ju::ComboBox& control, std::vector<ju::Component*>& row,
+    void combo(ju::ComboBox& control,
                std::initializer_list<const char*> items, const ju::String& title)
     {
         int id = 0;
@@ -4105,7 +4093,6 @@ private:
         control.setTooltip(title);
         control.setJustificationType(ju::Justification::centred);
         addAndMakeVisible(control);
-        row.push_back(&control);
     }
 
     static void layoutRow(const std::vector<ju::Component*>& row, ju::Rectangle<int> bounds,
@@ -4493,7 +4480,8 @@ private:
             const auto applied = undo.getUndoDescriptions();
             if (applied.isEmpty())
                 menu.addSectionHeader("Current position: project opened");
-            for (int i = 0; i < applied.size(); ++i)
+            constexpr int visibleUndoCommands = 20;
+            for (int i = 0; i < std::min(visibleUndoCommands, applied.size()); ++i)
             {
                 const auto description = historyDescription(applied[i]);
                 if (i == 0)
@@ -4730,6 +4718,7 @@ private:
         actionSelection.setClips(std::move(pasted));
     }
 
+    static constexpr int maxLoopCount = 100;
     inline static const ju::Identifier loopCountProperty { "simpleDawLoopCount" };
     inline static const ju::Identifier loopFadeInProperty { "simpleDawLoopFadeIn" };
     inline static const ju::Identifier loopFadeOutProperty { "simpleDawLoopFadeOut" };
@@ -4826,9 +4815,11 @@ private:
             return;
         const auto text = inspectorLoopCount.getText().trim();
         const auto count = toggle ? static_cast<int>(clip->state.getProperty(loopCountProperty, 1))
-            : text.containsOnly("0123456789") && text.length() <= 10 ? text.getLargeIntValue() : 0;
+            : text.containsOnly("0123456789") && text.length() <= 3 ? text.getIntValue() : 0;
         const bool enable = toggle ? !clip->isLooping() : clip->isLooping();
-        if (count < 1 || count > std::numeric_limits<int>::max())
+        if (!toggle && (count < 1 || count > maxLoopCount))
+            report("Enter a loop count from 1 to " + ju::String(maxLoopCount));
+        else if (count < 1)
             report("Loop count or pattern exceeds the available source or timeline");
         else
         {
@@ -4854,9 +4845,26 @@ private:
         button.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff293137));
     }
 
+    inline static const auto muteColour = ju::Colours::yellow;
+    inline static const auto soloColour = ju::Colours::limegreen;
+    inline static const auto armColour = ju::Colours::red;
+
+    static void configureStatusButton(ju::TextButton& button, ju::Colour active, ju::Colour text = ju::Colours::black)
+    {
+        button.setColour(ju::TextButton::buttonOnColourId, active);
+        button.setColour(ju::TextButton::textColourOnId, text);
+    }
+
+    static void configureInspectorSlider(ju::Slider& slider)
+    {
+        slider.setScrollWheelEnabled(true);
+        slider.setTextBoxStyle(ju::Slider::TextBoxRight, false, 76, 26);
+    }
+
     static constexpr double sendSliderMidpoint = -18.0;
 
-    static void configureSendSlider(ju::Slider& slider, audioRouting::Bus bus, int valueWidth, int valueHeight)
+    static void configureSendSlider(ju::Slider& slider, audioRouting::Bus bus, int valueWidth, int valueHeight,
+                                    bool editable = false)
     {
         slider.setName(bus == audioRouting::Bus::fx1 ? "FX1" : "FX2");
         slider.setTitle(slider.getName());
@@ -4864,12 +4872,20 @@ private:
         slider.setSliderStyle(ju::Slider::LinearHorizontal);
         slider.setRange(audioRouting::silentSendDb, audioRouting::maxSendDb, 0.1);
         slider.setSkewFactorFromMidPoint(sendSliderMidpoint);
-        slider.setScrollWheelEnabled(false);
+        slider.setScrollWheelEnabled(editable);
         slider.setDoubleClickReturnValue(true, audioRouting::silentSendDb);
-        slider.setTextBoxStyle(ju::Slider::TextBoxRight, true, valueWidth, valueHeight);
+        slider.setTextBoxStyle(ju::Slider::TextBoxRight, !editable, valueWidth, valueHeight);
         slider.textFromValueFunction = [](double db) {
             return db <= audioRouting::silentSendDb ? ju::String::fromUTF8("−∞") : ju::String(db, 1);
         };
+        if (editable)
+            slider.valueFromTextFunction = [](const ju::String& text) {
+                const auto value = text.trim();
+                if (value == ju::String::fromUTF8("−∞") || value == ju::String::fromUTF8("-∞")
+                    || value.equalsIgnoreCase("-inf"))
+                    return static_cast<double>(audioRouting::silentSendDb);
+                return value.getDoubleValue();
+            };
         slider.setColour(ju::Slider::trackColourId, ju::Colour(0xff44bddb));
         slider.getProperties().set("drawParameterTitle", true);
         slider.getProperties().set("fillFromMinimum", true);
@@ -6917,17 +6933,17 @@ private:
 
     double timelineSubdivisions() const
     {
-        switch (snap.getSelectedId())
+        switch (timelineSnap())
         {
             case snapHalf: return 0.5;
             case snapThirtySecond: return 8.0;
-            default: return 1 << std::clamp(snap.getSelectedId() - 2, 0, 2);
+            default: return 1 << std::clamp(timelineSnap() - 2, 0, 2);
         }
     }
 
     std::optional<te::TimeDuration> timelineMoveDelta(te::TimePosition anchor, bool earlier) const
     {
-        const auto grid = snap.getSelectedId();
+        const auto grid = timelineSnap();
         if (grid <= snapOff)
             return te::TimeDuration::fromSeconds(earlier ? -0.010 : 0.010);
         const auto& sequence = edit->tempoSequence;
@@ -6961,14 +6977,14 @@ private:
     double snapSeconds(double seconds, std::optional<bool> rangeEarlier = {}) const
     {
         seconds = ju::jlimit(0.0, te::Edit::getMaximumEditEnd().inSeconds(), seconds);
-        if (!edit || snap.getSelectedId() <= 1)
+        if (!edit || timelineSnap() <= 1)
             return seconds;
         const double subdivisions = timelineSubdivisions();
         auto& sequence = edit->tempoSequence;
         const auto time = te::TimePosition::fromSeconds(seconds);
         const auto bar = sequence.toBarsAndBeats(time).bars;
         const auto barStart = barTime(bar);
-        if (snap.getSelectedId() == snapBar)
+        if (timelineSnap() == snapBar)
         {
             const auto next = barTime(bar + 1);
             const auto distance = ((time - barStart) - (next - time)).inSeconds();
@@ -8671,7 +8687,7 @@ private:
     {
         const auto limit = te::Edit::getMaximumEditEnd().inSeconds();
         time = std::clamp(time, 0.0, limit);
-        if (snap.getSelectedId() > snapOff)
+        if (timelineSnap() > snapOff)
             return te::TimePosition::fromSeconds(snapSeconds(time, earlier));
         constexpr double offIncrement = 0.010;
         return te::TimePosition::fromSeconds(
@@ -9293,7 +9309,7 @@ private:
         }
         eqBypass.setVisible(channelList != nullptr);
         eqBypass.setEnabled(liveInspector && eq != nullptr);
-        eqBypass.setToggleState(eq && !eq->isEnabled(), ju::dontSendNotification);
+        EffectsEditor::updateBypassIndicator(eqBypass, eq && !eq->isEnabled());
         inspectorEffects.setVisible(channelList != nullptr);
         for (auto* button : effectButtons)
         {
@@ -9317,7 +9333,9 @@ private:
             else
                 inspectorEffects.selectRow(static_cast<int>(std::distance(effects.begin(), selected)), true);
             effectButtons.front()->setEnabled(canEditInspector && (effects.size() < 8 || (inspectorTrack && canInsertInstrument(*inspectorTrack))));
-            effectButtons[2]->setEnabled(liveInspector && selected != effects.end());
+            auto& disable = *static_cast<ju::TextButton*>(effectButtons[2]);
+            disable.setEnabled(liveInspector && selected != effects.end());
+            EffectsEditor::updateBypassIndicator(disable, selected != effects.end() && !(*selected)->isEnabled());
         }
         const auto canLoop = inspectorClip && canControlLoop(*inspectorClip);
         clipLoop.setVisible(canLoop);
@@ -9384,8 +9402,7 @@ private:
         }
 
         updateProjectTitle();
-        historySummary.setButtonText(panels.mixerOpen ? ju::String("HISTORY")
-            : edit && edit->getUndoManager().canUndo()
+        historySummary.setButtonText(edit && edit->getUndoManager().canUndo()
                 ? historyDescription(edit->getUndoManager().getUndoDescription()) : ju::String("Nothing to undo"));
         undoButton->setEnabled(canUseHistory(false));
         redoButton->setEnabled(canUseHistory(true));
@@ -9395,7 +9412,10 @@ private:
         if (!canChangePlaybackSettings && tunerWindow)
             closeTuner();
         signature.setEnabled(canChangePlaybackSettings);
-        recordMode.setEnabled(canChangePlaybackSettings);
+        recordMode->setEnabled(canChangePlaybackSettings);
+        const bool punch = edit && edit->recordingPunchInOut;
+        recordMode->setButtonText(punch ? "PUNCH" : "NORMAL");
+        recordMode->setToggleState(punch, ju::dontSendNotification);
         tempo.setEnabled(canChangePlaybackSettings);
         countButton->setEnabled(!countInPending());
         pauseButton->setEnabled(edit && !countInPending() && !edit->getTransport().isRecording());
@@ -9418,14 +9438,12 @@ private:
             if (!tempo.hasKeyboardFocus(true))
                 tempo.setText("BPM " + ju::String(edit->tempoSequence.getTempoAt(editCursor).getBpm(), 1), false);
             signature.setText(edit->tempoSequence.getTimeSigAt(editCursor).getStringTimeSig(), ju::dontSendNotification);
-            recordMode.setSelectedId(edit->recordingPunchInOut ? 2 : 1, ju::dontSendNotification);
         }
         else
         {
             position.setText("1.1.00   |   0:00.000", ju::dontSendNotification);
             tempo.setText("BPM", false);
             signature.setText("4/4", ju::dontSendNotification);
-            recordMode.setSelectedId(1, ju::dontSendNotification);
         }
         refreshMixer();
         arrangement.repaint();
@@ -9625,12 +9643,14 @@ private:
     ju::ComponentAnimator editorAnimator;
     ju::TooltipWindow tooltips { this };
     ju::TextEditor tempo;
-    ju::ComboBox signature, recordMode, snap;
+    ju::ComboBox signature;
+    std::array<ju::TextButton, timelineSnapOrder.size()> snapButtons;
     ju::OwnedArray<ju::TextButton> buttons;
-    ju::TextButton *playButton = nullptr, *pauseButton = nullptr, *loopButton = nullptr,
+    ju::TextButton *playButton = nullptr, *pauseButton = nullptr, *loopButton = nullptr, *recordMode = nullptr,
         *clickButton = nullptr, *countButton = nullptr, *heightButton = nullptr, *inspectorButton = nullptr, *recordButton = nullptr;
     ju::TextButton *undoButton = nullptr, *redoButton = nullptr, *mixerButton = nullptr;
-    std::vector<ju::Component*> first, second, inspectorToggle, historyButtons, inspectorButtons, navigation;
+    std::vector<ju::Component*> transportButtons, transportOptions, metronomeControls;
+    std::vector<ju::Component*> inspectorToggle, historyButtons, inspectorButtons, navigation;
     std::vector<ju::Component*> trackCreationButtons, workspaceHeightButtons;
     ju::Rectangle<int> navigationBounds;
     std::array<ActionGroup, 3> actionGroups;
