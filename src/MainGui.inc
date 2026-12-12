@@ -232,16 +232,13 @@
             }
             if (event.mods.isAnyMouseButtonDown())
                 return;
-            if (owner.panels.mixerOpen)
+            if (event.y < rulerHeight)
             {
-                const auto delta = wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY;
-                owner.scrollTime(-delta * owner.visibleSeconds());
+                owner.scrollTimelineWheel(wheel.deltaX != 0.0f ? wheel.deltaX : wheel.deltaY);
                 return;
             }
-            if (wheel.deltaX != 0.0f)
-                owner.scrollTime(-wheel.deltaX * owner.visibleSeconds());
-            if (wheel.deltaY != 0.0f)
-                owner.scrollRows(wheel.deltaY > 0 ? -1 : 1);
+            owner.scrollTimelineWheel(wheel.deltaX);
+            owner.scrollArrangementWheelRows(wheel.deltaY);
         }
 
         ju::AudioThumbnail& waveform(te::EditItemID id, const ju::File& file)
@@ -7156,6 +7153,7 @@ private:
         transport.setLoopRange(loopRange());
         transport.looping = enabled;
         edit->markAsChanged();
+        updateControls();
     }
 
     inline static const ju::Identifier trackHeightProperty { "simpleDawTallTrack" };
@@ -7270,6 +7268,24 @@ private:
         if (panels.mixerOpen)
             mixerTimeline.refresh(false);
         arrangement.repaint();
+    }
+
+    static int timelineWheelPixels(float deltaY) { return ju::roundToInt(deltaY * 72.0f); }
+
+    void scrollArrangementWheelRows(float deltaY)
+    {
+        const auto pixels = timelineWheelPixels(deltaY);
+        if (pixels == 0)
+            return;
+        // The Mixer overview scrolls in pixels. Arrangement starts on a whole track row.
+        const auto rows = ju::jmax(1, ju::roundToInt(static_cast<float>(std::abs(pixels)) / MixerOverview::rowHeight));
+        scrollRows(pixels > 0 ? -rows : rows);
+    }
+
+    void scrollTimelineWheel(float delta)
+    {
+        if (delta != 0.0f)
+            scrollTime(-delta * visibleSeconds());
     }
 
     void scrollTime(double seconds) { setViewStart(viewStart + seconds); }

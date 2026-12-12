@@ -404,9 +404,8 @@
 
         void mouseWheelMove(const ju::MouseEvent&, const ju::MouseWheelDetails& wheel) override
         {
-            if (wheel.deltaX != 0.0f)
-                owner.scrollTime(-wheel.deltaX * owner.visibleSeconds());
-            const int next = ju::jlimit(0, maxScroll(), scrollY - ju::roundToInt(wheel.deltaY * 72.0f));
+            owner.scrollTimelineWheel(wheel.deltaX);
+            const int next = ju::jlimit(0, maxScroll(), scrollY - owner.timelineWheelPixels(wheel.deltaY));
             if (next != scrollY)
             {
                 scrollY = next;

@@ -42,6 +42,28 @@
         if (!check(sent.empty(), "suppress idle feedback"))
             return false;
 
+        const auto loopMatches = [&](bool enabled) {
+            poll();
+            return gui.loopButton->getToggleState() == enabled
+                && gui.edit->getTransport().looping.get() == enabled
+                && sent.contains({ 6, 4 }) && sent[{ 6, 4 }] == (enabled ? 127 : 0);
+        };
+        if (!check(gui.loopButton->isEnabled() && gui.getComponentAt(gui.loopButton->getBounds().getCentre()) == gui.loopButton,
+                   "Loop remains clickable in the Z1 layout"))
+            return false;
+        for (const auto enabled : { true, false })
+        {
+            gui.loopButton->onClick();
+            if (!check(loopMatches(enabled), "Loop button updates transport, indicator and outbound CC4"))
+                return false;
+        }
+        for (const auto enabled : { true, false })
+        {
+            gui.applyVmiTransportCommand({ Control::loop, enabled ? 127 : 0 });
+            if (!check(loopMatches(enabled), "incoming CC4 updates transport and Loop button"))
+                return false;
+        }
+
         gui.actionSelection.selectTrack(first->itemID, false);
         gui.actionSelection.selectTrack(second->itemID, true);
         command(0, Control::mute, 127);

@@ -134,6 +134,36 @@
 
         gui.setSize(1440, 850);
         gui.closePianoRoll();
+        const auto wheelAt = [&](int y, int modifiers = 0) {
+            const auto point = gui.arrangement.getPosition() + ju::Point<int>{ headerWidth + 20, y };
+            auto* target = gui.getComponentAt(point);
+            if (target != &gui.arrangement && target != &gui.markerRow)
+                return false;
+            const auto local = target->getLocalPoint(&gui, point).toFloat();
+            const ju::MouseEvent input(ju::Desktop::getInstance().getMainMouseSource(), local,
+                ju::ModifierKeys(modifiers), 0, 0, 0, 0, 0, target, target, now, local, now, 1, false);
+            ju::MouseWheelDetails detent {};
+            detent.deltaY = -0.125f;
+            target->mouseWheelMove(input, detent);
+            return true;
+        };
+        gui.setViewStart(0.0);
+        const auto firstVisibleRow = gui.firstRow;
+        const auto expectedPan = gui.visibleSeconds() * 0.125;
+        if (!check(wheelAt(12) && gui.viewStart == expectedPan && gui.firstRow == firstVisibleRow
+                   && wheelAt(timelineHeaderHeight + 1) && gui.viewStart == expectedPan * 2
+                   && gui.firstRow == firstVisibleRow, "ordinary wheel pans the ruler and its marker child"))
+            return false;
+        const auto panned = gui.viewStart;
+        if (!check(wheelAt(rulerHeight + 4) && gui.firstRow > firstVisibleRow && gui.viewStart == panned,
+                   "ordinary wheel scrolls rows over the timeline content"))
+            return false;
+        const auto scrolledRow = gui.firstRow;
+        if (!check(wheelAt(rulerHeight + 4, ju::ModifierKeys::leftButtonModifier) && gui.firstRow == scrolledRow,
+                   "wheel leaves the view in place during a left-button gesture"))
+            return false;
+        gui.setViewStart(0.0);
+        gui.scrollRows(-gui.firstRow);
         if (!check(insertBuiltIn<te::ReverbPlugin>(*firstTrack), "create Effects Editor fixture"))
             return false;
         const auto effects = gui.audioInserts(firstTrack);
