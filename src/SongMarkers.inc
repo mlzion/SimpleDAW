@@ -18,8 +18,8 @@
     {
         const auto limit = te::Edit::getMaximumEditEnd().inSeconds();
         seconds = ju::jlimit(0.0, limit, seconds);
-        return snap.getSelectedId() > snapOff ? snapRulerPosition(seconds, false)
-                                             : te::TimePosition::fromSeconds(seconds);
+        return timelineSnap() > snapOff ? snapRulerPosition(seconds, false)
+                                       : te::TimePosition::fromSeconds(seconds);
     }
 
     ju::ValueTree addSongMarker(te::TimePosition position, const ju::String& designation, ju::Colour colour, int section)

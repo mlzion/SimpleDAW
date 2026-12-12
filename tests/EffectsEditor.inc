@@ -193,7 +193,7 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
         return false;
     reverb->setEnabled(true);
     gui.updateControls();
-    if (!check(editor.bypass.getButtonText() == "ACTIVE" && !editor.bypassFlashStart
+    if (!check(editor.bypass.getButtonText() == "ACTIVE" && !editor.bypass.getToggleState()
             && !editor.bypass.isColourSpecified(ju::TextButton::buttonOnColourId)
             && rowColour(reverbRow) == MainGui::InspectorEffectsModel::rowBackground(true),
                "CB1 bypass restoration clears flash and restores Inspector row"))
