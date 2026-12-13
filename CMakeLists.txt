@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.27.0 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.28.0 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -15,6 +15,7 @@ FetchContent_MakeAvailable(juce tracktion)
 include(cmake/JuceDeviceSelector.cmake)
 include(cmake/RestoreTracktionOverlap.cmake)
 include(cmake/TracktionLiveMidi.cmake)
+include(cmake/TracktionClipLock.cmake)
 include(cmake/TracktionVmi.cmake)
 include(cmake/TracktionHybridMidi.cmake)
 include(cmake/TracktionSoundFont.cmake)

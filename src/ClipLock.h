@@ -1,0 +1,21 @@
+// SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+#pragma once
+
+namespace clipLock
+{
+    inline const ju::Identifier property { "simpleDawClipLocked" };
+
+    inline bool locked(const te::Clip& clip)
+    {
+        return static_cast<bool>(clip.state.getProperty(property, false));
+    }
+
+    // Check the entire write set before beginning an edit. Linked MIDI sequences
+    // must remain identical, even when only one member is protected.
+    template<typename Clips>
+    bool writable(const Clips& clips)
+    {
+        return std::none_of(clips.begin(), clips.end(), [](auto* clip) { return locked(*clip); });
+    }
+}

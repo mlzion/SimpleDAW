@@ -274,7 +274,7 @@
         }
         if (clip->getPosition().time != drumViewportClipRange)
             fitDrumViewport(drumViewStart);
-        if (!editingStopped())
+        if (!editingStopped() || !familyWritable(*clip))
         {
             closeDrumPopup();
             drumEditor.cancelClick();
@@ -747,6 +747,8 @@
         if (paste ? drumClipboard.empty() : !selectionCommand || drumSteps.empty())
             return false;
         auto* clip = selectedDrumPattern();
+        if (!clip || (action != UniversalAction::copy && !familyWritable(*clip)))
+            return false;
         auto model = makeDrumEditor(*clip);
         const DrumPattern pattern(*clip, model);
         if (paste)
