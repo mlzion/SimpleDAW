@@ -11,18 +11,17 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.26.6 | Mixer Foundation | Integrated |
 | v0.26.7 | Bus Inspector and FX Routing | Integrated |
 | v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
-| v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Owner accepted; integration authorized; full MIDI qualification deferred |
-| v0.28.0 | External Plugin Hosting | Next selected; audit/design before implementation |
+| v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Integrated; full MIDI qualification deferred |
+| v0.28.0 | Advanced Clip Editing and Takes | Active; B0 audit pending |
 
 ## Planned inventory — not execution order
 
 | Placeholder | Scope |
 | --- | --- |
+| v0.50.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor; audit before implementation |
 | v0.51.0 | SoundFont and drum sample resources |
 | v0.52.0 | Track management and parent/child routing |
-| v0.53.0 | Timeline and clip editing |
 | v0.54.0 | Drum Mixer and live drum recording |
-| v0.55.0 | Advanced recording and takes |
 | v0.56.0 | MIDI Expression and controller overdubbing |
 | v0.57.0 | Automation Foundation |
 | v0.58.0 | Advanced automation and LFO |
