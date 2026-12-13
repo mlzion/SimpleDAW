@@ -181,3 +181,19 @@ simpledaw_patch_midi("playback/devices/tracktion_MidiInputDevice.cpp" [=[
         if (recording)
         {
             auto m1 = juce::MidiMessage]=])
+
+# Keep the native rewind for MIDI and mixed sessions only.
+simpledaw_patch_midi("${tc}" [=[
+                    if ((loopRange.getEnd() + 0.1s) <= transportState->startTime)
+                        transportState->startTime = (loopRange.getStart() - 1.0s);]=] [=[
+                    if ((loopRange.getEnd() + 0.1s) <= transportState->startTime)
+                        for (auto* input : edit.getAllInputDevices())
+                        {
+                            const auto type = input->getInputDevice().getDeviceType();
+                            if (type != InputDevice::waveDevice && type != InputDevice::trackWaveDevice
+                                && input->isRecordingActive())
+                            {
+                                transportState->startTime = loopRange.getStart() - 1.0s;
+                                break;
+                            }
+                        }]=])

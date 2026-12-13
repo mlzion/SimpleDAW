@@ -4041,8 +4041,142 @@ private:
                 || !verifyStart(true, bars % 2 != 0, bars, 0.25, punchWindow, true))
                 return false;
 
+        // Exercise the native writer with indexed, nonzero input. Compare
+        // the reopened file against the device clock independently of clip trim.
+        const auto punchCase = [&](double cursor, double in, double out, double run,
+                                   double adjustmentMs, bool rolling, bool checkEdits) {
+            const auto fail = [&](int line) {
+                std::fprintf(stderr, "B4 Punch failure at %d, %.0f Hz, cursor %.3f, window %.3f-%.3f\n",
+                             line, rate, cursor, in, out);
+                return false;
+            };
+            auto* route = findInput();
+            auto* device = route ? dynamic_cast<te::WaveInputDevice*>(&route->getInputDevice()) : nullptr;
+            if (!device)
+                return fail(__LINE__);
+            const auto originalAdjustment = device->getRecordAdjustmentMs();
+            const ju::ScopeGuard restoreAdjustment { [&] { device->setRecordAdjustmentMs(originalAdjustment); } };
+            device->setRecordAdjustmentMs(adjustmentMs);
+            gui.settings.setValue("countInEnabled", false);
+            gui.settings.setValue("metronomeEnabled", false);
+            gui.applyMetronomeSettings();
+            gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(in), te::TimePosition::fromSeconds(out) };
+            gui.seek(cursor, false);
+            if (rolling)
+            {
+                gui.play();
+                for (int i = 0; i < 4; ++i)
+                    processBlock();
+            }
+            const auto before = first.getClips().size();
+            gui.record();
+            const auto* context = transport.getCurrentPlaybackContext();
+            if (!context || !transport.isRecording())
+                return fail(__LINE__);
+            const auto frame = [rate](double seconds) { return std::llround(seconds * rate); };
+            const auto signal = [](long long index) {
+                return 0.125f + static_cast<float>((index * 137 + index / 4093) % 4093) / 8192.0f;
+            };
+            const auto delay = frame(adjustmentMs / 1000.0) + manager.getRecordAdjustmentSamples()
+                               + context->getLatencySamples();
+            const auto initial = frame(manager.getCurrentStreamTime());
+            const auto blocks = static_cast<int>(std::ceil(run * rate / frames));
+            for (int i = 0; i < blocks; ++i)
+            {
+                for (int n = 0; n < frames; ++n)
+                    for (int ch = 0; ch < 2; ++ch)
+                        block.setSample(ch, n, signal(initial + i * frames + n));
+                midi.clear();
+                host.processBlock(block, midi);
+            }
+            const auto now = manager.getCurrentStreamTime();
+            const auto timeline = frame(context->globalStreamTimeToEditTimeUnlooped(now).inSeconds());
+            const auto shift = frame(now) - timeline + delay;
+            const auto fileStart = std::max({ frame(in - 0.5), frame(cursor), initial - shift });
+            const auto fileEnd = std::min(frame(out + 0.5), frame(now) - shift);
+            const auto left = std::max(frame(in), fileStart);
+            const auto right = std::min({ frame(out), fileEnd, frame(context->getUnloopedPosition().inSeconds()) });
+            if (!transport.isPlaying() || !transport.isRecording() || timeline < frame(cursor + run) - frames)
+                return fail(__LINE__);
+            gui.stop();
+            if (frame(transport.getPosition().inSeconds()) != frame(cursor))
+                return fail(__LINE__);
+            if (right <= left)
+                return first.getClips().size() == before || fail(__LINE__);
+
+            auto* wave = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
+            if (!wave || first.getClips().size() != before + 1 || slipSeconds(*wave) != 0
+                || frame(wave->getPosition().getStart().inSeconds()) != left
+                || frame(wave->getPosition().getEnd().inSeconds()) != right
+                || frame(sourceStart(*wave)) != left - fileStart)
+                return fail(__LINE__);
+            std::unique_ptr<ju::AudioFormatReader> reader(gui.arrangement.formats.createReaderFor(wave->getOriginalFile()));
+            if (!reader || reader->lengthInSamples != fileEnd - fileStart || reader->sampleRate != rate)
+                return fail(__LINE__);
+            ju::AudioBuffer<float> samples(1, static_cast<int>(reader->lengthInSamples));
+            if (!reader->read(&samples, 0, samples.getNumSamples(), 0, true, false))
+                return fail(__LINE__);
+            for (int n = 0; n < samples.getNumSamples(); ++n)
+                if (std::abs(samples.getSample(0, n) - signal(fileStart + shift + n)) > 0.0001f)
+                    return fail(__LINE__);
+
+            const auto fixed = wave->getPosition().time;
+            gui.slipAudio(*wave, -0.5);
+            if (frame(sourceStart(*wave)) != 0 || wave->getPosition().time != fixed)
+                return fail(__LINE__);
+            gui.slipAudio(*wave, 0.5);
+            if (frame(sourceStart(*wave)) != fileEnd - fileStart - (right - left) || wave->getPosition().time != fixed)
+                return fail(__LINE__);
+            gui.slipAudio(*wave, 0);
+            if (checkEdits)
+            {
+                const auto margin = te::TimeDuration::fromSeconds(0.5);
+                if (left - fileStart != frame(0.5) || fileEnd - right != frame(0.5)
+                    || !gui.applyClipChanges(gui.resizeClip(*wave, true, -margin), "Recover lead")
+                    || !gui.applyClipChanges(gui.resizeClip(*wave, false, margin), "Recover tail"))
+                    return fail(__LINE__);
+                auto& undo = routeEdit->getUndoManager();
+                undo.beginNewTransaction();
+                if (!undo.undo() || frame(wave->getPosition().getEnd().inSeconds()) != right
+                    || !undo.redo() || frame(wave->getPosition().getEnd().inSeconds()) != fileEnd
+                    || !undo.undo() || !undo.undo() || wave->getPosition().time != fixed || !gui.save())
+                    return fail(__LINE__);
+                auto reopened = te::loadEditFromFile(engine, path);
+                auto* saved = reopened ? dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*reopened, wave->itemID)) : nullptr;
+                if (!saved || frame(sourceStart(*saved)) != frame(0.5) || slipSeconds(*saved) != 0
+                    || frame(saved->getSourceLength().inSeconds()) != fileEnd - fileStart)
+                    return fail(__LINE__);
+            }
+            wave->removeFromParent();
+            return true;
+        };
+        if (!punchCase(0.1, 0.81, 1.01, 3.0, 350, false, true)
+            || !punchCase(0.1, 0.91, 1.41, 2.2, -30, true, false)
+            || !punchCase(0.0, 0.15, 0.21, 1.0, -30, false, false)
+            || !punchCase(0.7, 0.81, 1.51, 1.0, 10, false, false)
+            || !punchCase(0.9, 0.81, 1.51, 0.3, 10, false, false)
+            || !punchCase(0.4, 0.81, 1.51, 0.25, 0, false, false)
+            || !punchCase(1.9, 0.81, 1.51, 0.4, 0, false, false))
+            return false;
+
         routeEdit->recordingPunchInOut = false;
         gui.timeSelection.reset();
+        // Confirm that the normal Loop recorder stays active across a wrap.
+        transport.setLoopRange({ te::TimePosition::fromSeconds(0.2), te::TimePosition::fromSeconds(2.3) });
+        transport.looping = true;
+        gui.record();
+        const auto* loopContext = transport.getCurrentPlaybackContext();
+        if (!loopContext || !transport.isRecording())
+            return false;
+        for (int n = 0; n < static_cast<int>(2.4 * rate / frames); ++n)
+            processBlock();
+        const bool loopRecorded = transport.isRecording() && loopContext->getPosition().inSeconds() < 0.6
+            && loopContext->getUnloopedPosition().inSeconds() > 2.4;
+        transport.stop(true, false);
+        transport.looping = false;
+        if (!loopRecorded)
+            return false;
+
         gui.addTrack(true);
         auto* midiTrack = gui.actionTrack();
         const auto inputsForMidi = routeEdit->getAllInputDevices();
@@ -4092,7 +4226,41 @@ private:
             return false;
         gui.stop();
         processBlock();
-        return !gui.countInPending() && !transport.isPlaying() && !transport.isRecording();
+        if (gui.countInPending() || transport.isPlaying() || transport.isRecording())
+            return false;
+
+        // Same transport, different recording ranges. MIDI must still filter
+        // both outside notes while audio keeps both handles.
+        gui.settings.setValue("countInEnabled", false);
+        gui.applyMetronomeSettings();
+        gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(2.8), te::TimePosition::fromSeconds(3.4) };
+        routeEdit->recordingPunchInOut = true;
+        gui.seek(2.1, false);
+        gui.record();
+        const auto* mixed = transport.getCurrentPlaybackContext();
+        if (!mixed || !transport.isRecording())
+            return false;
+        const auto advance = [&](double target) {
+            for (int n = 0; n < 2000 && mixed->getPosition().inSeconds() < target; ++n)
+                processBlock();
+        };
+        processBlock();
+        for (int i = 0; i < 3; ++i)
+        {
+            advance(2.5 + i * 0.6);
+            sendNote(70 + i, true);
+            processBlock();
+            sendNote(70 + i, false);
+        }
+        advance(4.2);
+        gui.stop();
+        auto* audio = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
+        auto* punched = dynamic_cast<te::MidiClip*>(midiTrack->getClips().getLast());
+        if (!audio || !punched || std::abs(sourceStart(*audio) - 0.5) > 1.0e-8
+            || std::abs(audio->getSourceLength().inSeconds() - 1.6) > 1.0e-8)
+            return false;
+        const auto& punchedNotes = punched->getSequence().getNotes();
+        return punchedNotes.size() == 1 && punchedNotes[0]->getNoteNumber() == 71;
     }
 
     ju::TextButton& button(std::vector<ju::Component*>& row, const ju::String& label,

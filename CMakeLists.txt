@@ -26,6 +26,7 @@ include(cmake/TracktionLoopStart.cmake)
 include(cmake/TracktionProjectMedia.cmake)
 include(cmake/TracktionMetronome.cmake)
 include(cmake/TracktionTransportStart.cmake)
+include(cmake/TracktionAudioPunch.cmake)
 include(cmake/Batch2Effects.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
