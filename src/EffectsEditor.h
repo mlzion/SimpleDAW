@@ -252,7 +252,6 @@ public:
             meterTarget->simpleDawMeter.active.store(false, std::memory_order_relaxed);
         meterTarget = nullptr;
         target.reset();
-        bypassFlashStart.reset();
         ++targetGeneration;
         currentPresetXml.clear();
         currentPreset = {};
@@ -289,23 +288,8 @@ public:
                       ju::dontSendNotification);
         const bool enabled = plugin->isEnabled();
         bypass.setButtonText(enabled ? "ACTIVE" : "BYPASSED");
-        bypass.setToggleState(!enabled, ju::dontSendNotification);
+        updateBypassIndicator(bypass, !enabled);
         bypass.setEnabled(!edit()->getTransport().isRecording());
-        const auto now = ju::Time::getMillisecondCounterHiRes();
-        if (enabled)
-            bypassFlashStart.reset();
-        else if (!bypassFlashStart)
-            bypassFlashStart = now;
-        if (bypassFlashStart)
-        {
-            bypass.setColour(ju::TextButton::buttonOnColourId, bypassFlashColour(now - *bypassFlashStart));
-            bypass.setColour(ju::TextButton::textColourOnId, ju::Colours::black);
-        }
-        else
-        {
-            bypass.removeColour(ju::TextButton::buttonOnColourId);
-            bypass.removeColour(ju::TextButton::textColourOnId);
-        }
         for (const auto& control : controls)
             if (auto parameter = plugin->getAutomatableParameterByID(control->definition.id))
             {
@@ -401,7 +385,20 @@ private:
         return std::fmod(elapsedMs, 1600.0) < 800.0 ? ju::Colour(0xffffdf53) : ju::Colour(0xffb69f57);
     }
 
-    std::optional<double> bypassFlashStart;
+    static void updateBypassIndicator(ju::TextButton& button, bool bypassed)
+    {
+        button.setToggleState(bypassed, ju::dontSendNotification);
+        if (bypassed)
+        {
+            button.setColour(ju::TextButton::buttonOnColourId, bypassFlashColour(ju::Time::getMillisecondCounterHiRes()));
+            button.setColour(ju::TextButton::textColourOnId, ju::Colours::black);
+        }
+        else
+        {
+            button.removeColour(ju::TextButton::buttonOnColourId);
+            button.removeColour(ju::TextButton::textColourOnId);
+        }
+    }
 
     struct Target { te::EditItemID track, plugin; };
 
@@ -1093,7 +1090,9 @@ private:
         const auto missing = amp.missingCabinet() || (cabinetIR::isUser(id) && !cabinetIR::fileFor(amp.edit, id).existsAsFile());
         cabinetStatus.setText(amp.loadingCabinet() ? "Loading…" : missing ? "Missing IR · dry" : "", ju::dontSendNotification);
         cabinetLoad.setButtonText(missing ? "RELINK IR" : "LOAD IR");
-        cabinetBypass.setButtonText(static_cast<bool>(amp.state.getProperty(cabinetIR::bypass, false)) ? "CAB BYPASSED" : "CAB BYPASS");
+        const bool bypassed = static_cast<bool>(amp.state.getProperty(cabinetIR::bypass, false));
+        cabinetBypass.setButtonText(bypassed ? "CAB BYPASSED" : "CAB BYPASS");
+        updateBypassIndicator(cabinetBypass, bypassed);
         const auto canChange = !amp.edit.getTransport().isRecording();
         for (auto* component : std::array<ju::Component*, 3>{ &cabinetChoice, &cabinetLoad, &cabinetBypass })
             component->setEnabled(canChange);

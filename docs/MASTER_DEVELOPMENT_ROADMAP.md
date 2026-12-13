@@ -2,7 +2,7 @@
 
 ## Authoritative version register — owner direction 2026-12-10
 
-Version numbers replace phase identifiers for new work. Historical identifiers remain for traceability only. Planned work uses v0.50.0 and above; shelved work uses v0.90.xx (display convention; use unpadded numeric patch components for semantic-version tooling). These are inventory placeholders, not release commitments or execution order. When selected, move a task to the next available active version, remove its placeholder, and start from accepted main. Preserve historical branches, tags and evidence; reconcile in-progress or shelved branches before integration. Each active version has a dedicated branch, intermediate B/CB builds, owner acceptance and explicit merge authorization. Documentation-only administration does not authorize builds or application merges.
+Version numbers replace phase identifiers for new work. Historical identifiers remain for traceability only. Planned work uses v0.50.0 and above; shelved work uses v0.90.xx (display convention; use unpadded numeric patch components for semantic-version tooling). These are inventory placeholders, not release commitments or execution order. When selected, move a task to the next available active version, remove its placeholder, and start from accepted main. Preserve historical branches, tags and evidence; reconcile in-progress or shelved branches before integration. Each active version has a dedicated branch, intermediate B/CB builds and independent owner-approved Z-series cleanup detours (Z1, Z2; corrections Z1R1, etc.), owner acceptance and explicit merge authorization. Documentation-only administration does not authorize builds or application merges.
 
 | Version | Scope | Status |
 | --- | --- | --- |
@@ -11,14 +11,13 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.26.6 | Mixer Foundation | Integrated |
 | v0.26.7 | Bus Inspector and FX Routing | Integrated |
 | v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
-| v0.27.0 | MIDI Control and VMI Integration | In development; active branch v0.27.0-vmi created from v0.34.0-vmi, which is retained for history. Application version and current-main reconciliation pending before next build. |
-| v0.28.0 | Next selected task | Unassigned |
+| v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Owner accepted; integration authorized; full MIDI qualification deferred |
+| v0.28.0 | External Plugin Hosting | Next selected; audit/design before implementation |
 
 ## Planned inventory — not execution order
 
 | Placeholder | Scope |
 | --- | --- |
-| v0.50.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor; audit before implementation |
 | v0.51.0 | SoundFont and drum sample resources |
 | v0.52.0 | Track management and parent/child routing |
 | v0.53.0 | Timeline and clip editing |
@@ -30,6 +29,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.59.0 | Finished song export |
 | v0.60.0 | Project safety and workflow refinement |
 | v0.61.0 | Performance audit and optimization |
+| v0.62.0 | Advanced MIDI Control — deferred VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
 
 ## Shelved inventory
 
@@ -124,3 +124,7 @@ Preserve the [CB3 historical benchmark and CSV](../research/wf3b-cb3/loading-rep
 - **D06 — Resources:** Approve melodic library inclusion/rights, percussion selection and package, pattern format/GM mapping and default-kit coverage.
 - **D07 — Assistants/automation:** Confirm Mixer and Mastering Assistant feature sets and acceptance material, track LFO arbitration, automation touch/WRITE and whether to promote shapeable or clip modulation.
 - **D08 — Workflow/release:** Confirm recovery/cleanup policy, export formats and behavior, late-stage sandbox promotions, hardware/performance thresholds, compatibility scope at v1.0, release packaging and eventual mainline integration. Windows qualification is deferred; any compilation requires separate owner authorization.
+
+## v0.27.0 — VMI implementation references
+
+Historical v0.34.0-vmi work continues as v0.27.0-vmi. See [A01 research](research/vmi-a01.md), [A02 protocol](specifications/vmi-a02.md), and [B1 implementation and acceptance](specifications/vmi-b1.md). B2 and Z1R1 are reflected in the current A02 protocol; B1 is historical.

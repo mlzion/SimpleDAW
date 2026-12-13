@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.26.8 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.27.0 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -15,6 +15,7 @@ FetchContent_MakeAvailable(juce tracktion)
 include(cmake/JuceDeviceSelector.cmake)
 include(cmake/RestoreTracktionOverlap.cmake)
 include(cmake/TracktionLiveMidi.cmake)
+include(cmake/TracktionVmi.cmake)
 include(cmake/TracktionHybridMidi.cmake)
 include(cmake/TracktionSoundFont.cmake)
 include(cmake/TracktionEffectMeter.cmake)
@@ -131,6 +132,11 @@ add_custom_command(TARGET SimpleDAW POST_BUILD
 option(SIMPLEDAW_TEST_SOUNDFONT "Build the headless WF3B FluidSynth renderer check" OFF)
 include(CTest)
 if(BUILD_TESTING)
+    add_executable(SimpleDawVmiProtocolTest tests/VmiProtocol.cpp)
+    target_include_directories(SimpleDawVmiProtocolTest PRIVATE src)
+    target_compile_features(SimpleDawVmiProtocolTest PRIVATE cxx_std_20)
+    add_test(NAME vmi_protocol COMMAND SimpleDawVmiProtocolTest)
+    add_test(NAME vmi_application COMMAND SimpleDAW --vmi-application-test)
     if(SIMPLEDAW_TEST_SOUNDFONT)
         find_package(PkgConfig REQUIRED)
         if(NOT TARGET PkgConfig::FLUIDSYNTH)
@@ -192,5 +198,5 @@ if(BUILD_TESTING)
     set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
         effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
         inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b mx1_b4b
-        PROPERTIES TIMEOUT 60)
+        vmi_application PROPERTIES TIMEOUT 60)
 endif()

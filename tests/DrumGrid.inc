@@ -15,7 +15,7 @@
         if (!master)
             return false;
         gui.setProject(std::move(project), editFile.getFile());
-        gui.snap.setSelectedId(1, ju::dontSendNotification);
+        gui.setTimelineSnap(1);
         gui.selectTrack(0);
         if (!check(gui.insertMidi(1), "one-bar insertion"))
             return false;

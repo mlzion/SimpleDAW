@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## v0.27.0 — Owner accepted 2026-12-12
+
+MIDI Control and VMI Integration and Z1 cleanup accepted at `114ed4a9111ced3fb32a2204eb0c5e18fd3a4c87`. [Level 2 owner build](https://github.com/mlzion/SimpleDAW/actions/runs/48923721195/artifacts/16594103648). Z1: 17 original requirements and transport Loop regression passed owner evaluation. Earlier Loop issue resolved after VMI activation; root cause and isolated restart behavior not established. Prior run 48922812123 failed vmi_application (Loop clickability) and mixer_b1 (ruler wheel); both corresponding behaviors subsequently passed owner evaluation. Delivery run used only vmi_protocol; full MIDI qualification and Level 3 publication deferred. Owner authorized main integration. Next selected version: v0.28.0 External Plugin Hosting. See [current MIDI protocol](docs/specifications/vmi-a02.md).
+
 ## Active sequence — owner approved 2026-12-09
 
 MX1 v0.26.7 is integrated into main. TU1 v0.26.8 Chromatic Tuner (Recording Utilities) is owner accepted at CB1, application `072335a8c3bac417835e3940b15211323516d5dc`, and authorized for integration into main. Level 3 publication deferred. Next: AU1 v0.26.9 Automation Foundation, deferred until next week. This supersedes earlier next-phase statements; remaining historical scope is retained. See [TU1 plan](docs/TU1-Plan.md).

@@ -79,39 +79,52 @@
         updateControls();
     }
 
-    bool inspectorBusMuted() const
+    std::optional<bool> busMuteValue(te::AudioTrack* returnTrack) const
     {
-        if (auto* track = inspectorChannelTrack())
-            return track->isMuted(false);
-        if (edit && !selectedFxBus())
-            if (auto* gate = audioRouting::masterMuteGate(*edit))
-                return gate->getSliderPos() == 0.0f;
-        return false;
+        if (returnTrack)
+            return returnTrack->isMuted(false);
+        if (auto* gate = audioRouting::masterMuteGate(*edit))
+            return gate->getSliderPos() == 0.0f;
+        return std::nullopt;
     }
 
-    void toggleInspectorBusMute()
+    bool inspectorBusMuted() const
+    {
+        return edit && (inspectorChannelTrack() || !selectedFxBus())
+            && busMuteValue(inspectorChannelTrack()).value_or(false);
+    }
+
+    void setBusMuted(te::AudioTrack* returnTrack, bool mute)
     {
         if (!mixerLive())
             return;
         auto& history = edit->getUndoManager();
         history.beginNewTransaction("Mute bus");
-        const bool mute = !inspectorBusMuted();
-        if (auto* track = inspectorChannelTrack())
-            track->state.setProperty(te::IDs::mute, mute, &history);
-        else if (!selectedFxBus())
-            if (auto* gate = audioRouting::masterMuteGate(*edit))
-                gate->setSliderPos(mute ? 0.0f : te::decibelsToVolumeFaderPosition(0.0f));
+        if (returnTrack)
+            returnTrack->state.setProperty(te::IDs::mute, mute, &history);
+        else if (auto* gate = audioRouting::masterMuteGate(*edit))
+            gate->setSliderPos(mute ? 0.0f : te::decibelsToVolumeFaderPosition(0.0f));
         history.beginNewTransaction();
         updateControls();
     }
 
+    void toggleInspectorBusMute()
+    {
+        auto* track = inspectorChannelTrack();
+        if (edit && (track || !selectedFxBus()))
+            setBusMuted(track, !inspectorBusMuted());
+    }
+
+    void setBusSoloed(audioRouting::Bus bus, bool enabled)
+    {
+        if (mixerLive() && audioRouting::setBusSolo(*edit, bus, enabled))
+            updateControls();
+    }
+
     void toggleInspectorBusSolo()
     {
-        if (const auto bus = selectedFxBus(); bus && mixerLive())
-        {
-            audioRouting::setBusSolo(*edit, *bus, !audioRouting::isBusSoloed(*edit, *bus));
-            updateControls();
-        }
+        if (const auto bus = selectedFxBus(); edit && bus)
+            setBusSoloed(*bus, !audioRouting::isBusSoloed(*edit, *bus));
     }
 
     static bool isBusSettingsPlugin(te::Plugin& plugin)
