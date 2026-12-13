@@ -1,8 +1,8 @@
 # SimpleDAW project status
 
-## Current development — v0.27.0
+## v0.27.0 — Owner accepted 2026-12-12
 
-MIDI Control and VMI Integration is active on `v0.27.0-vmi`. Original `v0.34.0-vmi` retained at `ea592480d4aee3e1653efd3433882e1804057a46`. Application version reconciled; next build and owner acceptance pending. Historical sequence statements below are superseded by the authoritative roadmap.
+MIDI Control and VMI Integration and Z1 cleanup accepted at `114ed4a9111ced3fb32a2204eb0c5e18fd3a4c87`. [Level 2 owner build](https://github.com/mlzion/SimpleDAW/actions/runs/48923721195/artifacts/16594103648). Z1: 17 original requirements and transport Loop regression passed owner evaluation. Earlier Loop issue resolved after VMI activation; root cause and isolated restart behavior not established. Prior run 48922812123 failed vmi_application (Loop clickability) and mixer_b1 (ruler wheel); both corresponding behaviors subsequently passed owner evaluation. Delivery run used only vmi_protocol; full MIDI qualification and Level 3 publication deferred. Owner authorized main integration. Next selected version: v0.28.0 External Plugin Hosting. See [current MIDI protocol](docs/specifications/vmi-a02.md).
 
 ## Active sequence — owner approved 2026-12-09
 
