@@ -1,8 +1,12 @@
 # SimpleDAW project status
 
+## v0.28.0 — Active development
+
+Advanced Clip Editing and Takes combines former v0.53.0 and v0.55.0. Branch `v0.28.0-clip-editing` starts at accepted main `ef8cc76a340eaddcfb579fe1e932cb0286a339df`. B0 source audit pending. External Plugin Hosting returns to v0.50.0. No implementation or build authorized by this administrative change. See [approved scope](docs/specifications/v0.28.0-clip-editing.md).
+
 ## v0.27.0 — Owner accepted 2026-12-12
 
-MIDI Control and VMI Integration and Z1 cleanup accepted at `114ed4a9111ced3fb32a2204eb0c5e18fd3a4c87`. [Level 2 owner build](https://github.com/mlzion/SimpleDAW/actions/runs/48923721195/artifacts/16594103648). Z1: 17 original requirements and transport Loop regression passed owner evaluation. Earlier Loop issue resolved after VMI activation; root cause and isolated restart behavior not established. Prior run 48922812123 failed vmi_application (Loop clickability) and mixer_b1 (ruler wheel); both corresponding behaviors subsequently passed owner evaluation. Delivery run used only vmi_protocol; full MIDI qualification and Level 3 publication deferred. Owner authorized main integration. Next selected version: v0.28.0 External Plugin Hosting. See [current MIDI protocol](docs/specifications/vmi-a02.md).
+MIDI Control and VMI Integration and Z1 cleanup accepted at `114ed4a9111ced3fb32a2204eb0c5e18fd3a4c87`. [Level 2 owner build](https://github.com/mlzion/SimpleDAW/actions/runs/48923721195/artifacts/16594103648). Z1: 17 original requirements and transport Loop regression passed owner evaluation. Earlier Loop issue resolved after VMI activation; root cause and isolated restart behavior not established. Prior run 48922812123 failed vmi_application (Loop clickability) and mixer_b1 (ruler wheel); both corresponding behaviors subsequently passed owner evaluation. Delivery run used only vmi_protocol; full MIDI qualification and Level 3 publication deferred. Owner authorized main integration. Next selected version: v0.28.0 Advanced Clip Editing and Takes. See [current MIDI protocol](docs/specifications/vmi-a02.md).
 
 ## Active sequence — owner approved 2026-12-09
 
