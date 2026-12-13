@@ -12,7 +12,8 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.26.7 | Bus Inspector and FX Routing | Integrated |
 | v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
 | v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Integrated; full MIDI qualification deferred |
-| v0.28.0 | Advanced Clip Editing and Takes | Active; B0 audit pending |
+| v0.28.0 | Advanced Clip Editing and Recoverable Punch | Active; B0 and B0.1 complete |
+| v0.29.0 | Loop Recording and Audio/MIDI Takes | Selected next; starts from accepted v0.28.0 main |
 
 ## Planned inventory — not execution order
 
