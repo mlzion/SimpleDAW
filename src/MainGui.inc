@@ -17,7 +17,7 @@
     enum class UniversalAction
     {
         cut, remove, copy, paste, up, down, left, right,
-        startMinus, startPlus, endMinus, endPlus, split, trim, duplicate, clone
+        startMinus, startPlus, endMinus, endPlus, split, trim, glue, duplicate, clone
     };
 
     using ItemSelection = std::set<te::EditItemID>;
@@ -431,7 +431,7 @@ public:
         addActionGroup(1, "MOVE", 0xff2b4257, { { "↑  UP", Action::up }, { "↓  DOWN", Action::down },
                                                 { "←  LEFT", Action::left }, { "→  RIGHT", Action::right } });
         addActionGroup(2, "MODIFY", 0xff354a5e, { { "DUPLICATE", Action::duplicate }, { "CLONE", Action::clone },
-                                                  { "SPLIT", Action::split }, { "TRIM", Action::trim } });
+                                                  { "SPLIT", Action::split }, { "TRIM", Action::trim }, { "GLUE", Action::glue } });
         undoButton = &button(historyButtons, "UNDO", [this] { useHistory(false); });
         redoButton = &button(historyButtons, "REDO", [this] { useHistory(true); });
         for (auto* control : historyButtons)
@@ -458,7 +458,7 @@ public:
             control.setWantsKeyboardFocus(false);
             control.setRepeatSpeed(330, 110, 65);
         };
-        auto& zoomOut = button(navigation, "Zoom −", [this] { navigateZoom(0.8); }, 0xff193c57);
+        auto& zoomOut = button(navigation, "Zoom -", [this] { navigateZoom(0.8); }, 0xff193c57);
         zoomOut.setTooltip("Zoom out in the active workspace");
         configureZoom(zoomOut);
         auto& zoomIn = button(navigation, "Zoom +", [this] { navigateZoom(1.25); }, 0xff193c57);
@@ -1433,7 +1433,7 @@ public:
             return passed;
         };
         MainGui gui(engine, dir.getChildFile("gui.settings"));
-        if (!check(gui.actionButtons.size() == 12 && std::none_of(gui.actionButtons.begin(), gui.actionButtons.end(),
+        if (!check(gui.actionButtons.size() == 13 && std::none_of(gui.actionButtons.begin(), gui.actionButtons.end(),
                 [](const auto& slot) { return slot.button->isEnabled(); }), "three fixed groups without Size and inert initial state"))
             return false;
 
@@ -2163,6 +2163,8 @@ public:
             && testLiveMidiNoteTermination(engine, dir);
     }
 
+    #include "../tests/ClipGlue.inc"
+
     static bool testInspectorLoop(te::Engine& engine)
     {
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -2213,7 +2215,8 @@ public:
             return false;
         auto reopened = te::loadEditFromFile(engine, project);
         auto* restored = reopened ? te::findClipForID(*reopened, midi->itemID) : nullptr;
-        return restored && restored->isLooping() && restored->getPosition().getLength() == pattern * 3;
+        return restored && restored->isLooping() && restored->getPosition().getLength() == pattern * 3
+            && testMidiGlue(gui, *midi);
     }
 
     static bool testInspectorClone(te::Engine& engine)
@@ -2251,7 +2254,9 @@ public:
         gui.editCursor = start + duration * 2;
         gui.updateControls();
         auto& modify = gui.actionGroups[2].buttons;
-        if (modify.size() != 4)
+        if (modify.size() != 5 || static_cast<ju::TextButton*>(modify[2])->getButtonText() != "SPLIT"
+            || static_cast<ju::TextButton*>(modify[3])->getButtonText() != "TRIM"
+            || static_cast<ju::TextButton*>(modify[4])->getButtonText() != "GLUE")
             return fail(__LINE__);
         auto& cloneButton = *static_cast<ju::TextButton*>(modify[1]);
         if (!cloneButton.isEnabled() || cloneButton.getButtonText() != "CLONE")
@@ -3412,7 +3417,7 @@ public:
             return fail(__LINE__);
         left->state.removeProperty(clipLock::property, nullptr);
         gui.settings.setValue("autoCrossfade", false);
-        return testSplitAndTrim(gui, *restoredTrack->getClips().getFirst());
+        return testSplitAndTrim(gui, *restoredTrack->getClips().getFirst()) && testAudioGlue(gui, source);
     }
 
     static bool testClipPlacementAndMinimum(MainGui& gui, te::Engine& engine, const ju::File& project,
@@ -6054,6 +6059,8 @@ private:
         return pianoRoll.isVisible() && activeEditingArea() == EditingArea::window;
     }
 
+    #include "ClipGlue.inc"
+
     bool canDispatch(UniversalAction action) const
     {
         using Action = UniversalAction;
@@ -6090,6 +6097,8 @@ private:
         if (action == Action::split || action == Action::trim)
             return modifyRange(action).has_value();
         const auto clips = selectedClips();
+        if (action == Action::glue)
+            return canGlue(clips);
         if (action == Action::duplicate || action == Action::clone)
         {
             if (clips.size() != 1 || !ordinaryClip(*clips.front()))
@@ -6243,6 +6252,8 @@ private:
             else
                 pasteClips(pastePlan());
         }
+        else if (action == Action::glue)
+            glueClips(selectedClips());
         else if (action == Action::split || action == Action::trim)
         {
             auto* clip = selectedClip();
@@ -8254,8 +8265,6 @@ private:
                                     hideWaveform(wave->getPosition().time);
                     }
                     paintAudioWaveform(g, *audio, positionInEdit, content, file);
-                    if (height > 44)
-                        paintAudioEnvelope(g, *audio, positionInEdit, content);
                 }
             }
             else if (auto* midi = dynamic_cast<te::MidiClip*>(&clip))
@@ -8432,6 +8441,22 @@ private:
             }
             if (!dragPreview)
                 paintMixedWaveform(g, track, y, rowHeight(row), colour);
+
+            // Overlay both envelopes after all clip fills and MIX waveform exclusions.
+            for (auto* clip : track.getClips())
+            {
+                auto* audio = dynamic_cast<te::AudioClipBase*>(clip);
+                const auto target = dragPreview && actionSelection.clips.contains(clip->itemID) ? row + dragRowDelta : row;
+                if (!audio || missingWave(audio) || rowHeight(target) <= 44)
+                    continue;
+                auto pos = audio->getPosition();
+                pos.time = displayedClipRange(*audio);
+                auto content = clipBounds(pos.time, rowTop(target), rowHeight(target)).reduced(1, 2);
+                content.removeFromTop(16);
+                const ju::Graphics::ScopedSaveState overlay(g);
+                if (g.reduceClipRegion(content))
+                    paintAudioEnvelope(g, *audio, pos, content);
+            }
             if (edit->getTransport().isRecording())
                 paintRecording(g, track, y, rowHeight(row), colour);
             g.setColour(ju::Colour(0xff353535));
