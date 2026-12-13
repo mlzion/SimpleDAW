@@ -116,7 +116,8 @@ private:
     bool testing;
 };
 
-bool insertAudio(te::AudioTrack& track, const ju::File& file, te::TimePosition start = {})
+bool insertAudio(te::AudioTrack& track, const ju::File& file, te::TimePosition start = {},
+                 std::function<void(te::AudioClipBase&)> initialise = {})
 {
     te::AudioFile audio(track.edit.engine, file);
     if (!audio.isValid() || audio.getLength() <= 0.0)
@@ -126,6 +127,8 @@ bool insertAudio(te::AudioTrack& track, const ju::File& file, te::TimePosition s
         {{ start, start + te::TimeDuration::fromSeconds(audio.getLength()) }, {}}, false);
     if (!clip)
         return false;
+    if (initialise)
+        initialise(*clip);
     return true;
 }
 
@@ -474,7 +477,7 @@ static bool testLinuxAlsa(bool duplex)
 #include "EffectsEditor.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
-                      private ju::ApplicationCommandTarget
+                      private ju::ApplicationCommandTarget, private te::TransportControl::Listener
 {
     #include "MainGui.inc"
 
@@ -975,7 +978,8 @@ private:
                         if (adopted == ju::File{})
                             return;
                         edit->getUndoManager().beginNewTransaction("Import audio");
-                        report(insertAudio(*track, adopted, start) ? "WAV imported" : "Could not import WAV");
+                        report(insertAudio(*track, adopted, start, [this](auto& audio) { initialiseFades(audio); })
+                            ? "WAV imported" : "Could not import WAV");
                     }
             }, DefaultFolder::audio);
     }

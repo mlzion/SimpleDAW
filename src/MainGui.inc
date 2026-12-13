@@ -732,6 +732,16 @@ public:
         configureStatusButton(clipMute, muteColour);
         configureItemInspector();
         inspectorControls.addChildComponent(clipMute);
+        for (auto* control : { &fadeInCurve, &fadeOutCurve })
+        {
+            combo(*control, { "Linear", "Convex", "Concave", "S-Curve" },
+                  control == &fadeInCurve ? "Fade In Curve" : "Fade Out Curve");
+            inspectorControls.addChildComponent(*control);
+        }
+        inspectorControls.addChildComponent(inCurveLabel);
+        inspectorControls.addChildComponent(outCurveLabel);
+        fadeInCurve.onChange = [this] { setInspectorCurve(true); };
+        fadeOutCurve.onChange = [this] { setInspectorCurve(false); };
         inspectorFadeIn.onValueChange = [this] { setInspectorFade(true); };
         inspectorFadeOut.onValueChange = [this] { setInspectorFade(false); };
         clipLoop.onClick = [this] { changeClipLoop(inspectorContext == EditingArea::timeline ? selectedClip() : nullptr, true); };
@@ -835,6 +845,8 @@ public:
         setApplicationCommandManagerToWatch(nullptr);
         menuBar.setModel(nullptr);
         stop();
+        if (edit)
+            edit->getTransport().removeListener(this);
         meters.clear();
     }
 
@@ -967,7 +979,7 @@ public:
             const int trackContentHeight = 584 + mainControlsHeight + (showTrackSends ? 3 * sendRowHeight : 0);
             inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
                                       panels.mixerOpen ? 456 + mainControlsHeight
-                                          : inspectorContext == EditingArea::tracks ? trackContentHeight : 464);
+                                          : inspectorContext == EditingArea::tracks ? trackContentHeight : 536);
             auto controls = inspectorControls.getLocalBounds().reduced(8);
             auto trackControls = controls;
             if (panels.mixerOpen)
@@ -1023,7 +1035,9 @@ public:
             };
             layoutAudioSlider(clipGainLabel, inspectorGain);
             layoutAudioSlider(fadeInLabel, inspectorFadeIn);
+            layoutRow({ &inCurveLabel, &fadeInCurve }, controls.removeFromTop(36));
             layoutAudioSlider(fadeOutLabel, inspectorFadeOut);
+            layoutRow({ &outCurveLabel, &fadeOutCurve }, controls.removeFromTop(36));
             auto loopRow = controls.removeFromTop(36);
             clipLoop.setBounds(loopRow.removeFromLeft(loopRow.getWidth() / 2).reduced(2));
             inspectorLoopCount.setBounds(loopRow.reduced(2));
@@ -1958,6 +1972,10 @@ public:
             return false;
         const auto results = gui.selectedClips();
         for (auto* result : results)
+            if (auto* audio = dynamic_cast<te::AudioClipBase*>(result))
+                if ((result == &clip ? audio->getFadeOut() : audio->getFadeIn()) != te::TimeDuration{})
+                    return false;
+        for (auto* result : results)
             if (result->getName() != clip.getName() || result->isMuted() != clip.isMuted()
                 || result->state.getProperty(midiVelocityProperty) != clip.state.getProperty(midiVelocityProperty)
                 || result->state.getProperty(midiTransposeProperty) != clip.state.getProperty(midiTransposeProperty))
@@ -2425,6 +2443,14 @@ public:
         const auto near = [](double a, double b) { return std::abs(a - b) < 1.0e-6; };
         if (gainForPeak(0.0f) || gainForPeak(0.001f) != 24.0f || gainForPeak(1.0f) != 0.0f)
             return fail(__LINE__);
+        gui.fadeInCurve.setSelectedId(te::AudioFadeCurve::concave, ju::sendNotificationSync);
+        gui.fadeOutCurve.setSelectedId(te::AudioFadeCurve::convex, ju::sendNotificationSync);
+        gui.inspectorFadeIn.setValue(0.004, ju::sendNotificationSync);
+        auto* parentAudio = dynamic_cast<te::AudioClipBase*>(audio);
+        if (!parentAudio || parentAudio->getFadeInType() != te::AudioFadeCurve::concave
+            || parentAudio->getFadeOutType() != te::AudioFadeCurve::convex
+            || !near(audioChild->getFadeIn().inSeconds(), 0.004))
+            return fail(__LINE__);
         gui.itemPitch.setValue(2.5, ju::sendNotificationSync);
         gui.itemStretch.onDragStart();
         gui.itemStretch.setValue(50, ju::sendNotificationSync);
@@ -2463,11 +2489,14 @@ public:
         const auto childID = audioChild->itemID;
         selectClip(*audio);
         gui.clipMute.onClick();
-        if (audioChild->isMuted() || gui.inspectorGain.isEnabled() || !gui.save())
+        if (audioChild->isMuted() || gui.inspectorGain.isEnabled() || gui.fadeInCurve.isEnabled()
+            || gui.fadeOutCurve.isEnabled() || !gui.save())
             return fail(__LINE__);
         auto saved = te::loadEditFromFile(engine, project);
         auto* restoredAudio = saved ? dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*saved, childID)) : nullptr;
         if (!restoredAudio || !clipLock::locked(*restoredAudio) || !restoredAudio->getIsReversed()
+            || restoredAudio->getFadeInType() != te::AudioFadeCurve::concave
+            || restoredAudio->getFadeOutType() != te::AudioFadeCurve::convex
             || !inverted(*restoredAudio) || !near(restoredAudio->getSpeedRatio(), 2.0 / 3.0)
             || restoredAudio->getTimeStretchMode() != te::TimeStretcher::soundtouchBetter
             || !near(restoredAudio->getPitchChange(), 2.5) || !near(slipSeconds(*restoredAudio), -0.04)
@@ -3296,7 +3325,9 @@ public:
         gui.addTrack(false);
         auto* track = gui.actionTrack();
         const auto start = te::TimePosition::fromSeconds(0.1);
-        if (!track || !writeTestWave(source) || !insertAudio(*track, source, start) || !insertAudio(*track, source, start))
+        auto init = [&gui](auto& audio) { gui.initialiseFades(audio); };
+        if (!track || !writeTestWave(source, 13230) || !insertAudio(*track, source, start, init)
+            || !insertAudio(*track, source, start, init))
             return fail(__LINE__);
 
         auto clips = track->getClips();
@@ -3322,16 +3353,65 @@ public:
             formats.registerBasicFormats();
             std::unique_ptr<ju::AudioFormatReader> reader(formats.createReaderFor(file));
             if (!reader || reader->lengthInSamples > 100000)
-                return 0.0f;
+                return -1.0f;
             ju::AudioBuffer<float> data(2, static_cast<int>(reader->lengthInSamples));
             if (!reader->read(&data, 0, data.getNumSamples(), 0, true, true))
-                return 0.0f;
+                return -1.0f;
             return data.getMagnitude(0, data.getNumSamples());
         };
         const auto summed = peak(summedFile);
         const auto single = peak(singleFile);
         if (single <= 0.02f || std::abs(summed / single - 2.0f) >= 0.12f)
             return fail(__LINE__);
+        auto* left = dynamic_cast<te::AudioClipBase*>(restoredTrack->getClips()[0]);
+        auto* right = dynamic_cast<te::AudioClipBase*>(restoredTrack->getClips()[1]);
+        const auto ms = [](double n) { return te::TimeDuration::fromSeconds(n / 1000); };
+        const auto near = [](auto a, auto b) { return std::abs((a - b).inSeconds()) < 1e-8; };
+        if (!left || !right || !near(left->getFadeOut(), ms(5)) || !near(right->getFadeIn(), ms(5))
+            || left->getFadeInType() != te::AudioFadeCurve::sCurve
+            || right->getFadeOutType() != te::AudioFadeCurve::sCurve)
+            return fail(__LINE__);
+
+        // Identical files at unity must null when just one clip is inverted.
+        right->setMuted(false);
+        const auto nullFile = dir.getChildFile("polarity-null.wav");
+        if (!setInverted(*right, true))
+            return fail(__LINE__);
+        gui.edit->restartPlayback();
+        if (!exportWave(*gui.edit, nullFile))
+            return fail(__LINE__);
+        const auto residual = peak(nullFile);
+        if (residual < 0 || residual > single * 0.001f || !setInverted(*right, false))
+            return fail(__LINE__);
+
+        auto move = [&](double delta) {
+            return gui.applyClipChanges(gui.movePlan({ right }, 0, ms(delta)), "Move audio");
+        };
+        if (!move(250) || !near(left->getFadeOut(), ms(5)) || !near(right->getFadeIn(), ms(5)))
+            return fail(__LINE__);
+        gui.settings.setValue("autoCrossfade", true);
+        if (!move(20) || !near(left->getFadeOut(), ms(30)) || !near(right->getFadeIn(), ms(30))
+            || left->getFadeOutType() != te::AudioFadeCurve::convex
+            || right->getFadeInType() != te::AudioFadeCurve::convex)
+            return fail(__LINE__);
+        gui.useHistory(false);
+        if (!near(left->getFadeOut(), ms(5)) || !near(right->getFadeIn(), ms(5))
+            || !near(right->getPosition().getStart() - start, ms(250)))
+            return fail(__LINE__);
+        gui.useHistory(true);
+        if (!near(left->getFadeOut(), ms(30)) || !near(right->getFadeIn(), ms(30)))
+            return fail(__LINE__);
+        gui.settings.setValue("equalGain", true);
+        if (!gui.applyClipChanges(gui.resizeClip(*left, false, ms(-10)), "Resize audio")
+            || !near(left->getFadeOut(), ms(20)) || !near(right->getFadeIn(), ms(20))
+            || left->getFadeOutType() != te::AudioFadeCurve::linear
+            || right->getFadeInType() != te::AudioFadeCurve::linear)
+            return fail(__LINE__);
+        left->state.setProperty(clipLock::property, true, nullptr);
+        if (!move(5) || !near(left->getFadeOut(), ms(20)) || !near(right->getFadeIn(), ms(20)))
+            return fail(__LINE__);
+        left->state.removeProperty(clipLock::property, nullptr);
+        gui.settings.setValue("autoCrossfade", false);
         return testSplitAndTrim(gui, *restoredTrack->getClips().getFirst());
     }
 
@@ -3917,7 +3997,15 @@ private:
                     std::fprintf(stderr, "TC1 audio clip count %d, expected %d\n", clips.size(), clipCount + 1);
                     return false;
                 }
-                const auto recorded = clips.getLast()->getPosition().time;
+                auto* capture = dynamic_cast<te::AudioClipBase*>(clips.getLast());
+                if (!capture || capture->getFadeInType() != te::AudioFadeCurve::sCurve
+                    || capture->getFadeOutType() != te::AudioFadeCurve::sCurve)
+                    return false;
+                const auto recorded = capture->getPosition().time;
+                const auto edge = std::min(0.005, recorded.getLength().inSeconds() / 2);
+                if (std::abs(capture->getFadeIn().inSeconds() - edge) > 1e-8
+                    || std::abs(capture->getFadeOut().inSeconds() - edge) > 1e-8)
+                    return false;
                 const double expectedStart = punch ? loop->getStart().inSeconds() : start;
                 if (std::abs(recorded.getStart().inSeconds() - expectedStart) > blockSeconds
                     || (punch && std::abs((recorded.getEnd() - loop->getEnd()).inSeconds()) > blockSeconds))
@@ -4240,6 +4328,7 @@ private:
                 add({ devices, monitoringReport });
                 addVmiPortMenu(menu, true);
                 addVmiPortMenu(menu, false);
+                menu.addItem("Audio Clip Fades…", [this] { showClipFadeSettings(); });
                 menu.addItem("Metronome & Count-in…", [this] { showMetronomeSettings(); });
                 menu.addItem("SimpleDAW Resource Root…", [this] { chooseResourceRoot(); });
                 menu.addItem("Refresh Drum Library", [this] { if (ensureResourceDirectories()) refreshDrumLibrary(); });
@@ -5029,15 +5118,9 @@ private:
             if (!audio)
                 continue;
             if (fadeIn)
-            {
-                audio->setFadeInType(te::AudioFadeCurve::linear);
                 audio->setFadeIn(length);
-            }
             else
-            {
-                audio->setFadeOutType(te::AudioFadeCurve::linear);
                 audio->setFadeOut(length);
-            }
         }
         updateControls();
     }
@@ -5075,6 +5158,7 @@ private:
     }
 
     #include "ItemInspector.inc"
+    #include "ClipFades.inc"
 
     CloneRole cloneRole(te::Clip& clip) const
     {
@@ -5362,6 +5446,12 @@ private:
             }))
             return false;
         auto& history = edit->getUndoManager();
+        std::vector<te::EditItemID> changedAudio;
+        if (settings.getBoolValue("autoCrossfade", false))
+            for (const auto& change : changes)
+                if (dynamic_cast<te::AudioClipBase*>(change.clip))
+                    changedAudio.push_back(change.clip->itemID);
+        const auto before = crossingEdges(changedAudio);
         history.beginNewTransaction(transaction);
         for (const auto& change : changes)
         {
@@ -5400,6 +5490,8 @@ private:
             if (clip->getPosition() != change.position)
                 clip->setPosition(change.position);
         }
+        if (!changedAudio.empty())
+            adjustCrossfades(before, crossingEdges(changedAudio));
         edit->restartPlayback();
         return true;
     }
@@ -6167,12 +6259,16 @@ private:
             }
             else
             {
+                const bool crossfade = settings.getBoolValue("autoCrossfade", false);
+                const auto before = crossfade ? crossingEdges({ clip->itemID }) : std::vector<FadePair>{};
                 const auto old = clip->getPosition();
                 clip->setPosition({ range, old.getOffset() + (range.getStart() - old.getStart()) });
                 if (auto* audio = dynamic_cast<te::AudioClipBase*>(clip); audio && !audio->isLooping())
                 {
                     audio->setFadeIn(std::min(audio->getFadeIn(), range.getLength()));
                     audio->setFadeOut(std::min(audio->getFadeOut(), range.getLength() - audio->getFadeIn()));
+                    if (crossfade)
+                        adjustCrossfades(before, crossingEdges({ clip->itemID }));
                 }
             }
             history.beginNewTransaction();
@@ -6784,7 +6880,10 @@ private:
             vmiInput.count = 0;
         }
         vmiFeedback.reset();
+        if (edit)
+            edit->getTransport().removeListener(this);
         edit = std::move(next);
+        edit->getTransport().addListener(this);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         std::atomic_store(&edit->simpleDawSoundFontRoot,
                           std::make_shared<const ju::File>(configuredFolder(DefaultFolder::soundFonts)));
@@ -7840,7 +7939,9 @@ private:
             const auto offset = ju::jlimit(0.0, duration, timeAt(x) - start);
             const auto attack = fadeIn > 0.0 ? std::min(1.0, offset / fadeIn) : 1.0;
             const auto release = fadeOut > 0.0 ? std::min(1.0, (duration - offset) / fadeOut) : 1.0;
-            const auto level = std::min(1.0, gain * attack * release * 0.5);
+            const auto level = std::min(1.0, gain * 0.5
+                * te::AudioFadeCurve::alphaToGainForType(audio.getFadeInType(), static_cast<float>(attack))
+                * te::AudioFadeCurve::alphaToGainForType(audio.getFadeOutType(), static_cast<float>(release)));
             const auto y = static_cast<float>(content.getBottom() - 1 - level * (content.getHeight() - 2));
             if (x == content.getX())
                 envelope.startNewSubPath(static_cast<float>(x), y);
@@ -8220,13 +8321,16 @@ private:
         }
         if (clip.isMuted())
         {
-            const bool wide = title.getWidth() >= 70;
-            auto badge = title.removeFromLeft(wide ? 53 : std::min(16, title.getWidth())).reduced(1);
             g.setColour(ju::Colours::yellow);
-            g.fillRoundedRectangle(badge.toFloat(), 2.0f);
-            g.setColour(ju::Colours::black);
-            g.drawFittedText(wide ? "MUTED" : "M", badge, ju::Justification::centred, 1);
-            g.setColour(ju::Colours::white);
+            g.drawFittedText("M", title.removeFromLeft(15), ju::Justification::centred, 1);
+        }
+        g.setColour(ju::Colours::white);
+        if (clipLock::locked(clip) && title.getWidth() >= 12)
+        {
+            const auto icon = title.removeFromLeft(15).toFloat();
+            const auto x = icon.getCentreX(), y = icon.getCentreY();
+            g.drawRoundedRectangle(x - 3, y - 6, 6, 8, 3, 1.5f);
+            g.fillRoundedRectangle(x - 5, y - 1, 10, 7, 1.5f);
         }
         g.drawFittedText(name, title.reduced(4, 0), ju::Justification::centredLeft, 1);
     }
@@ -9530,8 +9634,17 @@ private:
             label->setVisible(audio != nullptr);
         for (auto* slider : { &inspectorGain, &inspectorFadeIn, &inspectorFadeOut })
             slider->setVisible(audio != nullptr);
+        for (auto* control : { &fadeInCurve, &fadeOutCurve })
+        {
+            control->setVisible(audio != nullptr);
+            control->setEnabled(audio && canEditInspector && writableItem && !audio->isLooping());
+        }
+        inCurveLabel.setVisible(audio != nullptr);
+        outCurveLabel.setVisible(audio != nullptr);
         if (audio)
         {
+            fadeInCurve.setSelectedId(audio->getFadeInType(), ju::dontSendNotification);
+            fadeOutCurve.setSelectedId(audio->getFadeOutType(), ju::dontSendNotification);
             inspectorGain.setEnabled(liveInspector && writableItem);
             if (!inspectorGain.isMouseButtonDown())
                 inspectorGain.setValue(audio->getGainDB(), ju::dontSendNotification);
