@@ -1,10 +1,14 @@
 # SimpleDAW project status
 
+## v0.28.0 — Owner accepted 2026-12-13
+
+Advanced Clip Editing and Recoverable Punch. B0/B0.1 audits complete; B1–B4 owner accepted at `5324cd601a0f577b88fc46f5c8220c061210c7af`. [Acceptance record](docs/acceptance/v0.28.0-B1-B4.md). B5 complete; Z1 accepted at `3cf12e18991bce26482bfec0cafb92335f84eabf`. [Z1 acceptance](docs/acceptance/v0.28.0-Z1.md). Combined 82 PASS, 0 FAIL, 1 deferred; final main integration authorized. Branch `v0.28.0-clip-editing`. Loop Recording and Audio/MIDI Takes remains v0.29.0; External Plugin Hosting remains v0.50.0. See [active scope](docs/specifications/v0.28.0-clip-editing.md) and [next version](docs/specifications/v0.29.0-loop-takes.md).
+
 ## v0.27.0 — Owner accepted 2026-12-12
 
-MIDI Control and VMI Integration and Z1 cleanup accepted at `114ed4a9111ced3fb32a2204eb0c5e18fd3a4c87`. [Level 2 owner build](https://github.com/mlzion/SimpleDAW/actions/runs/48923721195/artifacts/16594103648). Z1: 17 original requirements and transport Loop regression passed owner evaluation. Earlier Loop issue resolved after VMI activation; root cause and isolated restart behavior not established. Prior run 48922812123 failed vmi_application (Loop clickability) and mixer_b1 (ruler wheel); both corresponding behaviors subsequently passed owner evaluation. Delivery run used only vmi_protocol; full MIDI qualification and Level 3 publication deferred. Owner authorized main integration. Next selected version: v0.28.0 External Plugin Hosting. See [current MIDI protocol](docs/specifications/vmi-a02.md).
+MIDI Control and VMI Integration and Z1 cleanup accepted at `114ed4a9111ced3fb32a2204eb0c5e18fd3a4c87`. [Level 2 owner build](https://github.com/mlzion/SimpleDAW/actions/runs/48923721195/artifacts/16594103648). Z1: 17 original requirements and transport Loop regression passed owner evaluation. Earlier Loop issue resolved after VMI activation; root cause and isolated restart behavior not established. Prior run 48922812123 failed vmi_application (Loop clickability) and mixer_b1 (ruler wheel); both corresponding behaviors subsequently passed owner evaluation. Delivery run used only vmi_protocol; full MIDI qualification and Level 3 publication deferred. Owner authorized main integration. Next selected version: v0.28.0 Advanced Clip Editing and Recoverable Punch. See [current MIDI protocol](docs/specifications/vmi-a02.md).
 
-## Active sequence — owner approved 2026-12-09
+## Historical sequence — superseded 2026-12-09
 
 MX1 v0.26.7 is integrated into main. TU1 v0.26.8 Chromatic Tuner (Recording Utilities) is owner accepted at CB1, application `072335a8c3bac417835e3940b15211323516d5dc`, and authorized for integration into main. Level 3 publication deferred. Next: AU1 v0.26.9 Automation Foundation, deferred until next week. This supersedes earlier next-phase statements; remaining historical scope is retained. See [TU1 plan](docs/TU1-Plan.md).
 

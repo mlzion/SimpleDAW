@@ -12,7 +12,7 @@
         const ju::TemporaryFile path(".tracktionedit"), settingsFile(".settings");
         MainGui gui(engine, settingsFile.getFile());
         gui.setVisible(true);
-        gui.setSize(1440, 900);
+        gui.setSize(1440, 850); // Keep the 12 compact rows scrollable before docking.
         gui.setProject(te::createEmptyEdit(engine, path.getFile()), path.getFile());
         if (!gui.ensureTestArrangementTracks(12))
             return false;
@@ -60,13 +60,13 @@
                    "Inspector toggle stays visible with the Inspector closed"))
             return false;
         gui.inspectorButton->onClick();
-        static_cast<ju::Button*>(gui.actionGroups[1].buttons[3])->triggerClick();
+        gui.dispatchAction(Action::right);
         ju::MessageManager::getInstance()->runDispatchLoopUntil(150);
         if (!check(clip->getPosition().getStart() == gui.barTime(2)
-                && gui.historySummary.getButtonText() == "Move clip", "UAT Right moves by one bar and labels history"))
+                && gui.historySummary.getButtonText() == "Move clip", "Right action moves by one bar and labels history"))
             return false;
         gui.useHistory(false);
-        if (!check(clip->getPosition() == original, "one Undo reverses permanent UAT Move"))
+        if (!check(clip->getPosition() == original, "one Undo reverses Move"))
             return false;
         gui.selectTrack(1);
         gui.dispatchAction(Action::up);
@@ -405,9 +405,11 @@
             return mouse(gui.arrangement, { gui.timeX(seconds(time)), gui.rowTop(index) + 10 },
                          ju::ModifierKeys::leftButtonModifier);
         };
-        gui.scrollRows(1);
+        gui.scrollRows(rowForClip);
         const auto firstRow = gui.firstRow;
-        gui.openClipEditor(clipPoint(1, 2.2));
+        if (!check(firstRow == rowForClip && firstRow > 0, "fixture places the target at the top after scrolling"))
+            return false;
+        gui.openClipEditor(clipPoint(rowForClip, 2.2));
         if (!check(gui.pianoRollClip == clip->itemID && gui.firstRow == firstRow,
             "opening an already-visible Piano Roll target leaves vertical scroll alone"))
             return false;

@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include "ClipLock.h"
+
 struct GridNote
 {
     ju::ValueTree id;
@@ -50,7 +52,7 @@ public:
 
     std::vector<ju::ValueTree> insert(const std::vector<GridNote>& notes, const ju::String& label)
     {
-        if (notes.empty() || !std::all_of(notes.begin(), notes.end(), [this](const auto& note) { return valid(note); }))
+        if (!writable() || notes.empty() || !std::all_of(notes.begin(), notes.end(), [this](const auto& note) { return valid(note); }))
             return {};
         auto& history = clip.edit.getUndoManager();
         history.beginNewTransaction(label);
@@ -70,7 +72,7 @@ public:
     bool change(const std::vector<GridNote>& changes, const ju::String& label,
                 const std::vector<GridNote>& additions = {}, const std::vector<ju::ValueTree>& removals = {})
     {
-        if (!std::all_of(additions.begin(), additions.end(), [this](const auto& note) { return valid(note); }))
+        if (!writable() || !std::all_of(additions.begin(), additions.end(), [this](const auto& note) { return valid(note); }))
             return false;
         auto& sequence = clip.getSequence();
         std::vector<std::pair<te::MidiNote*, GridNote>> pending;
@@ -126,7 +128,7 @@ public:
 
     bool remove(const std::vector<ju::ValueTree>& ids, const ju::String& label)
     {
-        if (ids.empty())
+        if (!writable() || ids.empty())
             return false;
         auto& sequence = clip.getSequence();
         std::vector<std::pair<te::MidiList*, te::MidiNote*>> pending;
@@ -153,6 +155,8 @@ public:
     static constexpr double minimumLength = 1.0 / te::Edit::ticksPerQuarterNote;
 
 private:
+    bool writable() const { return !clipLock::locked(clip) && clipLock::writable(linkedClips); }
+
     std::vector<te::MidiNote*> matchingNotes(te::MidiNote& note) const
     {
         std::vector<te::MidiNote*> matches { &note };

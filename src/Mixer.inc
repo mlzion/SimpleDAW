@@ -328,7 +328,7 @@
             const int end = owner.timeX(range.getEnd());
             const int y = row * rowHeight - scrollY + (rowHeight - lineHeight) / 2;
             return ju::Rectangle<int>(start, y, ju::jmax(1, end - start), lineHeight)
-                .getIntersection(getLocalBounds().withTrimmedLeft(headerWidth));
+                .getIntersection(getLocalBounds());
         }
 
         void refresh(bool changed)
@@ -360,7 +360,7 @@
         {
             g.fillAll(ju::Colour(0xff17191c));
             flashing = false;
-            if (!owner.edit || !g.reduceClipRegion(getLocalBounds().withTrimmedLeft(headerWidth)))
+            if (!owner.edit)
                 return;
 
             if (window)

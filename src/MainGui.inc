@@ -17,7 +17,7 @@
     enum class UniversalAction
     {
         cut, remove, copy, paste, up, down, left, right,
-        startMinus, startPlus, endMinus, endPlus, split, trim, duplicate, clone
+        startMinus, startPlus, endMinus, endPlus, split, trim, glue, duplicate, clone
     };
 
     using ItemSelection = std::set<te::EditItemID>;
@@ -73,12 +73,6 @@
         ju::TextButton* button;
         UniversalAction action;
         ju::Colour colour;
-    };
-
-    struct ActionGroup
-    {
-        ju::GroupComponent frame;
-        std::vector<ju::Component*> buttons;
     };
 
     enum class CloneRole { independent, parent, child };
@@ -426,12 +420,10 @@ public:
         setTimelineSnap(snapBar);
 
         using Action = UniversalAction;
-        addActionGroup(0, "EDIT", 0xff263e53, { { "CUT", Action::cut }, { "DELETE", Action::remove },
+        addActionGroup(editButtons, 0xff263e53, { { "CUT", Action::cut }, { "DELETE", Action::remove },
                                                 { "COPY", Action::copy }, { "PASTE", Action::paste } });
-        addActionGroup(1, "MOVE", 0xff2b4257, { { "↑  UP", Action::up }, { "↓  DOWN", Action::down },
-                                                { "←  LEFT", Action::left }, { "→  RIGHT", Action::right } });
-        addActionGroup(2, "MODIFY", 0xff354a5e, { { "DUPLICATE", Action::duplicate }, { "CLONE", Action::clone },
-                                                  { "SPLIT", Action::split }, { "TRIM", Action::trim } });
+        addActionGroup(modifyButtons, 0xff354a5e, { { "DUPLICATE", Action::duplicate }, { "CLONE", Action::clone },
+                                                  { "SPLIT", Action::split }, { "TRIM", Action::trim }, { "GLUE", Action::glue } });
         undoButton = &button(historyButtons, "UNDO", [this] { useHistory(false); });
         redoButton = &button(historyButtons, "REDO", [this] { useHistory(true); });
         for (auto* control : historyButtons)
@@ -442,26 +434,23 @@ public:
         addAndMakeVisible(historySummary);
         inspectorButton = &button(inspectorToggle, "INSPECTOR", [this] {
             if (panels.mixerOpen)
-            {
-                panels.inspectorOpen = true;
-                setMixerOpen(false);
-                return;
-            }
-            panels.inspectorOpen = !panels.inspectorOpen;
+                busInspectorOpen = !busInspectorOpen;
+            else
+                panels.inspectorOpen = !panels.inspectorOpen;
             saveLayout();
         });
         inspectorButton->setWantsKeyboardFocus(false);
-        mixerButton = &button(inspectorToggle, "MIXER", [this] { setMixerOpen(!panels.mixerOpen); });
+        mixerButton = &button(inspectorToggle, "ARRANGE", [this] { setMixerOpen(!panels.mixerOpen); }, 0xff693c96);
         mixerButton->setWantsKeyboardFocus(false);
 
         auto configureZoom = [](ju::Button& control) {
             control.setWantsKeyboardFocus(false);
             control.setRepeatSpeed(330, 110, 65);
         };
-        auto& zoomOut = button(navigation, "Zoom −", [this] { navigateZoom(0.8); }, 0xff193c57);
+        auto& zoomOut = button(navigation, "ZOOM OUT", [this] { navigateZoom(0.8); }, 0xff193c57);
         zoomOut.setTooltip("Zoom out in the active workspace");
         configureZoom(zoomOut);
-        auto& zoomIn = button(navigation, "Zoom +", [this] { navigateZoom(1.25); }, 0xff193c57);
+        auto& zoomIn = button(navigation, "ZOOM IN", [this] { navigateZoom(1.25); }, 0xff193c57);
         zoomIn.setTooltip("Zoom into the active workspace");
         configureZoom(zoomIn);
         drumKitButton = std::make_unique<ju::TextButton>("DRUM LANES");
@@ -570,7 +559,7 @@ public:
             }
             else if (inspectorContext == EditingArea::timeline)
             {
-                if (auto* clip = selectedClip(); clip && name != clip->getName())
+                if (auto* clip = selectedClip(); clip && familyWritable(*clip) && name != clip->getName())
                 {
                     edit->getUndoManager().beginNewTransaction("Rename clip");
                     for (auto* member : cloneMembers(*clip))
@@ -687,7 +676,7 @@ public:
             inspectorControls.addChildComponent(slider);
         }
         inspectorGain.onValueChange = [this] {
-            if (auto* clip = inspectedAudioClip())
+            if (auto* clip = inspectedAudioClip(); clip && familyWritable(*clip))
             {
                 beginParameterChange(inspectorGain, "Clip gain");
                 for (auto* member : cloneMembers(*clip))
@@ -719,7 +708,7 @@ public:
             setMidiInspectorValue(midiTransposeProperty, static_cast<int>(inspectorTranspose.getValue()), 0, "Clip transpose");
         };
         clipMute.onClick = [this] {
-            if (auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr)
+            if (auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr; clip && familyWritable(*clip))
             {
                 edit->getUndoManager().beginNewTransaction("Clip mute");
                 const bool mute = !clip->isMuted();
@@ -730,7 +719,18 @@ public:
             }
         };
         configureStatusButton(clipMute, muteColour);
+        configureItemInspector();
         inspectorControls.addChildComponent(clipMute);
+        for (auto* control : { &fadeInCurve, &fadeOutCurve })
+        {
+            combo(*control, { "Linear", "Convex", "Concave", "S-Curve" },
+                  control == &fadeInCurve ? "Fade In Curve" : "Fade Out Curve");
+            inspectorControls.addChildComponent(*control);
+        }
+        inspectorControls.addChildComponent(inCurveLabel);
+        inspectorControls.addChildComponent(outCurveLabel);
+        fadeInCurve.onChange = [this] { setInspectorCurve(true); };
+        fadeOutCurve.onChange = [this] { setInspectorCurve(false); };
         inspectorFadeIn.onValueChange = [this] { setInspectorFade(true); };
         inspectorFadeOut.onValueChange = [this] { setInspectorFade(false); };
         clipLoop.onClick = [this] { changeClipLoop(inspectorContext == EditingArea::timeline ? selectedClip() : nullptr, true); };
@@ -834,6 +834,8 @@ public:
         setApplicationCommandManagerToWatch(nullptr);
         menuBar.setModel(nullptr);
         stop();
+        if (edit)
+            edit->getTransport().removeListener(this);
         meters.clear();
     }
 
@@ -905,38 +907,24 @@ public:
         menuBar.setBounds(menuRow);
         layoutTransport(area.removeFromTop(84));
         area.removeFromTop(4);
-        for (auto& group : actionGroups)
+        auto toolbar = panels.mixerOpen ? ju::Rectangle<int>{} : area.removeFromTop(42);
+        const int count = static_cast<int>(actionButtons.size());
+        const int cell = toolbar.getWidth() / count;
+        toolbar.removeFromLeft((toolbar.getWidth() % count) / 2);
+        for (const auto& slot : actionButtons)
         {
-            group.frame.setVisible(!panels.mixerOpen);
-            for (auto* control : group.buttons)
-                control->setVisible(!panels.mixerOpen);
-        }
-        if (!panels.mixerOpen)
-        {
-            auto toolbar = area.removeFromTop(112);
-            auto historyControls = toolbar.removeFromLeft(220).withTrimmedRight(8).withTrimmedTop(17);
-            layoutRow(historyButtons, historyControls.removeFromTop(42));
-            historySummary.setBounds(historyControls.removeFromTop(35).reduced(2));
-            for (size_t i = 0; i < actionGroups.size(); ++i)
-            {
-                auto& group = actionGroups[i];
-                auto bounds = toolbar.removeFromLeft(toolbar.getWidth() / static_cast<int>(actionGroups.size() - i));
-                group.frame.setBounds(bounds.withTrimmedRight(5));
-                bounds = bounds.withTrimmedTop(17).withTrimmedBottom(6).reduced(9, 0);
-                const auto middle = group.buttons.begin() + group.buttons.size() / 2;
-                layoutRow(std::vector<ju::Component*>(group.buttons.begin(), middle), bounds.removeFromTop(42));
-                bounds.removeFromTop(4);
-                layoutRow(std::vector<ju::Component*>(middle, group.buttons.end()), bounds.removeFromTop(42));
-            }
+            slot.button->setVisible(!panels.mixerOpen);
+            if (!panels.mixerOpen)
+                slot.button->setBounds(toolbar.removeFromLeft(cell).reduced(2));
         }
         area.removeFromTop(4);
         status.setBounds(area.removeFromBottom(26));
         navigationBounds = area.removeFromBottom(40);
         layoutNavigation(navigationBounds);
 
-        const bool showInspector = panels.inspectorOpen || panels.mixerOpen;
+        const bool showInspector = inspectorVisible();
         for (auto& selector : busSelectors)
-            selector.setVisible(panels.mixerOpen);
+            selector.setVisible(panels.mixerOpen && showInspector);
         inspector.setVisible(showInspector);
         inspectorDivider.setVisible(showInspector);
         editingPanelArea.setVisible(!panels.mixerOpen || (effectsEditor.isVisible() && isBusEffectsEditor())
@@ -966,7 +954,7 @@ public:
             const int trackContentHeight = 584 + mainControlsHeight + (showTrackSends ? 3 * sendRowHeight : 0);
             inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
                                       panels.mixerOpen ? 456 + mainControlsHeight
-                                          : inspectorContext == EditingArea::tracks ? trackContentHeight : 310);
+                                          : inspectorContext == EditingArea::tracks ? trackContentHeight : 536);
             auto controls = inspectorControls.getLocalBounds().reduced(8);
             auto trackControls = controls;
             if (panels.mixerOpen)
@@ -1011,7 +999,7 @@ public:
             layoutRow({ effectButtons[0], effectButtons[1], effectButtons[2] }, trackControls.removeFromTop(36));
             layoutRow({ effectButtons[3], effectButtons[4] }, trackControls.removeFromTop(36));
             layoutRow(inspectorButtons, trackControls.removeFromTop(36));
-            clipMute.setBounds(controls.removeFromTop(32).reduced(2));
+            layoutRow({ &clipMute, &itemLock }, controls.removeFromTop(34));
             auto midiControls = controls;
             inspectorVelocity.setBounds(midiControls.removeFromTop(36));
             inspectorTranspose.setBounds(midiControls.removeFromTop(36));
@@ -1022,16 +1010,22 @@ public:
             };
             layoutAudioSlider(clipGainLabel, inspectorGain);
             layoutAudioSlider(fadeInLabel, inspectorFadeIn);
+            layoutRow({ &inCurveLabel, &fadeInCurve }, controls.removeFromTop(36));
             layoutAudioSlider(fadeOutLabel, inspectorFadeOut);
+            layoutRow({ &outCurveLabel, &fadeOutCurve }, controls.removeFromTop(36));
             auto loopRow = controls.removeFromTop(36);
             clipLoop.setBounds(loopRow.removeFromLeft(loopRow.getWidth() / 2).reduced(2));
             inspectorLoopCount.setBounds(loopRow.reduced(2));
+            layoutAudioSlider(pitchLabel, itemPitch);
+            layoutAudioSlider(stretchLabel, itemStretch);
+            layoutAudioSlider(slipLabel, itemSlip);
+            layoutRow({ &itemReverse, &itemPolarity }, controls.removeFromTop(36));
+            itemNormalize.setBounds(controls.removeFromTop(36).reduced(2));
         }
 
         if (panels.mixerOpen)
         {
             arrangement.setBounds(area.removeFromTop(rulerHeight));
-            layoutRow(navigation, arrangement.getBounds().removeFromTop(34).withWidth(headerWidth).translated(0, 28));
             mixerPanel.setBounds(area);
             layoutMixer();
             if (editingPanelArea.isVisible())
@@ -1081,7 +1075,9 @@ public:
             editor->setBounds(editingPanelArea.getLocalBounds());
         }
         arrangement.setBounds(arrangementArea);
-        layoutRow(trackCreationButtons, { 7, 57, headerWidth - 14, 32 });
+        auto header = arrangement.getBounds().withWidth(headerWidth).reduced(7, 0);
+        layoutRow(trackCreationButtons, header.withTrimmedTop(57).withHeight(32));
+        heightButton->setBounds(header.getX() + 70, header.getY() + 14, trackCreationButtons.back()->getWidth() / 2, 28);
         if (drumEditor.isVisible())
         {
             fitDrumViewport(drumViewStart);
@@ -1413,8 +1409,8 @@ public:
             return passed;
         };
         MainGui gui(engine, dir.getChildFile("gui.settings"));
-        if (!check(gui.actionButtons.size() == 12 && std::none_of(gui.actionButtons.begin(), gui.actionButtons.end(),
-                [](const auto& slot) { return slot.button->isEnabled(); }), "three fixed groups without Size and inert initial state"))
+        if (!check(gui.actionButtons.size() == 9 && std::none_of(gui.actionButtons.begin(), gui.actionButtons.end(),
+                [](const auto& slot) { return slot.button->isEnabled(); }), "nine toolbar actions and inert initial state"))
             return false;
 
         gui.setProject(te::createEmptyEdit(engine, project), project);
@@ -1952,6 +1948,10 @@ public:
             return false;
         const auto results = gui.selectedClips();
         for (auto* result : results)
+            if (auto* audio = dynamic_cast<te::AudioClipBase*>(result))
+                if ((result == &clip ? audio->getFadeOut() : audio->getFadeIn()) != te::TimeDuration{})
+                    return false;
+        for (auto* result : results)
             if (result->getName() != clip.getName() || result->isMuted() != clip.isMuted()
                 || result->state.getProperty(midiVelocityProperty) != clip.state.getProperty(midiVelocityProperty)
                 || result->state.getProperty(midiTransposeProperty) != clip.state.getProperty(midiTransposeProperty))
@@ -2139,6 +2139,8 @@ public:
             && testLiveMidiNoteTermination(engine, dir);
     }
 
+    #include "../tests/ClipGlue.inc"
+
     static bool testInspectorLoop(te::Engine& engine)
     {
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -2189,7 +2191,8 @@ public:
             return false;
         auto reopened = te::loadEditFromFile(engine, project);
         auto* restored = reopened ? te::findClipForID(*reopened, midi->itemID) : nullptr;
-        return restored && restored->isLooping() && restored->getPosition().getLength() == pattern * 3;
+        return restored && restored->isLooping() && restored->getPosition().getLength() == pattern * 3
+            && testMidiGlue(gui, *midi);
     }
 
     static bool testInspectorClone(te::Engine& engine)
@@ -2226,8 +2229,10 @@ public:
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.editCursor = start + duration * 2;
         gui.updateControls();
-        auto& modify = gui.actionGroups[2].buttons;
-        if (modify.size() != 4)
+        auto& modify = gui.modifyButtons;
+        if (modify.size() != 5 || static_cast<ju::TextButton*>(modify[2])->getButtonText() != "SPLIT"
+            || static_cast<ju::TextButton*>(modify[3])->getButtonText() != "TRIM"
+            || static_cast<ju::TextButton*>(modify[4])->getButtonText() != "GLUE")
             return fail(__LINE__);
         auto& cloneButton = *static_cast<ju::TextButton*>(modify[1]);
         if (!cloneButton.isEnabled() || cloneButton.getButtonText() != "CLONE")
@@ -2241,6 +2246,20 @@ public:
         if (cloneButton.getButtonText() != "UNCLONE" || !cloneButton.isEnabled())
             return fail(__LINE__);
         const auto cloneID = clone->itemID;
+        checkpoint("protect a MIDI child against direct and propagated edits");
+        gui.itemLock.onClick();
+        if (!clipLock::locked(*clone) || gui.canDispatch(UniversalAction::cut)
+            || gui.canDispatch(UniversalAction::remove) || !gui.canDispatch(UniversalAction::duplicate)
+            || !gui.canDispatch(UniversalAction::clone)
+            || !gui.movePlan({ source.get(), clone }, 0, duration).empty()
+            || !gui.resizeClip(*source, false, duration).empty())
+            return fail(__LINE__);
+        const auto notes = source->getSequence().getNotes().size();
+        auto editor = gui.makeDrumEditor(*source);
+        if (!editor.insert({ { {}, 0, 0.25, 60, 100 } }, "Blocked note").empty()
+            || source->getSequence().getNotes().size() != notes)
+            return fail(__LINE__);
+        gui.itemLock.onClick();
         checkpoint("move linked child, Undo and Redo");
         const auto move = gui.movePlan({ clone }, 1, duration);
         if (!gui.applyClipChanges(move, "Move clone") || clone->getTrack() != gui.trackAt(sourceRow + 1)
@@ -2399,6 +2418,70 @@ public:
             && gui.cloneRole(*audio) == CloneRole::parent && gui.cloneRole(*audioChild) == CloneRole::child
             && cloneButton.getButtonText() == "UNCLONE";
         if (!passed)
+            return fail(__LINE__);
+        checkpoint("audio processing, gesture history and persistent lock");
+        const auto originalPosition = audioChild->getPosition();
+        const auto near = [](double a, double b) { return std::abs(a - b) < 1.0e-6; };
+        if (gainForPeak(0.0f) || gainForPeak(0.001f) != 24.0f || gainForPeak(1.0f) != 0.0f)
+            return fail(__LINE__);
+        gui.fadeInCurve.setSelectedId(te::AudioFadeCurve::concave, ju::sendNotificationSync);
+        gui.fadeOutCurve.setSelectedId(te::AudioFadeCurve::convex, ju::sendNotificationSync);
+        gui.inspectorFadeIn.setValue(0.004, ju::sendNotificationSync);
+        auto* parentAudio = dynamic_cast<te::AudioClipBase*>(audio);
+        if (!parentAudio || parentAudio->getFadeInType() != te::AudioFadeCurve::concave
+            || parentAudio->getFadeOutType() != te::AudioFadeCurve::convex
+            || !near(audioChild->getFadeIn().inSeconds(), 0.004))
+            return fail(__LINE__);
+        gui.itemPitch.setValue(2.5, ju::sendNotificationSync);
+        gui.itemStretch.onDragStart();
+        gui.itemStretch.setValue(50, ju::sendNotificationSync);
+        gui.itemStretch.setValue(150, ju::sendNotificationSync);
+        gui.itemStretch.onDragEnd();
+        if (!near(audioChild->getPosition().getLength().inSeconds(), 0.15)
+            || audioChild->getPosition().getStart() != originalPosition.getStart()
+            || audio->getPosition().getStart() != start)
+            return fail(__LINE__);
+        gui.useHistory(false);
+        if (!near(audioChild->getSpeedRatio(), 1) || !near(audioChild->getPitchChange(), 2.5))
+            return fail(__LINE__);
+        gui.useHistory(true);
+        gui.itemSlip.setValue(500, ju::sendNotificationSync);
+        if (!near(slipSeconds(*audioChild), 0))
+            return fail(__LINE__);
+        // A trimmed 40 ms pattern inside a 100 ms file has 60 ms of travel.
+        for (auto* member : gui.cloneMembers(*audioChild))
+        {
+            const auto left = member->getPosition().getStart();
+            member->setPosition({ { left, left + te::TimeDuration::fromSeconds(0.06) },
+                                  te::TimeDuration::fromSeconds(0.03) });
+        }
+        gui.updateControls();
+        const auto fixed = audioChild->getPosition().time;
+        gui.itemSlip.setValue(-500, ju::sendNotificationSync);
+        if (!near(sourceStart(*audioChild), 0))
+            return fail(__LINE__);
+        gui.itemSlip.setValue(500, ju::sendNotificationSync);
+        if (!near(sourceStart(*audioChild), 0.06) || audioChild->getPosition().time != fixed)
+            return fail(__LINE__);
+        gui.itemReverse.onClick();
+        gui.itemPolarity.onClick();
+        gui.itemNormalize.onClick();
+        gui.itemLock.onClick();
+        const auto childID = audioChild->itemID;
+        selectClip(*audio);
+        gui.clipMute.onClick();
+        if (audioChild->isMuted() || gui.inspectorGain.isEnabled() || gui.fadeInCurve.isEnabled()
+            || gui.fadeOutCurve.isEnabled() || !gui.save())
+            return fail(__LINE__);
+        auto saved = te::loadEditFromFile(engine, project);
+        auto* restoredAudio = saved ? dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*saved, childID)) : nullptr;
+        if (!restoredAudio || !clipLock::locked(*restoredAudio) || !restoredAudio->getIsReversed()
+            || restoredAudio->getFadeInType() != te::AudioFadeCurve::concave
+            || restoredAudio->getFadeOutType() != te::AudioFadeCurve::convex
+            || !inverted(*restoredAudio) || !near(restoredAudio->getSpeedRatio(), 2.0 / 3.0)
+            || restoredAudio->getTimeStretchMode() != te::TimeStretcher::soundtouchBetter
+            || !near(restoredAudio->getPitchChange(), 2.5) || !near(slipSeconds(*restoredAudio), -0.04)
+            || std::abs(restoredAudio->getGainDB() - 16.478f) > 0.01f)
             return fail(__LINE__);
         checkpoint("checks passed, releasing test fixtures");
         return true;
@@ -3223,7 +3306,9 @@ public:
         gui.addTrack(false);
         auto* track = gui.actionTrack();
         const auto start = te::TimePosition::fromSeconds(0.1);
-        if (!track || !writeTestWave(source) || !insertAudio(*track, source, start) || !insertAudio(*track, source, start))
+        auto init = [&gui](auto& audio) { gui.initialiseFades(audio); };
+        if (!track || !writeTestWave(source, 13230) || !insertAudio(*track, source, start, init)
+            || !insertAudio(*track, source, start, init))
             return fail(__LINE__);
 
         auto clips = track->getClips();
@@ -3249,17 +3334,66 @@ public:
             formats.registerBasicFormats();
             std::unique_ptr<ju::AudioFormatReader> reader(formats.createReaderFor(file));
             if (!reader || reader->lengthInSamples > 100000)
-                return 0.0f;
+                return -1.0f;
             ju::AudioBuffer<float> data(2, static_cast<int>(reader->lengthInSamples));
             if (!reader->read(&data, 0, data.getNumSamples(), 0, true, true))
-                return 0.0f;
+                return -1.0f;
             return data.getMagnitude(0, data.getNumSamples());
         };
         const auto summed = peak(summedFile);
         const auto single = peak(singleFile);
         if (single <= 0.02f || std::abs(summed / single - 2.0f) >= 0.12f)
             return fail(__LINE__);
-        return testSplitAndTrim(gui, *restoredTrack->getClips().getFirst());
+        auto* left = dynamic_cast<te::AudioClipBase*>(restoredTrack->getClips()[0]);
+        auto* right = dynamic_cast<te::AudioClipBase*>(restoredTrack->getClips()[1]);
+        const auto ms = [](double n) { return te::TimeDuration::fromSeconds(n / 1000); };
+        const auto near = [](auto a, auto b) { return std::abs((a - b).inSeconds()) < 1e-8; };
+        if (!left || !right || !near(left->getFadeOut(), ms(5)) || !near(right->getFadeIn(), ms(5))
+            || left->getFadeInType() != te::AudioFadeCurve::sCurve
+            || right->getFadeOutType() != te::AudioFadeCurve::sCurve)
+            return fail(__LINE__);
+
+        // Identical files at unity must null when just one clip is inverted.
+        right->setMuted(false);
+        const auto nullFile = dir.getChildFile("polarity-null.wav");
+        if (!setInverted(*right, true))
+            return fail(__LINE__);
+        gui.edit->restartPlayback();
+        if (!exportWave(*gui.edit, nullFile))
+            return fail(__LINE__);
+        const auto residual = peak(nullFile);
+        if (residual < 0 || residual > single * 0.001f || !setInverted(*right, false))
+            return fail(__LINE__);
+
+        auto move = [&](double delta) {
+            return gui.applyClipChanges(gui.movePlan({ right }, 0, ms(delta)), "Move audio");
+        };
+        if (!move(250) || !near(left->getFadeOut(), ms(5)) || !near(right->getFadeIn(), ms(5)))
+            return fail(__LINE__);
+        gui.settings.setValue("autoCrossfade", true);
+        if (!move(20) || !near(left->getFadeOut(), ms(30)) || !near(right->getFadeIn(), ms(30))
+            || left->getFadeOutType() != te::AudioFadeCurve::convex
+            || right->getFadeInType() != te::AudioFadeCurve::convex)
+            return fail(__LINE__);
+        gui.useHistory(false);
+        if (!near(left->getFadeOut(), ms(5)) || !near(right->getFadeIn(), ms(5))
+            || !near(right->getPosition().getStart() - start, ms(250)))
+            return fail(__LINE__);
+        gui.useHistory(true);
+        if (!near(left->getFadeOut(), ms(30)) || !near(right->getFadeIn(), ms(30)))
+            return fail(__LINE__);
+        gui.settings.setValue("equalGain", true);
+        if (!gui.applyClipChanges(gui.resizeClip(*left, false, ms(-10)), "Resize audio")
+            || !near(left->getFadeOut(), ms(20)) || !near(right->getFadeIn(), ms(20))
+            || left->getFadeOutType() != te::AudioFadeCurve::linear
+            || right->getFadeInType() != te::AudioFadeCurve::linear)
+            return fail(__LINE__);
+        left->state.setProperty(clipLock::property, true, nullptr);
+        if (!move(5) || !near(left->getFadeOut(), ms(20)) || !near(right->getFadeIn(), ms(20)))
+            return fail(__LINE__);
+        left->state.removeProperty(clipLock::property, nullptr);
+        gui.settings.setValue("autoCrossfade", false);
+        return testSplitAndTrim(gui, *restoredTrack->getClips().getFirst()) && testAudioGlue(gui, source);
     }
 
     static bool testClipPlacementAndMinimum(MainGui& gui, te::Engine& engine, const ju::File& project,
@@ -3844,7 +3978,15 @@ private:
                     std::fprintf(stderr, "TC1 audio clip count %d, expected %d\n", clips.size(), clipCount + 1);
                     return false;
                 }
-                const auto recorded = clips.getLast()->getPosition().time;
+                auto* capture = dynamic_cast<te::AudioClipBase*>(clips.getLast());
+                if (!capture || capture->getFadeInType() != te::AudioFadeCurve::sCurve
+                    || capture->getFadeOutType() != te::AudioFadeCurve::sCurve)
+                    return false;
+                const auto recorded = capture->getPosition().time;
+                const auto edge = std::min(0.005, recorded.getLength().inSeconds() / 2);
+                if (std::abs(capture->getFadeIn().inSeconds() - edge) > 1e-8
+                    || std::abs(capture->getFadeOut().inSeconds() - edge) > 1e-8)
+                    return false;
                 const double expectedStart = punch ? loop->getStart().inSeconds() : start;
                 if (std::abs(recorded.getStart().inSeconds() - expectedStart) > blockSeconds
                     || (punch && std::abs((recorded.getEnd() - loop->getEnd()).inSeconds()) > blockSeconds))
@@ -3875,8 +4017,163 @@ private:
                 || !verifyStart(true, bars % 2 != 0, bars, 0.25, punchWindow, true))
                 return false;
 
+        // Exercise the native writer with indexed, nonzero input. Compare
+        // the reopened file against the device clock independently of clip trim.
+        const auto punchCase = [&](double cursor, double in, double out, double run,
+                                   double adjustmentMs, bool rolling, bool checkEdits) {
+            const auto fail = [&](int line) {
+                std::fprintf(stderr, "B4 Punch failure at %d, %.0f Hz, cursor %.3f, window %.3f-%.3f\n",
+                             line, rate, cursor, in, out);
+                return false;
+            };
+            auto* route = findInput();
+            auto* device = route ? dynamic_cast<te::WaveInputDevice*>(&route->getInputDevice()) : nullptr;
+            if (!device)
+                return fail(__LINE__);
+            const auto originalAdjustment = device->getRecordAdjustmentMs();
+            const ju::ScopeGuard restoreAdjustment { [&] { device->setRecordAdjustmentMs(originalAdjustment); } };
+            device->setRecordAdjustmentMs(adjustmentMs);
+            gui.settings.setValue("countInEnabled", false);
+            gui.settings.setValue("metronomeEnabled", false);
+            gui.applyMetronomeSettings();
+            gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(in), te::TimePosition::fromSeconds(out) };
+            gui.seek(cursor, false);
+            const auto before = first.getClips().size();
+            if (rolling)
+            {
+                // The GUI only accepts Record while stopped. Exercise Tracktion's
+                // rolling entry point with the same selection used by gui.record().
+                transport.setLoopRange(*gui.timeSelection);
+                gui.play();
+                for (int i = 0; i < 4; ++i)
+                    processBlock();
+                const auto* playback = transport.getCurrentPlaybackContext();
+                if (!playback || !playback->isPlaying() || playback->getPosition().inSeconds() <= cursor
+                    || transport.isRecording())
+                    return fail(__LINE__);
+                transport.record(false);
+            }
+            else
+                gui.record();
+            const auto* context = transport.getCurrentPlaybackContext();
+            if (!context || !transport.isRecording())
+                return fail(__LINE__);
+            const auto frame = [rate](double seconds) { return std::llround(seconds * rate); };
+            const auto signal = [](long long index) {
+                return 0.125f + static_cast<float>((index * 137 + index / 4093) % 4093) / 8192.0f;
+            };
+            const auto delay = frame(adjustmentMs / 1000.0) + manager.getRecordAdjustmentSamples()
+                               + context->getLatencySamples();
+            const auto initial = frame(manager.getCurrentStreamTime());
+            const auto blocks = static_cast<int>(std::ceil(run * rate / frames));
+            for (int i = 0; i < blocks; ++i)
+            {
+                for (int n = 0; n < frames; ++n)
+                    for (int ch = 0; ch < 2; ++ch)
+                        block.setSample(ch, n, signal(initial + i * frames + n));
+                midi.clear();
+                host.processBlock(block, midi);
+            }
+            const auto now = manager.getCurrentStreamTime();
+            const auto timeline = frame(context->globalStreamTimeToEditTimeUnlooped(now).inSeconds());
+            const auto shift = frame(now) - timeline + delay;
+            const auto fileStart = std::max({ frame(in - 0.5), frame(cursor), initial - shift });
+            const auto fileEnd = std::min(frame(out + 0.5), frame(now) - shift);
+            const auto left = std::max(frame(in), fileStart);
+            const auto right = std::min({ frame(out), fileEnd, frame(context->getUnloopedPosition().inSeconds()) });
+            if (!transport.isPlaying() || !transport.isRecording() || timeline < frame(cursor + run) - frames)
+                return fail(__LINE__);
+            gui.stop();
+            if (frame(transport.getPosition().inSeconds()) != frame(cursor))
+                return fail(__LINE__);
+            if (right <= left)
+                return first.getClips().size() == before || fail(__LINE__);
+
+            auto* wave = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
+            if (!wave || first.getClips().size() != before + 1)
+                return fail(__LINE__);
+            if (slipSeconds(*wave) != 0)
+                return fail(__LINE__);
+            const auto actualLeft = frame(wave->getPosition().getStart().inSeconds());
+            const auto actualRight = frame(wave->getPosition().getEnd().inSeconds());
+            const auto actualOffset = frame(sourceStart(*wave));
+            if (actualLeft != left || actualRight != right || actualOffset != left - fileStart)
+            {
+                std::fprintf(stderr, "Punch frames [%lld, %lld) offset %lld, expected [%lld, %lld) offset %lld\n",
+                             actualLeft, actualRight, actualOffset, left, right, left - fileStart);
+                return fail(__LINE__);
+            }
+            std::unique_ptr<ju::AudioFormatReader> reader(gui.arrangement.formats.createReaderFor(wave->getOriginalFile()));
+            if (!reader || reader->lengthInSamples != fileEnd - fileStart || reader->sampleRate != rate)
+                return fail(__LINE__);
+            ju::AudioBuffer<float> samples(1, static_cast<int>(reader->lengthInSamples));
+            if (!reader->read(&samples, 0, samples.getNumSamples(), 0, true, false))
+                return fail(__LINE__);
+            for (int n = 0; n < samples.getNumSamples(); ++n)
+                if (std::abs(samples.getSample(0, n) - signal(fileStart + shift + n)) > 0.0001f)
+                {
+                    std::fprintf(stderr, "Punch discontinuity at file frame %d, expected input frame %lld\n",
+                                 n, fileStart + shift + n);
+                    return fail(__LINE__);
+                }
+
+            const auto fixed = wave->getPosition().time;
+            gui.slipAudio(*wave, -0.5);
+            if (frame(sourceStart(*wave)) != 0 || wave->getPosition().time != fixed)
+                return fail(__LINE__);
+            gui.slipAudio(*wave, 0.5);
+            if (frame(sourceStart(*wave)) != fileEnd - fileStart - (right - left) || wave->getPosition().time != fixed)
+                return fail(__LINE__);
+            gui.slipAudio(*wave, 0);
+            if (checkEdits)
+            {
+                const auto margin = te::TimeDuration::fromSeconds(0.5);
+                if (left - fileStart != frame(0.5) || fileEnd - right != frame(0.5)
+                    || !gui.applyClipChanges(gui.resizeClip(*wave, true, -margin), "Recover lead")
+                    || !gui.applyClipChanges(gui.resizeClip(*wave, false, margin), "Recover tail"))
+                    return fail(__LINE__);
+                auto& undo = routeEdit->getUndoManager();
+                undo.beginNewTransaction();
+                if (!undo.undo() || frame(wave->getPosition().getEnd().inSeconds()) != right
+                    || !undo.redo() || frame(wave->getPosition().getEnd().inSeconds()) != fileEnd
+                    || !undo.undo() || !undo.undo() || wave->getPosition().time != fixed || !gui.save())
+                    return fail(__LINE__);
+                auto reopened = te::loadEditFromFile(engine, path);
+                auto* saved = reopened ? dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*reopened, wave->itemID)) : nullptr;
+                if (!saved || frame(sourceStart(*saved)) != frame(0.5) || slipSeconds(*saved) != 0
+                    || frame(saved->getSourceLength().inSeconds()) != fileEnd - fileStart)
+                    return fail(__LINE__);
+            }
+            wave->removeFromParent();
+            return true;
+        };
+        if (!punchCase(0.1, 0.81, 1.01, 3.0, 350, false, true)
+            || !punchCase(0.1, 0.91, 1.41, 2.2, -30, true, false)
+            || !punchCase(0.0, 0.15, 0.21, 1.0, -30, false, false)
+            || !punchCase(0.7, 0.81, 1.51, 1.0, 10, false, false)
+            || !punchCase(0.9, 0.81, 1.51, 0.3, 10, false, false)
+            || !punchCase(0.4, 0.81, 1.51, 0.25, 0, false, false)
+            || !punchCase(1.9, 0.81, 1.51, 0.4, 0, false, false))
+            return false;
+
         routeEdit->recordingPunchInOut = false;
         gui.timeSelection.reset();
+        // Confirm that the normal Loop recorder stays active across a wrap.
+        transport.setLoopRange({ te::TimePosition::fromSeconds(0.2), te::TimePosition::fromSeconds(2.3) });
+        transport.looping = true;
+        gui.record();
+        const auto* loopContext = transport.getCurrentPlaybackContext();
+        if (!loopContext || !transport.isRecording())
+            return false;
+        for (int n = 0; n < static_cast<int>(2.4 * rate / frames); ++n)
+            processBlock();
+        const bool loopRecorded = transport.isRecording() && loopContext->getPosition().inSeconds() < 0.6
+            && loopContext->getUnloopedPosition().inSeconds() > 2.4;
+        transport.stop(true, false);
+        transport.looping = false;
+        if (!loopRecorded)
+            return false;
+
         gui.addTrack(true);
         auto* midiTrack = gui.actionTrack();
         const auto inputsForMidi = routeEdit->getAllInputDevices();
@@ -3926,7 +4223,41 @@ private:
             return false;
         gui.stop();
         processBlock();
-        return !gui.countInPending() && !transport.isPlaying() && !transport.isRecording();
+        if (gui.countInPending() || transport.isPlaying() || transport.isRecording())
+            return false;
+
+        // Same transport, different recording ranges. MIDI must still filter
+        // both outside notes while audio keeps both handles.
+        gui.settings.setValue("countInEnabled", false);
+        gui.applyMetronomeSettings();
+        gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(2.8), te::TimePosition::fromSeconds(3.4) };
+        routeEdit->recordingPunchInOut = true;
+        gui.seek(2.1, false);
+        gui.record();
+        const auto* mixed = transport.getCurrentPlaybackContext();
+        if (!mixed || !transport.isRecording())
+            return false;
+        const auto advance = [&](double target) {
+            for (int n = 0; n < 2000 && mixed->getPosition().inSeconds() < target; ++n)
+                processBlock();
+        };
+        processBlock();
+        for (int i = 0; i < 3; ++i)
+        {
+            advance(2.5 + i * 0.6);
+            sendNote(70 + i, true);
+            processBlock();
+            sendNote(70 + i, false);
+        }
+        advance(4.2);
+        gui.stop();
+        auto* audio = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
+        auto* punched = dynamic_cast<te::MidiClip*>(midiTrack->getClips().getLast());
+        if (!audio || !punched || std::abs(sourceStart(*audio) - 0.5) > 1.0e-8
+            || std::abs(audio->getSourceLength().inSeconds() - 1.6) > 1.0e-8)
+            return false;
+        const auto& punchedNotes = punched->getSequence().getNotes();
+        return punchedNotes.size() == 1 && punchedNotes[0]->getNoteNumber() == 71;
     }
 
     ju::TextButton& button(std::vector<ju::Component*>& row, const ju::String& label,
@@ -3943,18 +4274,12 @@ private:
         return control;
     }
 
-    void addActionGroup(size_t index, const ju::String& title, uint32_t colour,
+    void addActionGroup(std::vector<ju::Component*>& row, uint32_t colour,
                         std::initializer_list<std::pair<const char*, UniversalAction>> actions)
     {
-        auto& group = actionGroups[index];
-        group.frame.setText(title);
-        group.frame.setColour(ju::GroupComponent::outlineColourId, ju::Colour(0xff56616a));
-        group.frame.setColour(ju::GroupComponent::textColourId, ju::Colours::white);
-        group.frame.setInterceptsMouseClicks(false, false);
-        addAndMakeVisible(group.frame);
         for (const auto& [label, action] : actions)
         {
-            auto& control = button(group.buttons, ju::String::fromUTF8(label), {}, colour);
+            auto& control = button(row, ju::String::fromUTF8(label), {}, colour);
             control.setWantsKeyboardFocus(false);
             control.onClick = [this, action] { dispatchAction(action); };
             actionButtons.push_back({ &control, action, ju::Colour(colour) });
@@ -3972,6 +4297,10 @@ private:
             control->setBounds(bounds.removeFromLeft(buttonSize + 4).withSizeKeepingCentre(buttonSize, buttonSize));
         bounds.removeFromLeft(8);
 
+        auto history = bounds.removeFromRight(bounds.getWidth() / 5);
+        layoutRow(historyButtons, history.removeFromTop(42));
+        historySummary.setBounds(history.reduced(2));
+        bounds.removeFromRight(8);
         auto display = bounds.removeFromLeft(bounds.getWidth() * 2 / 5);
         position.setBounds(display.removeFromTop(42).reduced(2));
         layoutRow(metronomeControls, display);
@@ -4001,22 +4330,14 @@ private:
         return snapBar;
     }
 
+    bool inspectorVisible() const { return panels.mixerOpen ? busInspectorOpen : panels.inspectorOpen; }
+
     void layoutNavigation(ju::Rectangle<int> bounds)
     {
         heightButton->setVisible(!panels.mixerOpen);
-        inspectorButton->setVisible(!panels.mixerOpen);
-        autoRecButton.setVisible(panels.mixerOpen);
-        if (panels.mixerOpen)
-        {
-            mixerButton->setBounds(bounds.removeFromRight(96).reduced(2));
-            autoRecButton.setBounds(bounds.removeFromRight(104).reduced(2));
-            layoutRow(historyButtons, bounds.removeFromLeft(168));
-            historySummary.setBounds(bounds.removeFromLeft(220).reduced(2));
-            return;
-        }
-        heightButton->setBounds(bounds.removeFromLeft(headerWidth));
+        mixerButton->setBounds(bounds.removeFromLeft(headerWidth));
+        mixerButton->setButtonText(panels.mixerOpen ? "MIXER" : "ARRANGE");
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
-        mixerButton->setBounds(bounds.removeFromRight(88).reduced(2));
         layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(220, bounds.getWidth()), bounds.getHeight()));
     }
 
@@ -4167,6 +4488,7 @@ private:
                 add({ devices, monitoringReport });
                 addVmiPortMenu(menu, true);
                 addVmiPortMenu(menu, false);
+                menu.addItem("Audio Clip Fades…", [this] { showClipFadeSettings(); });
                 menu.addItem("Metronome & Count-in…", [this] { showMetronomeSettings(); });
                 menu.addItem("SimpleDAW Resource Root…", [this] { chooseResourceRoot(); });
                 menu.addItem("Refresh Drum Library", [this] { if (ensureResourceDirectories()) refreshDrumLibrary(); });
@@ -4253,7 +4575,8 @@ private:
                 || incompatiblePlacement(UniversalAction::paste).isNotEmpty()); break;
             case deleteItem: info.setActive(canDispatch(UniversalAction::remove) || canClearTimeSelection()); break;
             case locateFile:
-                info.setActive(stopped && activeEditingArea() == EditingArea::timeline && missingWave(selectedClip()));
+                info.setActive(stopped && activeEditingArea() == EditingArea::timeline && missingWave(selectedClip())
+                    && familyWritable(*selectedClip()));
                 break;
             case audioTrack: case midiTrack: info.setActive(editingStopped() && canAddTrack()); break;
             case importMidiFile: info.setActive(stopped && track); break;
@@ -4403,6 +4726,8 @@ private:
                 auto* wave = missingWave(te::findClipForID(*edit, id));
                 if (!wave)
                     return;
+                if (!familyWritable(*wave))
+                    return;
                 const te::AudioFile replacement(engine, file);
                 if (!replacement.isValid() || replacement.getLength() <= 0.0)
                     return report("Choose a readable audio file");
@@ -4426,7 +4751,7 @@ private:
         return actionSelection.activeArea(
             panels.mixerOpen ? effectsEditor.isVisible() && isBusEffectsEditor()
                              : effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible(),
-            panels.inspectorOpen || panels.mixerOpen);
+            inspectorVisible());
     }
 
     bool editingStopped() const
@@ -4921,7 +5246,7 @@ private:
         if (!edit || edit->getTransport().isRecording() || inspectorContext != EditingArea::timeline)
             return;
         auto* clip = dynamic_cast<te::MidiClip*>(selectedClip());
-        if (!clip || static_cast<int>(clip->state.getProperty(property, defaultValue)) == value)
+        if (!clip || !familyWritable(*clip) || static_cast<int>(clip->state.getProperty(property, defaultValue)) == value)
             return;
         auto& undo = edit->getUndoManager();
         beginParameterChange(property == midiVelocityProperty ? inspectorVelocity : inspectorTranspose, transaction);
@@ -4940,7 +5265,7 @@ private:
     void setInspectorFade(bool fadeIn)
     {
         auto* clip = inspectedAudioClip();
-        if (!editingStopped() || !clip || clip->isLooping())
+        if (!editingStopped() || !clip || !familyWritable(*clip) || clip->isLooping())
             return;
         const auto opposite = fadeIn ? clip->getFadeOut() : clip->getFadeIn();
         const auto remaining = std::max(0.0, (clip->getPosition().getLength() - opposite).inSeconds());
@@ -4953,15 +5278,9 @@ private:
             if (!audio)
                 continue;
             if (fadeIn)
-            {
-                audio->setFadeInType(te::AudioFadeCurve::linear);
                 audio->setFadeIn(length);
-            }
             else
-            {
-                audio->setFadeOutType(te::AudioFadeCurve::linear);
                 audio->setFadeOut(length);
-            }
         }
         updateControls();
     }
@@ -4992,6 +5311,14 @@ private:
         });
         return members;
     }
+
+    bool familyWritable(te::Clip& clip) const
+    {
+        return clipLock::writable(cloneMembers(clip));
+    }
+
+    #include "ItemInspector.inc"
+    #include "ClipFades.inc"
 
     CloneRole cloneRole(te::Clip& clip) const
     {
@@ -5026,6 +5353,8 @@ private:
     void setClipShade(te::Clip& clip, int choice)
     {
         const auto members = cloneMembers(clip);
+        if (!clipLock::writable(members))
+            return;
         const auto& property = members.size() > 1 ? clipColourProperty : clipShadeProperty;
         const auto colour = inspectedClipColour(clip);
         const auto shade = choice == 1 ? colour.darker(0.35f) : colour.brighter(0.35f);
@@ -5079,12 +5408,17 @@ private:
         arrangement.repaint();
     }
 
+    bool canUnclone(te::Clip& clip) const
+    {
+        return cloneRole(clip) == CloneRole::child && familyWritable(clip);
+    }
+
     void uncloneClip(te::Clip* clip)
     {
         if (!clip)
             return;
         const auto members = cloneMembers(*clip);
-        if (members.size() > 1)
+        if (members.size() > 1 && clipLock::writable(members))
         {
             auto& undo = edit->getUndoManager();
             undo.beginNewTransaction("Unclone clip");
@@ -5204,6 +5538,8 @@ private:
     std::vector<ClipChange> movePlan(const std::vector<te::Clip*>& clips, int rowDelta,
                                      te::TimeDuration delta, ju::String* reason = nullptr, bool skipDrumLanes = false) const
     {
+        if (!clipLock::writable(clips))
+            return {};
         auto tracks = visibleTracks();
         if (skipDrumLanes)
             tracks.removeIf([](auto* track) { return drumMaster::isLane(*track); });
@@ -5265,9 +5601,17 @@ private:
 
     bool applyClipChanges(const std::vector<ClipChange>& changes, const ju::String& transaction)
     {
-        if (changes.empty())
+        if (changes.empty() || std::any_of(changes.begin(), changes.end(), [](const auto& change) {
+                return clipLock::locked(*change.clip);
+            }))
             return false;
         auto& history = edit->getUndoManager();
+        std::vector<te::EditItemID> changedAudio;
+        if (settings.getBoolValue("autoCrossfade", false))
+            for (const auto& change : changes)
+                if (dynamic_cast<te::AudioClipBase*>(change.clip))
+                    changedAudio.push_back(change.clip->itemID);
+        const auto before = crossingEdges(changedAudio);
         history.beginNewTransaction(transaction);
         for (const auto& change : changes)
         {
@@ -5306,6 +5650,8 @@ private:
             if (clip->getPosition() != change.position)
                 clip->setPosition(change.position);
         }
+        if (!changedAudio.empty())
+            adjustCrossfades(before, crossingEdges(changedAudio));
         edit->restartPlayback();
         return true;
     }
@@ -5344,7 +5690,7 @@ private:
     {
         auto* clip = &target;
         auto* source = dynamic_cast<te::AudioTrack*>(clip->getTrack());
-        if (!ordinaryClip(*clip) || !source || source->isFrozen(te::Track::anyFreeze)
+        if (!familyWritable(target) || !ordinaryClip(*clip) || !source || source->isFrozen(te::Track::anyFreeze)
             || (clip->isLooping() && !canControlLoop(*clip)) || clip->getNumTakes(true) > 1)
             return {};
 
@@ -5868,6 +6214,8 @@ private:
         return pianoRoll.isVisible() && activeEditingArea() == EditingArea::window;
     }
 
+    #include "ClipGlue.inc"
+
     bool canDispatch(UniversalAction action) const
     {
         using Action = UniversalAction;
@@ -5891,7 +6239,8 @@ private:
             if (action == Action::copy)
                 return actionTrack() && !drumMaster::isDrum(*actionTrack());
             if (action == Action::remove)
-                return actionTrack() && !drumMaster::isMaster(*actionTrack());
+                return actionTrack() && !drumMaster::isMaster(*actionTrack())
+                    && clipLock::writable(actionTrack()->getClips());
             if (action == Action::paste)
                 return canPasteTrack();
             return (action == Action::up || action == Action::down) && trackMoveNeighbor(action);
@@ -5903,17 +6252,21 @@ private:
         if (action == Action::split || action == Action::trim)
             return modifyRange(action).has_value();
         const auto clips = selectedClips();
+        if (action == Action::glue)
+            return canGlue(clips);
         if (action == Action::duplicate || action == Action::clone)
         {
             if (clips.size() != 1 || !ordinaryClip(*clips.front()))
                 return false;
             auto& clip = *clips.front();
-            if (action == Action::clone && cloneRole(clip) == CloneRole::child)
+            if (action == Action::clone && canUnclone(clip))
                 return true;
             auto* track = dynamic_cast<te::AudioTrack*>(clip.getTrack());
             return editCursor >= te::TimePosition{} && editCursor < te::Edit::getMaximumEditEnd()
                 && destinationAvailable(track, 1);
         }
+        if ((action == Action::remove || action == Action::cut) && !clipLock::writable(clips))
+            return false;
         if (action == Action::remove)
             return !clips.empty();
         if (action == Action::copy || action == Action::cut)
@@ -5981,7 +6334,7 @@ private:
     {
         auto* clip = selectedClip();
         auto* track = clip ? dynamic_cast<te::AudioTrack*>(clip->getTrack()) : nullptr;
-        if (!clip || !ordinaryClip(*clip) || cloneMembers(*clip).size() > 1
+        if (!clip || clipLock::locked(*clip) || !ordinaryClip(*clip) || cloneMembers(*clip).size() > 1
             || !destinationAvailable(track, action == UniversalAction::split ? 1 : 0))
             return {};
         const auto original = clip->getPosition().time;
@@ -6025,7 +6378,7 @@ private:
             if (!tracks)
             {
                 auto* clip = selectedClip();
-                if (action == Action::clone && cloneRole(*clip) == CloneRole::child)
+                if (action == Action::clone && canUnclone(*clip))
                     uncloneClip(clip);
                 else
                     copyTimelineClip(clip, action == Action::clone);
@@ -6054,6 +6407,8 @@ private:
             else
                 pasteClips(pastePlan());
         }
+        else if (action == Action::glue)
+            glueClips(selectedClips());
         else if (action == Action::split || action == Action::trim)
         {
             auto* clip = selectedClip();
@@ -6070,12 +6425,16 @@ private:
             }
             else
             {
+                const bool crossfade = settings.getBoolValue("autoCrossfade", false);
+                const auto before = crossfade ? crossingEdges({ clip->itemID }) : std::vector<FadePair>{};
                 const auto old = clip->getPosition();
                 clip->setPosition({ range, old.getOffset() + (range.getStart() - old.getStart()) });
                 if (auto* audio = dynamic_cast<te::AudioClipBase*>(clip); audio && !audio->isLooping())
                 {
                     audio->setFadeIn(std::min(audio->getFadeIn(), range.getLength()));
                     audio->setFadeOut(std::min(audio->getFadeOut(), range.getLength() - audio->getFadeIn()));
+                    if (crossfade)
+                        adjustCrossfades(before, crossingEdges({ clip->itemID }));
                 }
             }
             history.beginNewTransaction();
@@ -6687,7 +7046,10 @@ private:
             vmiInput.count = 0;
         }
         vmiFeedback.reset();
+        if (edit)
+            edit->getTransport().removeListener(this);
         edit = std::move(next);
+        edit->getTransport().addListener(this);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         std::atomic_store(&edit->simpleDawSoundFontRoot,
                           std::make_shared<const ju::File>(configuredFolder(DefaultFolder::soundFonts)));
@@ -7229,7 +7591,8 @@ private:
     {
         return std::max(1, rowAt(std::max(rulerHeight, arrangement.getHeight() - 1)) - firstRow + 1);
     }
-    double visibleSeconds() const { return ju::jmax(1, arrangement.getWidth() - headerWidth) / pixelsPerSecond; }
+    int timelineLeft() const { return panels.mixerOpen ? 0 : headerWidth; }
+    double visibleSeconds() const { return ju::jmax(1, arrangement.getWidth() - timelineLeft()) / pixelsPerSecond; }
     double totalSeconds() const
     {
         const auto contentEnd = edit ? edit->getLength().inSeconds() : 0.0;
@@ -7311,10 +7674,10 @@ private:
 
     int timeX(te::TimePosition time) const
     {
-        return headerWidth + ju::roundToInt((time.inSeconds() - viewStart) * pixelsPerSecond);
+        return timelineLeft() + ju::roundToInt((time.inSeconds() - viewStart) * pixelsPerSecond);
     }
 
-    double timeAt(int x) const { return viewStart + (x - headerWidth) / pixelsPerSecond; }
+    double timeAt(int x) const { return viewStart + (x - timelineLeft()) / pixelsPerSecond; }
 
     static ju::String elapsed(double seconds, bool milliseconds)
     {
@@ -7743,7 +8106,9 @@ private:
             const auto offset = ju::jlimit(0.0, duration, timeAt(x) - start);
             const auto attack = fadeIn > 0.0 ? std::min(1.0, offset / fadeIn) : 1.0;
             const auto release = fadeOut > 0.0 ? std::min(1.0, (duration - offset) / fadeOut) : 1.0;
-            const auto level = std::min(1.0, gain * attack * release * 0.5);
+            const auto level = std::min(1.0, gain * 0.5
+                * te::AudioFadeCurve::alphaToGainForType(audio.getFadeInType(), static_cast<float>(attack))
+                * te::AudioFadeCurve::alphaToGainForType(audio.getFadeOutType(), static_cast<float>(release)));
             const auto y = static_cast<float>(content.getBottom() - 1 - level * (content.getHeight() - 2));
             if (x == content.getX())
                 envelope.startNewSubPath(static_cast<float>(x), y);
@@ -7791,16 +8156,57 @@ private:
         }
     }
 
+    static ju::File waveformFile(te::AudioClipBase& clip)
+    {
+        if (clip.getAutoTempo() || clip.getWarpTime())
+        {
+            const auto playback = clip.getPlaybackFile().getFile();
+            if (playback.existsAsFile())
+                return playback;
+        }
+        return clip.getOriginalFile();
+    }
+
     void paintAudioWaveform(ju::Graphics& g, te::AudioClipBase& clip, te::ClipPosition position,
                             ju::Rectangle<int> area, const ju::File& file)
     {
         auto& thumb = arrangement.waveform(clip.itemID, file);
+        // Map directly to original samples, even while a reverse proxy is rendering.
+        const auto speed = clip.getSpeedRatio();
+        const auto flip = inverted(clip);
+        const auto draw = [&](ju::Rectangle<int> chunk, double begin, double end) {
+            ju::Graphics::ScopedSaveState save(g);
+            begin *= speed;
+            end *= speed;
+            if (clip.getIsReversed())
+            {
+                const auto length = clip.getSourceLength().inSeconds();
+                g.addTransform(ju::AffineTransform(-1, 0, static_cast<float>(chunk.getX() + chunk.getRight()),
+                                                   0, 1, 0));
+                std::swap(begin, end);
+                begin = length - begin;
+                end = length - end;
+            }
+            if (!flip)
+                return thumb.drawChannels(g, chunk, begin, end, 1.0f);
+
+            // Reflect each channel around its own centre, preserving stereo order.
+            const auto channels = thumb.getNumChannels();
+            for (int i = 0; i < channels; ++i)
+            {
+                ju::Graphics::ScopedSaveState channelState(g);
+                const int top = chunk.getY() + i * chunk.getHeight() / channels;
+                const int bottom = chunk.getY() + (i + 1) * chunk.getHeight() / channels;
+                g.addTransform(ju::AffineTransform(1, 0, 0, 0, -1, static_cast<float>(top + bottom)));
+                thumb.drawChannel(g, chunk.withY(top).withHeight(bottom - top), begin, end, i, 1.0f);
+            }
+        };
         const auto origin = position.getStart().inSeconds();
         const auto offset = position.getOffset().inSeconds();
         if (!clip.isLooping() || clip.beatBasedLooping())
         {
             const auto start = offset + timeAt(area.getX()) - origin;
-            thumb.drawChannels(g, area, start, start + area.getWidth() / pixelsPerSecond, 1.0f);
+            draw(area, start, start + area.getWidth() / pixelsPerSecond);
             return;
         }
         const auto length = clip.getLoopLength().inSeconds();
@@ -7811,8 +8217,7 @@ private:
             const auto width = ju::jlimit(1, area.getRight() - x,
                 ju::roundToInt((length - phase) * pixelsPerSecond));
             const auto chunk = area.withX(x).withWidth(width);
-            thumb.drawChannels(g, chunk, source + phase,
-                source + std::min(length, phase + width / pixelsPerSecond), 1.0f);
+            draw(chunk, source + phase, source + std::min(length, phase + width / pixelsPerSecond));
             x += width;
         }
     }
@@ -7824,16 +8229,15 @@ private:
             te::AudioClipBase* clip;
             te::ClipPosition position;
             ju::AudioThumbnail* thumbnail;
+            bool inverted;
         };
         std::vector<Source> mixed;
         for (auto* item : track.getClips())
             if (auto* audio = dynamic_cast<te::AudioClipBase*>(item); audio && !audio->isMuted())
             {
-                auto file = audio->getPlaybackFile().getFile();
-                if (!file.existsAsFile())
-                    file = audio->getOriginalFile();
+                const auto file = waveformFile(*audio);
                 if (file.existsAsFile())
-                    mixed.push_back({ audio, audio->getPosition(), &arrangement.waveform(audio->itemID, file) });
+                    mixed.push_back({ audio, audio->getPosition(), &arrangement.waveform(audio->itemID, file), inverted(*audio) });
             }
         if (mixed.size() < 2)
             return;
@@ -7867,7 +8271,17 @@ private:
                 if (source.thumbnail->getNumChannels() <= 0)
                     continue;
                 float lo = 0.0f, hi = 0.0f;
+                start *= source.clip->getSpeedRatio();
+                duration *= source.clip->getSpeedRatio();
+                if (source.clip->getIsReversed())
+                    start = source.clip->getSourceLength().inSeconds() - start - duration;
                 source.thumbnail->getApproximateMinMax(start, start + duration, 0, lo, hi);
+                if (source.inverted)
+                {
+                    std::swap(lo, hi);
+                    lo = -lo;
+                    hi = -hi;
+                }
                 const auto attack = source.clip->getFadeIn().inSeconds();
                 const auto release = source.clip->getFadeOut().inSeconds();
                 auto gain = ju::Decibels::decibelsToGain(source.clip->getGainDB());
@@ -7989,9 +8403,7 @@ private:
             g.setColour(colour);
             if (auto* audio = dynamic_cast<te::AudioClipBase*>(&clip); audio && !missing)
             {
-                auto file = audio->getPlaybackFile().getFile();
-                if (!file.existsAsFile())
-                    file = audio->getOriginalFile();
+                const auto file = waveformFile(*audio);
                 if (file.existsAsFile())
                 {
                     if (auto* track = dynamic_cast<te::AudioTrack*>(clip.getTrack()))
@@ -8009,8 +8421,6 @@ private:
                                     hideWaveform(wave->getPosition().time);
                     }
                     paintAudioWaveform(g, *audio, positionInEdit, content, file);
-                    if (height > 44)
-                        paintAudioEnvelope(g, *audio, positionInEdit, content);
                 }
             }
             else if (auto* midi = dynamic_cast<te::MidiClip*>(&clip))
@@ -8076,13 +8486,16 @@ private:
         }
         if (clip.isMuted())
         {
-            const bool wide = title.getWidth() >= 70;
-            auto badge = title.removeFromLeft(wide ? 53 : std::min(16, title.getWidth())).reduced(1);
             g.setColour(ju::Colours::yellow);
-            g.fillRoundedRectangle(badge.toFloat(), 2.0f);
-            g.setColour(ju::Colours::black);
-            g.drawFittedText(wide ? "MUTED" : "M", badge, ju::Justification::centred, 1);
-            g.setColour(ju::Colours::white);
+            g.drawFittedText("M", title.removeFromLeft(15), ju::Justification::centred, 1);
+        }
+        g.setColour(ju::Colours::white);
+        if (clipLock::locked(clip) && title.getWidth() >= 12)
+        {
+            const auto icon = title.removeFromLeft(15).toFloat();
+            const auto x = icon.getCentreX(), y = icon.getCentreY();
+            g.drawRoundedRectangle(x - 3, y - 6, 6, 8, 3, 1.5f);
+            g.fillRoundedRectangle(x - 5, y - 1, 10, 7, 1.5f);
         }
         g.drawFittedText(name, title.reduced(4, 0), ju::Justification::centredLeft, 1);
     }
@@ -8123,8 +8536,8 @@ private:
         g.fillRect(0, 0, width, rulerHeight);
         g.setFont(ju::FontOptions(14.0f, ju::Font::bold));
         g.setColour(ju::Colours::white);
-        g.drawText(panels.mixerOpen ? "TIMELINE" : "TRACKS", 10, 0, headerWidth,
-                   panels.mixerOpen ? 26 : 56, ju::Justification::centredLeft);
+        if (!panels.mixerOpen)
+            g.drawText("TRACKS", 10, 0, 64, 56, ju::Justification::centredLeft);
         if (!edit)
         {
             g.drawText("Choose File > New or Open", area, ju::Justification::centred);
@@ -8137,7 +8550,7 @@ private:
         const auto lastBar = edit->tempoSequence.toBarsAndBeats(end).bars;
         {
             const ju::Graphics::ScopedSaveState state(g);
-            g.reduceClipRegion(area.withTrimmedLeft(headerWidth));
+            g.reduceClipRegion(area.withTrimmedLeft(timelineLeft()));
             g.setFont(ju::FontOptions(13.0f));
             for (int bar = firstBar; bar <= lastBar; ++bar)
             {
@@ -8184,13 +8597,29 @@ private:
             }
             if (!dragPreview)
                 paintMixedWaveform(g, track, y, rowHeight(row), colour);
+
+            // Overlay both envelopes after all clip fills and MIX waveform exclusions.
+            for (auto* clip : track.getClips())
+            {
+                auto* audio = dynamic_cast<te::AudioClipBase*>(clip);
+                const auto target = dragPreview && actionSelection.clips.contains(clip->itemID) ? row + dragRowDelta : row;
+                if (!audio || missingWave(audio) || rowHeight(target) <= 44)
+                    continue;
+                auto pos = audio->getPosition();
+                pos.time = displayedClipRange(*audio);
+                auto content = clipBounds(pos.time, rowTop(target), rowHeight(target)).reduced(1, 2);
+                content.removeFromTop(16);
+                const ju::Graphics::ScopedSaveState overlay(g);
+                if (g.reduceClipRegion(content))
+                    paintAudioEnvelope(g, *audio, pos, content);
+            }
             if (edit->getTransport().isRecording())
                 paintRecording(g, track, y, rowHeight(row), colour);
             g.setColour(ju::Colour(0xff353535));
             g.drawHorizontalLine(y + rowHeight(row) - 1, 0, static_cast<float>(width));
         }
         const ju::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(area.withTrimmedLeft(headerWidth));
+        g.reduceClipRegion(area.withTrimmedLeft(timelineLeft()));
         if (const auto& range = displayedWindow())
         {
             const auto left = timeX(range->getStart());
@@ -8398,17 +8827,17 @@ private:
 
     ju::Rectangle<int> rulerHandle(RulerHandle handle) const
     {
-        const auto width = arrangement.getWidth() - headerWidth;
+        const auto width = arrangement.getWidth() - timelineLeft();
         if (width <= 0 || handle == RulerHandle::none)
             return {};
         const auto right = arrangement.getWidth() - 1;
         if (handle == RulerHandle::cursor)
         {
             const auto x = timeX(editCursor);
-            if (x < headerWidth || x > right)
+            if (x < timelineLeft() || x > right)
                 return {};
             const auto handleWidth = std::min(width, 82);
-            return { std::clamp(x - handleWidth / 2, headerWidth, right + 1 - handleWidth),
+            return { std::clamp(x - handleWidth / 2, timelineLeft(), right + 1 - handleWidth),
                      rulerLabelHeight + 1, handleWidth, rulerHandleHeight };
         }
 
@@ -8416,16 +8845,16 @@ private:
         constexpr int boundaryWidth = 26;
         if (!range || range->isEmpty() || width <= 2 * boundaryWidth)
             return {};
-        const auto left = std::clamp(timeX(range->getStart()), headerWidth, right);
-        const auto end = std::clamp(timeX(range->getEnd()), headerWidth, right);
+        const auto left = std::clamp(timeX(range->getStart()), timelineLeft(), right);
+        const auto end = std::clamp(timeX(range->getEnd()), timelineLeft(), right);
         const auto centreWidth = std::min(112, width - 2 * boundaryWidth);
         const auto centreX = std::clamp(left + (end - left - centreWidth) / 2,
-            headerWidth + boundaryWidth, right + 1 - boundaryWidth - centreWidth);
+            timelineLeft() + boundaryWidth, right + 1 - boundaryWidth - centreWidth);
         const auto y = rulerLabelHeight + rulerHandleHeight + 4;
         if (handle == RulerHandle::centre)
             return { centreX, y, centreWidth, rulerHandleHeight };
         const auto x = handle == RulerHandle::start
-            ? std::clamp(left - boundaryWidth / 2, headerWidth, centreX - boundaryWidth)
+            ? std::clamp(left - boundaryWidth / 2, timelineLeft(), centreX - boundaryWidth)
             : std::clamp(end - boundaryWidth / 2, centreX + centreWidth, right + 1 - boundaryWidth);
         return { x, y, boundaryWidth, rulerHandleHeight };
     }
@@ -8545,11 +8974,11 @@ private:
 
     void arrangementDown(const ju::MouseEvent& event)
     {
-        if (!edit || (panels.mixerOpen && (event.x < headerWidth || event.y >= rulerHeight))
+        if (!edit || (panels.mixerOpen && (event.x < timelineLeft() || event.y >= rulerHeight))
             || (!event.mods.isLeftButtonDown() && !event.mods.isRightButtonDown()))
             return;
         const bool toggle = event.mods.isRightButtonDown();
-        const auto area = event.x < headerWidth ? EditingArea::tracks : EditingArea::timeline;
+        const auto area = event.x < timelineLeft() ? EditingArea::tracks : EditingArea::timeline;
         resetRulerDrag();
         trackDragAnchor = {};
         trackDropIndicator.reset();
@@ -9100,7 +9529,7 @@ private:
         for (auto* control : trackCreationButtons)
             control->setEnabled(editingStopped() && canAddTrack());
         recordButton->setToggleState(recordActive(), ju::dontSendNotification);
-        inspectorButton->setToggleState(panels.inspectorOpen && !panels.mixerOpen, ju::dontSendNotification);
+        inspectorButton->setToggleState(inspectorVisible(), ju::dontSendNotification);
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
         updateTransportAppearance();
         if (edit)
@@ -9124,7 +9553,8 @@ private:
         }
         const auto active = activeEditingArea();
         const bool pianoFocused = pianoRollHasFocus();
-        pianoRoll.refresh(editedMidiClip, !panels.mixerOpen && pianoRoll.isVisible() && editingStopped(), pianoFocused);
+        pianoRoll.refresh(editedMidiClip, !panels.mixerOpen && pianoRoll.isVisible() && editingStopped()
+            && editedMidiClip && familyWritable(*editedMidiClip), pianoFocused);
         const auto playing = edit && edit->getTransport().isPlaying();
         if (!panels.mixerOpen)
             pianoRoll.updatePlayback(playing ? std::optional { edit->getTransport().getPosition() } : std::nullopt,
@@ -9199,12 +9629,13 @@ private:
         const bool canEditInspector = editingStopped() && (channelList || inspectorClip);
         auto* colour = static_cast<ju::Button*>(colourInspectorButtons.front());
         colour->setVisible(inspectorTrack || inspectorClip);
-        colour->setEnabled(canEditInspector);
+        const bool writableItem = !inspectorClip || familyWritable(*inspectorClip);
+        colour->setEnabled(canEditInspector && writableItem);
         if (inspectorTrack || inspectorClip)
             colour->setColour(ju::TextButton::buttonColourId,
                               inspectorTrack ? trackColour(*inspectorTrack) : inspectedClipColour(*inspectorClip));
         inspectorName.setVisible(inspectorTrack || inspectorClip);
-        inspectorName.setEnabled(canEditInspector);
+        inspectorName.setEnabled(canEditInspector && writableItem);
         if (!inspectorName.isBeingEdited())
             inspectorName.setText(description, ju::dontSendNotification);
         for (auto* control : inspectorButtons)
@@ -9367,14 +9798,15 @@ private:
         auto* midi = dynamic_cast<te::MidiClip*>(inspectorClip);
         const auto syncMidi = [&](ju::Slider& slider, const ju::Identifier& property, int defaultValue) {
             slider.setVisible(midi != nullptr);
-            slider.setEnabled(liveInspector);
+            slider.setEnabled(liveInspector && writableItem);
             if (midi && !slider.isMouseButtonDown())
                 slider.setValue(static_cast<int>(midi->state.getProperty(property, defaultValue)), ju::dontSendNotification);
         };
         syncMidi(inspectorVelocity, midiVelocityProperty, 100);
         syncMidi(inspectorTranspose, midiTransposeProperty, 0);
+        syncItemInspector(inspectorClip, canEditInspector && writableItem);
         clipMute.setVisible(inspectorClip != nullptr);
-        clipMute.setEnabled(liveInspector && inspectorClip);
+        clipMute.setEnabled(liveInspector && inspectorClip && writableItem);
         const bool mutedClip = inspectorClip && inspectorClip->isMuted();
         clipMute.setToggleState(mutedClip, ju::dontSendNotification);
         clipMute.setButtonText(mutedClip ? "CLIP MUTED" : "CLIP MUTE");
@@ -9383,14 +9815,23 @@ private:
             label->setVisible(audio != nullptr);
         for (auto* slider : { &inspectorGain, &inspectorFadeIn, &inspectorFadeOut })
             slider->setVisible(audio != nullptr);
+        for (auto* control : { &fadeInCurve, &fadeOutCurve })
+        {
+            control->setVisible(audio != nullptr);
+            control->setEnabled(audio && canEditInspector && writableItem && !audio->isLooping());
+        }
+        inCurveLabel.setVisible(audio != nullptr);
+        outCurveLabel.setVisible(audio != nullptr);
         if (audio)
         {
-            inspectorGain.setEnabled(liveInspector);
+            fadeInCurve.setSelectedId(audio->getFadeInType(), ju::dontSendNotification);
+            fadeOutCurve.setSelectedId(audio->getFadeOutType(), ju::dontSendNotification);
+            inspectorGain.setEnabled(liveInspector && writableItem);
             if (!inspectorGain.isMouseButtonDown())
                 inspectorGain.setValue(audio->getGainDB(), ju::dontSendNotification);
             const auto duration = audio->getPosition().getLength().inSeconds();
             const auto syncFade = [&](ju::Slider& slider, te::TimeDuration fade, te::TimeDuration opposite) {
-                slider.setEnabled(canEditInspector && !audio->isLooping());
+                slider.setEnabled(canEditInspector && writableItem && !audio->isLooping());
                 if (!slider.isMouseButtonDown())
                 {
                     slider.setRange(0, std::max(0.001, duration - opposite.inSeconds()), 0.001);
@@ -9413,7 +9854,7 @@ private:
             if (slot.action == UniversalAction::clone)
             {
                 auto* clip = selectedClip();
-                slot.button->setButtonText(clip && cloneRole(*clip) == CloneRole::child ? "UNCLONE" : "CLONE");
+                slot.button->setButtonText(clip && canUnclone(*clip) ? "UNCLONE" : "CLONE");
             }
         }
 
@@ -9626,6 +10067,10 @@ private:
     std::array<ParameterSlider, 2> inspectorSends;
     std::vector<ju::Component*> trackInputButtons, colourInspectorButtons;
     std::vector<ju::Component*> trackInspectorToggles;
+    ParameterSlider itemPitch, itemStretch, itemSlip;
+    ju::Label pitchLabel { {}, "Pitch" }, stretchLabel { {}, "Stretch" }, slipLabel { {}, "Slip" };
+    ju::TextButton itemLock { "CLIP LOCK" }, itemReverse { "REVERSE" },
+                   itemPolarity { "POLARITY INVERT" }, itemNormalize { "NORMALIZE" };
     ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
@@ -9669,7 +10114,8 @@ private:
     std::vector<ju::Component*> inspectorToggle, historyButtons, inspectorButtons, navigation;
     std::vector<ju::Component*> trackCreationButtons, workspaceHeightButtons;
     ju::Rectangle<int> navigationBounds;
-    std::array<ActionGroup, 3> actionGroups;
+    std::vector<ju::Component*> editButtons, modifyButtons;
+    bool busInspectorOpen = true;
     std::vector<ActionButton> actionButtons;
     ActionSelection actionSelection;
     RulerHandle pressedRulerHandle = RulerHandle::none;

@@ -10,6 +10,7 @@
         };
         const ju::TemporaryFile file(".tracktionedit"), preferences(".settings");
         MainGui gui(engine, preferences.getFile());
+        gui.setVisible(true); // JUCE hit testing requires a visible root component.
         auto project = te::createEmptyEdit(engine, file.getFile());
         project->ensureNumberOfAudioTracks(maxTracks - 1);
         auto* drum = drumMaster::provision(*project, true);
@@ -87,11 +88,24 @@
         const auto clipped = gui.mixerTimeline.segmentBounds(range, row);
         gui.viewStart = viewStart;
         gui.pixelsPerSecond = scale;
-        if (!check(clipped.getX() == headerWidth
-                   && clipped.getRight() == headerWidth + ju::roundToInt((range.getEnd().inSeconds() - 1.25) * scale * 1.5),
+        if (!check(clipped.getX() == 0
+                   && clipped.getRight() == ju::roundToInt((range.getEnd().inSeconds() - 1.25) * scale * 1.5),
                    "overview follows shared horizontal scroll and zoom and clips at the timeline edge"))
             return false;
 
+        const auto viewportWidth = gui.mixerViewport.getWidth();
+        gui.busSelectors[1].onClick();
+        const auto selectedBus = gui.inspectorBus;
+        gui.inspectorButton->onClick();
+        if (!check(!gui.inspector.isVisible() && !gui.inspectorDivider.isVisible()
+                   && gui.mixerViewport.getWidth() > viewportWidth && gui.timeAt(0) == gui.viewStart,
+                   "hiding the Bus Inspector expands the strips and preserves the timeline origin"))
+            return false;
+        gui.inspectorButton->onClick();
+        if (!check(gui.inspector.isVisible() && gui.inspectorBus == selectedBus && gui.busSelectors[1].getToggleState()
+                   && gui.mixerViewport.getWidth() == viewportWidth, "restore the selected bus and strip viewport"))
+            return false;
+        gui.busSelectors[0].onClick();
         const auto fixedInspector = gui.inspector.getBounds();
         const auto fixedMasterSelector = gui.busSelectors[0].getBounds();
         ju::MouseWheelDetails wheel {};
@@ -110,9 +124,10 @@
 
         gui.setSize(1060, 580);
         if (!check((gui.arrangement.isVisible() && gui.arrangement.getHeight() == rulerHeight) && !gui.heightButton->isVisible()
-                   && !gui.inspectorButton->isVisible() && !gui.actionGroups.front().frame.isVisible()
-                   && gui.autoRecButton.isVisible() && !gui.autoRecButton.isEnabled()
-                   && gui.historySummary.getY() >= gui.mixerPanel.getBottom()
+                   && gui.inspectorButton->isVisible() && !gui.actionButtons.front().button->isVisible()
+                   && !gui.autoRecButton.isVisible() && gui.mixerButton->getButtonText() == "MIXER"
+                   && gui.historySummary.getBottom() <= gui.arrangement.getY()
+                   && gui.navigation.front()->getY() >= gui.mixerPanel.getBottom()
                    && gui.mixerStrips.front()->getWidth() == MixerStrip::width
                    && gui.playButton->isVisible() && gui.playButton->isEnabled()
                    && gui.recordButton->isVisible() && gui.recordButton->isEnabled()
@@ -238,7 +253,7 @@
         gui.mixerButton->onClick();
         const auto mixingFlags = gui.markerRow.flags();
         if (!check(editingFlags.size() == 1 && mixingFlags.size() == 1 && mixingFlags.front().marker == marker
-                   && mixingFlags.front().anchor == editingFlags.front().anchor && mixingFlags.front().anchor == gui.timeX(at)
+                   && mixingFlags.front().anchor == editingFlags.front().anchor - headerWidth && mixingFlags.front().anchor == gui.timeX(at)
                    && gui.markerRow.getY() == timelineHeaderHeight && gui.markerRow.getHeight() == markerHeight,
                    "both workspaces share marker identity, time coordinates and header position"))
             return false;
