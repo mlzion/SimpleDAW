@@ -13,14 +13,15 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
 | v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Integrated; full MIDI qualification deferred |
 | v0.28.0 | Advanced Clip Editing and Recoverable Punch | B1–B4 and Z1 accepted; B5 complete; final integration authorized |
-| v0.29.0 | Audio Loop Recording and Takes | Selected next; starts from accepted v0.28.0 main; design review |
-| v0.30.0 | Advanced MIDI Recording and Takes | Selected following v0.29.0; design review |
+| v0.29.0 | Audio Loop Recording and Takes | Merged; B1–B4 owner accepted; PR #63 |
+| v0.30.0 | Advanced MIDI Recording and Takes | Next; design review; Z1 cleanup queued |
 
 ## Recording scope split — owner approved 2026-12-13
 
-- v0.29.0: audio loop recording, independent takes within a clip, active take selection, Delete Active Take, Keep Active Take, Replace behavior, partial take retention, Item Inspector integration, undo/redo and persistence. Audio Combine is excluded; layering uses separate tracks and future bouncing.
+- v0.29.0: accepted independent punch passes, persistent audio take groups, Original split/mute recovery, active take selection, Delete Active Take, Keep Active Take, Explode Takes, group editing, undo/redo and persistence. Incomplete passes discarded. Audio Combine excluded. Separate take Inspector accepted; integration and optional click-to-audition deferred. B4 owner acceptance 15 PASS, 0 FAIL, 0 unverified; Level 2 run 49401532012 passed at `1bb6f1f3b85f7fdaa0b1623c07168b98a39f8d72`; merged via PR #63 (`d5b6ca29014ce6bfa3c4d72e9dcb1abb577b52a9`).
 - v0.30.0: MIDI loop recording, takes, Replace and Combine/overdub, shared take-management GUI conventions, note overlap rules, Drum Master integration, undo/redo and persistence. Review separate velocity/expression recording and controller overdubbing alongside the existing v0.56.0 scope; reconcile that placeholder after detailed design approval.
-- Each version has independent owner acceptance and integration. Detailed recording rules and engine capability audits remain pending; this split does not authorize implementation or builds.
+- Each version has independent owner acceptance and integration. v0.30.0 detailed recording rules and engine capability audit remain pending; this split does not authorize implementation or builds.
+- v0.30.0-Z1 queued: Explode Clip Loops into independent sequential clips; disable mouse-wheel parameter changes across native controls except editor velocity adjustment, preserving scrolling and navigation. Detailed scope to be confirmed before implementation.
 
 ## Planned inventory — not execution order
 
