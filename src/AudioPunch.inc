@@ -3,7 +3,7 @@
         int inputs = 0;
         ItemSelection prepared, latest;
         ju::String group = ju::Uuid().toString();
-        ItemSelection originals;
+        ItemSelection originals, outsideFragments, members;
     };
 
     using PunchDestinations = std::map<te::EditItemID, PunchDestination>;
@@ -69,6 +69,7 @@
                 {
                     registerAlternative(*te::findClipForID(*edit, item), destination, alternative, completedPasses);
                     destination.prepared.insert(item);
+                    destination.members.insert(item);
                 }
             }
             else if (completedPasses > 0)
@@ -91,6 +92,8 @@
     {
         if (!repeatPunch || window != punchWindow || destinations.size() != punchDestinations.size())
             return false;
+        const auto rate = engine.getDeviceManager().getSampleRate();
+        const auto samples = tracktion::toSamples(window, rate);
         for (const auto& [id, destination] : punchDestinations)
         {
             auto* track = te::findAudioTrackForID(*edit, id);
@@ -98,11 +101,25 @@
             if (!track || next == destinations.end() || next->second.inputs != destination.inputs
                 || !destinationAvailable(track, destination.inputs))
                 return false;
+            ItemSelection present;
             for (auto* clip : track->getClips())
-                if (clip->getPosition().time.overlaps(window)
-                    && (!destination.prepared.count(clip->itemID)
-                        || clip->state["simpleDawTakeGroup"].toString() != destination.group))
+            {
+                const auto range = clip->getPosition().time;
+                if (!range.overlaps(window))
+                    continue;
+                // Tracktion reconstructs split edges from start + length. An
+                // outside fragment may cross the edge by a rounding error.
+                // Only our own ungrouped splits may touch without sharing a frame.
+                if (destination.outsideFragments.count(clip->itemID)
+                    && !clip->state.hasProperty("simpleDawTakeGroup")
+                    && !samples.intersects(tracktion::toSamples(range, rate)))
+                    continue;
+                if (clip->state["simpleDawTakeGroup"].toString() != destination.group)
                     return false;
+                present.insert(clip->itemID);
+            }
+            if (present != destination.members)
+                return false;
         }
         for (const auto& entry : punchDestinations)
             for (auto item : entry.second.latest)
@@ -165,13 +182,23 @@
             {
                 auto* inside = te::findClipForID(*edit, item);
                 if (inside && inside->getPosition().getStart() < window.getStart())
+                {
+                    destination.outsideFragments.insert(inside->itemID);
                     inside = track->splitClip(*inside, window.getStart());
-                if (!inside || (inside->getPosition().getEnd() > window.getEnd()
-                                && !track->splitClip(*inside, window.getEnd())))
+                }
+                if (inside && inside->getPosition().getEnd() > window.getEnd())
+                {
+                    if (auto* right = track->splitClip(*inside, window.getEnd()))
+                        destination.outsideFragments.insert(right->itemID);
+                    else
+                        inside = nullptr;
+                }
+                if (!inside)
                 {
                     finishPunch(false);
                     return reject("Could not split clips at the punch boundaries.");
                 }
+                destination.members.insert(inside->itemID);
                 registerAlternative(*inside, destination, original, 0);
                 inside->state.setProperty("simpleDawPunchOriginalMuted", inside->isMuted(), &undo);
                 inside->setMuted(true);

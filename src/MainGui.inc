@@ -813,6 +813,7 @@ public:
         for (auto* control : trackCreationButtons)
             arrangement.addAndMakeVisible(control);
         heightButton = &button(workspaceHeightButtons, "MIN", [this] { toggleTrackHeights(); });
+        arrangement.addAndMakeVisible(heightButton);
         heightButton->setWantsKeyboardFocus(false);
         heightButton->setTooltip("Toggle highlighted track heights, or all tracks when nothing is selected");
         report("Create or open a project to begin");
@@ -1075,9 +1076,9 @@ public:
             editor->setBounds(editingPanelArea.getLocalBounds());
         }
         arrangement.setBounds(arrangementArea);
-        auto header = arrangement.getBounds().withWidth(headerWidth).reduced(7, 0);
+        auto header = arrangement.getLocalBounds().withWidth(headerWidth).reduced(7, 0);
         layoutRow(trackCreationButtons, header.withTrimmedTop(57).withHeight(32));
-        heightButton->setBounds(header.getX() + 70, header.getY() + 14, trackCreationButtons.back()->getWidth() / 2, 28);
+        heightButton->setBounds(header.removeFromRight(56).withY(14).withHeight(28));
         if (drumEditor.isVisible())
         {
             fitDrumViewport(drumViewStart);
@@ -3550,6 +3551,16 @@ public:
             return passed;
         };
         gui.setProject(te::createEmptyEdit(engine, project), project);
+        const auto titleButton = gui.heightButton->getBounds();
+        if (!check(gui.heightButton->getParentComponent() == &gui.arrangement
+                   && titleButton.getRight() == headerWidth - 7 && titleButton.getCentreY() == 28,
+                   "track height at right of TRACKS title"))
+            return false;
+        for (auto* control : gui.trackCreationButtons)
+            if (!check(control->getParentComponent() == &gui.arrangement && control->getY() >= 56
+                       && control->getBottom() <= gui.markerRow.getY() && control->getWidth() > 0,
+                       "track creation between TRACKS and MARKERS"))
+                return false;
         gui.addTrack(false);
         const int firstIndex = gui.selection;
         auto* firstTrack = gui.trackAt(firstIndex);
@@ -4197,8 +4208,11 @@ private:
                 gui.record();
                 if (transport.isRecording() || transport.looping.get() || !gui.loopEnabled())
                     return fail(__LINE__);
-                gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(0.75),
-                                                   te::TimePosition::fromSeconds(2.75) };
+                // Exercise both a wholly enclosed Original and a two-sided split.
+                // For [0.81, 4.01], Tracktion's setEnd can yield 0.9100000000000001.
+                const bool split = out > 3.0;
+                gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(split ? 0.91 : 0.75),
+                                                   te::TimePosition::fromSeconds(split ? 2.91 : 2.75) };
                 gui.seek(0.1, false);
                 gui.settings.setValue("countInEnabled", true);
                 gui.settings.setValue("countInBars", 1);
@@ -4206,7 +4220,12 @@ private:
                 for (int pass = 1; pass <= 2; ++pass)
                 {
                     if (!transport.isRecording() || !gui.countInPending() || transport.looping.get()
-                        || gui.editCursor.inSeconds() != 0.1 || !wave->isMuted())
+                        || gui.editCursor.inSeconds() != 0.1 || wave->isMuted() == split)
+                        return fail(__LINE__);
+                    auto changed = gui.punchDestinations;
+                    ++changed.at(first.itemID).inputs;
+                    if (gui.prepareNextPass(changed, gui.punchWindow)
+                        || gui.prepareNextPass(gui.punchDestinations, fixed))
                         return fail(__LINE__);
                     for (int i = 0; i < static_cast<int>(6 * rate / frames); ++i)
                         processBlock();
@@ -4214,17 +4233,36 @@ private:
                     gui.servicePunch();
                     if (gui.completedPasses != pass || !gui.countInPending())
                         return fail(__LINE__);
+                    for (const auto& entry : gui.punchDestinations)
+                    {
+                        const auto& destination = entry.second;
+                        if (destination.members.size() != static_cast<size_t>(pass + 1)
+                            || destination.latest.size() != 1)
+                            return fail(__LINE__);
+                        auto* latest = te::findClipForID(*routeEdit, *destination.latest.begin());
+                        if (!latest || !latest->isMuted()
+                            || latest->state["simpleDawTakeGroup"].toString() != destination.group
+                            || static_cast<int>(latest->state["simpleDawTakeNumber"]) != pass)
+                            return fail(__LINE__);
+                    }
                 }
                 gui.stop(); // Cancel the third count-in.
                 if (transport.isRecording() || !gui.punchDestinations.empty())
                     return fail(__LINE__);
-                const auto validGroup = [](te::AudioTrack& track) {
+                const auto validGroup = [split](te::AudioTrack& track) {
+                    int members = 0, outside = 0;
                     std::set<int> numbers;
                     std::set<ju::String> groups, alternatives;
                     for (auto* clip : track.getClips())
                     {
                         if (!clip->state.hasProperty("simpleDawTakeGroup"))
+                        {
+                            if (clip->isMuted())
+                                return false;
+                            ++outside;
                             continue;
+                        }
+                        ++members;
                         const int number = clip->state["simpleDawTakeNumber"];
                         if (clip->isMuted() != (number != 2))
                             return false;
@@ -4232,7 +4270,10 @@ private:
                         groups.insert(clip->state["simpleDawTakeGroup"].toString());
                         alternatives.insert(clip->state["simpleDawTakeAlternative"].toString());
                     }
-                    return groups.size() == 1 && alternatives.size() == 3 && numbers == std::set<int>{ 0, 1, 2 };
+                    return members == 3 && outside == (split ? 2 : 0)
+                        && groups.size() == 1 && groups.begin()->isNotEmpty()
+                        && alternatives.size() == 3 && alternatives.begin()->isNotEmpty()
+                        && numbers == std::set<int>{ 0, 1, 2 };
                 };
                 auto& history = routeEdit->getUndoManager();
                 if (!validGroup(first) || !validGroup(second) || !history.undo()
@@ -4249,6 +4290,7 @@ private:
             return true;
         };
         if (!punchCase(0.1, 0.81, 1.01, 3.0, 350, false, true)
+            || !punchCase(0.1, 0.81, 4.01, 6.0, 350, false, true)
             || !punchCase(0.1, 0.91, 1.41, 2.2, -30, true, false)
             || !punchCase(0.0, 0.15, 0.21, 1.0, -30, false, false)
             || !punchCase(0.7, 0.81, 1.51, 2.0, 10, false, false)
