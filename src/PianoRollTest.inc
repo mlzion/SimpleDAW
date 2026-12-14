@@ -98,19 +98,20 @@
         const auto timelineScale = gui.pixelsPerSecond;
         const auto timelineStart = gui.viewStart;
         const auto timelineRow = gui.firstRow;
-        for (const auto slot : { 5, 3, 7 })
-            static_cast<ju::Button*>(gui.navigation[slot])->onClick();
+        static_cast<ju::Button*>(gui.navigation.back())->onClick();
+        gui.navigateTime(1, false);
+        roll.scrollPitch(1);
         if (!check(roll.grid.scale > originalGrid.scale && roll.grid.left > originalGrid.left
                 && roll.grid.top != originalGrid.top && roll.grid.row > originalGrid.row
                 && gui.pixelsPerSecond == timelineScale && gui.viewStart == timelineStart && gui.firstRow == timelineRow,
-                "shared navigation sends all four axes and zoom controls to Piano Roll"))
+                "Piano Roll zoom and scrolling leave the Timeline unchanged"))
             return false;
         if (!check(gui.clipPulse(clipID, 500.0) == 1.0f && !gui.inspectorPulse(clipID, 500.0),
                    "Piano Roll focus pulses only its bound clip"))
             return false;
         gui.actionSelection.requestedArea = EditingArea::inspector;
         gui.updateControls();
-        static_cast<ju::Button*>(gui.navigation[5])->onClick();
+        static_cast<ju::Button*>(gui.navigation.back())->onClick();
         if (!check(gui.pixelsPerSecond > timelineScale && roll.grid.scale > originalGrid.scale
                 && gui.inspectorPulse(clipID, 500.0) == 1.0f && gui.clipPulse(clipID, 1000.0) == 0.0f,
                 "Inspector focus targets Timeline navigation and keeps the original pulse"))
@@ -151,7 +152,7 @@
                 return false;
             const auto scaleBeforeE1 = gui.pixelsPerSecond;
             const auto pianoScaleBeforeE1 = roll.grid.scale;
-            static_cast<ju::Button*>(gui.navigation[5])->onClick();
+            static_cast<ju::Button*>(gui.navigation.back())->onClick();
             if (!check(gui.pixelsPerSecond > scaleBeforeE1 && roll.grid.scale == pianoScaleBeforeE1
                     && !gui.clipPulse(clipID, 500.0), "E1 focus navigates the Timeline without a Piano Roll pulse"))
                 return false;

@@ -60,13 +60,13 @@
                    "Inspector toggle stays visible with the Inspector closed"))
             return false;
         gui.inspectorButton->onClick();
-        static_cast<ju::Button*>(gui.actionGroups[1].buttons[3])->triggerClick();
+        gui.dispatchAction(Action::right);
         ju::MessageManager::getInstance()->runDispatchLoopUntil(150);
         if (!check(clip->getPosition().getStart() == gui.barTime(2)
-                && gui.historySummary.getButtonText() == "Move clip", "UAT Right moves by one bar and labels history"))
+                && gui.historySummary.getButtonText() == "Move clip", "Right action moves by one bar and labels history"))
             return false;
         gui.useHistory(false);
-        if (!check(clip->getPosition() == original, "one Undo reverses permanent UAT Move"))
+        if (!check(clip->getPosition() == original, "one Undo reverses Move"))
             return false;
         gui.selectTrack(1);
         gui.dispatchAction(Action::up);

@@ -43,10 +43,10 @@
         clickHeight();
         if (!check(gui.heightForTrack(midi) == 76 && gui.heightForTrack(audio) == 44
                 && gui.actionTrack() == midi && gui.heightButton->getButtonText() == "MAX"
-                && gui.heightButton->getWidth() == headerWidth
+                && gui.heightButton->getWidth() == gui.trackCreationButtons.back()->getWidth() / 2
                 && gui.rowTop(gui.visibleTracks().indexOf(second) + 1)
                     - gui.rowTop(gui.visibleTracks().indexOf(second)) == gui.heightForTrack(second),
-                   "single-track MAX, bottom width and row geometry"))
+                   "single-track MAX, header width and row geometry"))
             return false;
         gui.actionSelection.selectTrack(audio->itemID, true);
         clickHeight();
@@ -192,10 +192,11 @@
         if (!check(gui.visibleTracks().indexOf(gui.actionTrack()) == gui.visibleTracks().indexOf(last) + 1,
                    "cross-track clip groups insert below the lowest parent"))
             return false;
-        if (!check(gui.heightButton->getX() == gui.arrangement.getX()
-                && gui.heightButton->getWidth() == headerWidth
+        if (!check(gui.heightButton->getBottom() <= gui.trackCreationButtons.front()->getY()
+                && gui.mixerButton->getX() == gui.arrangement.getX() && gui.mixerButton->getWidth() == headerWidth
+                && gui.heightButton->getWidth() == gui.trackCreationButtons.back()->getWidth() / 2
                 && gui.trackCreationButtons.front()->getBounds().getRight() <= gui.trackCreationButtons.back()->getX(),
-                   "MAX spans the left Track List and creation buttons are side by side"))
+                   "MAX sits in the Tracks header and creation buttons are side by side"))
             return false;
 
         gui.selectTrack(gui.visibleTracks().indexOf(midi));

@@ -75,12 +75,6 @@
         ju::Colour colour;
     };
 
-    struct ActionGroup
-    {
-        ju::GroupComponent frame;
-        std::vector<ju::Component*> buttons;
-    };
-
     enum class CloneRole { independent, parent, child };
 
     static void paintCloneIcon(ju::Graphics& g, CloneRole role, ju::Point<int> position)
@@ -426,11 +420,9 @@ public:
         setTimelineSnap(snapBar);
 
         using Action = UniversalAction;
-        addActionGroup(0, "EDIT", 0xff263e53, { { "CUT", Action::cut }, { "DELETE", Action::remove },
+        addActionGroup(editButtons, 0xff263e53, { { "CUT", Action::cut }, { "DELETE", Action::remove },
                                                 { "COPY", Action::copy }, { "PASTE", Action::paste } });
-        addActionGroup(1, "MOVE", 0xff2b4257, { { "↑  UP", Action::up }, { "↓  DOWN", Action::down },
-                                                { "←  LEFT", Action::left }, { "→  RIGHT", Action::right } });
-        addActionGroup(2, "MODIFY", 0xff354a5e, { { "DUPLICATE", Action::duplicate }, { "CLONE", Action::clone },
+        addActionGroup(modifyButtons, 0xff354a5e, { { "DUPLICATE", Action::duplicate }, { "CLONE", Action::clone },
                                                   { "SPLIT", Action::split }, { "TRIM", Action::trim }, { "GLUE", Action::glue } });
         undoButton = &button(historyButtons, "UNDO", [this] { useHistory(false); });
         redoButton = &button(historyButtons, "REDO", [this] { useHistory(true); });
@@ -442,26 +434,23 @@ public:
         addAndMakeVisible(historySummary);
         inspectorButton = &button(inspectorToggle, "INSPECTOR", [this] {
             if (panels.mixerOpen)
-            {
-                panels.inspectorOpen = true;
-                setMixerOpen(false);
-                return;
-            }
-            panels.inspectorOpen = !panels.inspectorOpen;
+                busInspectorOpen = !busInspectorOpen;
+            else
+                panels.inspectorOpen = !panels.inspectorOpen;
             saveLayout();
         });
         inspectorButton->setWantsKeyboardFocus(false);
-        mixerButton = &button(inspectorToggle, "MIXER", [this] { setMixerOpen(!panels.mixerOpen); });
+        mixerButton = &button(inspectorToggle, "ARRANGE", [this] { setMixerOpen(!panels.mixerOpen); }, 0xff693c96);
         mixerButton->setWantsKeyboardFocus(false);
 
         auto configureZoom = [](ju::Button& control) {
             control.setWantsKeyboardFocus(false);
             control.setRepeatSpeed(330, 110, 65);
         };
-        auto& zoomOut = button(navigation, "Zoom -", [this] { navigateZoom(0.8); }, 0xff193c57);
+        auto& zoomOut = button(navigation, "ZOOM OUT", [this] { navigateZoom(0.8); }, 0xff193c57);
         zoomOut.setTooltip("Zoom out in the active workspace");
         configureZoom(zoomOut);
-        auto& zoomIn = button(navigation, "Zoom +", [this] { navigateZoom(1.25); }, 0xff193c57);
+        auto& zoomIn = button(navigation, "ZOOM IN", [this] { navigateZoom(1.25); }, 0xff193c57);
         zoomIn.setTooltip("Zoom into the active workspace");
         configureZoom(zoomIn);
         drumKitButton = std::make_unique<ju::TextButton>("DRUM LANES");
@@ -918,38 +907,24 @@ public:
         menuBar.setBounds(menuRow);
         layoutTransport(area.removeFromTop(84));
         area.removeFromTop(4);
-        for (auto& group : actionGroups)
+        auto toolbar = panels.mixerOpen ? ju::Rectangle<int>{} : area.removeFromTop(42);
+        const int count = static_cast<int>(actionButtons.size());
+        const int cell = toolbar.getWidth() / count;
+        toolbar.removeFromLeft((toolbar.getWidth() % count) / 2);
+        for (const auto& slot : actionButtons)
         {
-            group.frame.setVisible(!panels.mixerOpen);
-            for (auto* control : group.buttons)
-                control->setVisible(!panels.mixerOpen);
-        }
-        if (!panels.mixerOpen)
-        {
-            auto toolbar = area.removeFromTop(112);
-            auto historyControls = toolbar.removeFromLeft(220).withTrimmedRight(8).withTrimmedTop(17);
-            layoutRow(historyButtons, historyControls.removeFromTop(42));
-            historySummary.setBounds(historyControls.removeFromTop(35).reduced(2));
-            for (size_t i = 0; i < actionGroups.size(); ++i)
-            {
-                auto& group = actionGroups[i];
-                auto bounds = toolbar.removeFromLeft(toolbar.getWidth() / static_cast<int>(actionGroups.size() - i));
-                group.frame.setBounds(bounds.withTrimmedRight(5));
-                bounds = bounds.withTrimmedTop(17).withTrimmedBottom(6).reduced(9, 0);
-                const auto middle = group.buttons.begin() + group.buttons.size() / 2;
-                layoutRow(std::vector<ju::Component*>(group.buttons.begin(), middle), bounds.removeFromTop(42));
-                bounds.removeFromTop(4);
-                layoutRow(std::vector<ju::Component*>(middle, group.buttons.end()), bounds.removeFromTop(42));
-            }
+            slot.button->setVisible(!panels.mixerOpen);
+            if (!panels.mixerOpen)
+                slot.button->setBounds(toolbar.removeFromLeft(cell).reduced(2));
         }
         area.removeFromTop(4);
         status.setBounds(area.removeFromBottom(26));
         navigationBounds = area.removeFromBottom(40);
         layoutNavigation(navigationBounds);
 
-        const bool showInspector = panels.inspectorOpen || panels.mixerOpen;
+        const bool showInspector = inspectorVisible();
         for (auto& selector : busSelectors)
-            selector.setVisible(panels.mixerOpen);
+            selector.setVisible(panels.mixerOpen && showInspector);
         inspector.setVisible(showInspector);
         inspectorDivider.setVisible(showInspector);
         editingPanelArea.setVisible(!panels.mixerOpen || (effectsEditor.isVisible() && isBusEffectsEditor())
@@ -1051,7 +1026,6 @@ public:
         if (panels.mixerOpen)
         {
             arrangement.setBounds(area.removeFromTop(rulerHeight));
-            layoutRow(navigation, arrangement.getBounds().removeFromTop(34).withWidth(headerWidth).translated(0, 28));
             mixerPanel.setBounds(area);
             layoutMixer();
             if (editingPanelArea.isVisible())
@@ -1101,7 +1075,9 @@ public:
             editor->setBounds(editingPanelArea.getLocalBounds());
         }
         arrangement.setBounds(arrangementArea);
-        layoutRow(trackCreationButtons, { 7, 57, headerWidth - 14, 32 });
+        auto header = arrangement.getBounds().withWidth(headerWidth).reduced(7, 0);
+        layoutRow(trackCreationButtons, header.withTrimmedTop(57).withHeight(32));
+        heightButton->setBounds(header.getX() + 70, header.getY() + 14, trackCreationButtons.back()->getWidth() / 2, 28);
         if (drumEditor.isVisible())
         {
             fitDrumViewport(drumViewStart);
@@ -1433,8 +1409,8 @@ public:
             return passed;
         };
         MainGui gui(engine, dir.getChildFile("gui.settings"));
-        if (!check(gui.actionButtons.size() == 13 && std::none_of(gui.actionButtons.begin(), gui.actionButtons.end(),
-                [](const auto& slot) { return slot.button->isEnabled(); }), "three fixed groups without Size and inert initial state"))
+        if (!check(gui.actionButtons.size() == 9 && std::none_of(gui.actionButtons.begin(), gui.actionButtons.end(),
+                [](const auto& slot) { return slot.button->isEnabled(); }), "nine toolbar actions and inert initial state"))
             return false;
 
         gui.setProject(te::createEmptyEdit(engine, project), project);
@@ -2253,7 +2229,7 @@ public:
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.editCursor = start + duration * 2;
         gui.updateControls();
-        auto& modify = gui.actionGroups[2].buttons;
+        auto& modify = gui.modifyButtons;
         if (modify.size() != 5 || static_cast<ju::TextButton*>(modify[2])->getButtonText() != "SPLIT"
             || static_cast<ju::TextButton*>(modify[3])->getButtonText() != "TRIM"
             || static_cast<ju::TextButton*>(modify[4])->getButtonText() != "GLUE")
@@ -4298,18 +4274,12 @@ private:
         return control;
     }
 
-    void addActionGroup(size_t index, const ju::String& title, uint32_t colour,
+    void addActionGroup(std::vector<ju::Component*>& row, uint32_t colour,
                         std::initializer_list<std::pair<const char*, UniversalAction>> actions)
     {
-        auto& group = actionGroups[index];
-        group.frame.setText(title);
-        group.frame.setColour(ju::GroupComponent::outlineColourId, ju::Colour(0xff56616a));
-        group.frame.setColour(ju::GroupComponent::textColourId, ju::Colours::white);
-        group.frame.setInterceptsMouseClicks(false, false);
-        addAndMakeVisible(group.frame);
         for (const auto& [label, action] : actions)
         {
-            auto& control = button(group.buttons, ju::String::fromUTF8(label), {}, colour);
+            auto& control = button(row, ju::String::fromUTF8(label), {}, colour);
             control.setWantsKeyboardFocus(false);
             control.onClick = [this, action] { dispatchAction(action); };
             actionButtons.push_back({ &control, action, ju::Colour(colour) });
@@ -4327,6 +4297,10 @@ private:
             control->setBounds(bounds.removeFromLeft(buttonSize + 4).withSizeKeepingCentre(buttonSize, buttonSize));
         bounds.removeFromLeft(8);
 
+        auto history = bounds.removeFromRight(bounds.getWidth() / 5);
+        layoutRow(historyButtons, history.removeFromTop(42));
+        historySummary.setBounds(history.reduced(2));
+        bounds.removeFromRight(8);
         auto display = bounds.removeFromLeft(bounds.getWidth() * 2 / 5);
         position.setBounds(display.removeFromTop(42).reduced(2));
         layoutRow(metronomeControls, display);
@@ -4356,22 +4330,14 @@ private:
         return snapBar;
     }
 
+    bool inspectorVisible() const { return panels.mixerOpen ? busInspectorOpen : panels.inspectorOpen; }
+
     void layoutNavigation(ju::Rectangle<int> bounds)
     {
         heightButton->setVisible(!panels.mixerOpen);
-        inspectorButton->setVisible(!panels.mixerOpen);
-        autoRecButton.setVisible(panels.mixerOpen);
-        if (panels.mixerOpen)
-        {
-            mixerButton->setBounds(bounds.removeFromRight(96).reduced(2));
-            autoRecButton.setBounds(bounds.removeFromRight(104).reduced(2));
-            layoutRow(historyButtons, bounds.removeFromLeft(168));
-            historySummary.setBounds(bounds.removeFromLeft(220).reduced(2));
-            return;
-        }
-        heightButton->setBounds(bounds.removeFromLeft(headerWidth));
+        mixerButton->setBounds(bounds.removeFromLeft(headerWidth));
+        mixerButton->setButtonText(panels.mixerOpen ? "MIXER" : "ARRANGE");
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
-        mixerButton->setBounds(bounds.removeFromRight(88).reduced(2));
         layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(220, bounds.getWidth()), bounds.getHeight()));
     }
 
@@ -4785,7 +4751,7 @@ private:
         return actionSelection.activeArea(
             panels.mixerOpen ? effectsEditor.isVisible() && isBusEffectsEditor()
                              : effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible(),
-            panels.inspectorOpen || panels.mixerOpen);
+            inspectorVisible());
     }
 
     bool editingStopped() const
@@ -7625,7 +7591,8 @@ private:
     {
         return std::max(1, rowAt(std::max(rulerHeight, arrangement.getHeight() - 1)) - firstRow + 1);
     }
-    double visibleSeconds() const { return ju::jmax(1, arrangement.getWidth() - headerWidth) / pixelsPerSecond; }
+    int timelineLeft() const { return panels.mixerOpen ? 0 : headerWidth; }
+    double visibleSeconds() const { return ju::jmax(1, arrangement.getWidth() - timelineLeft()) / pixelsPerSecond; }
     double totalSeconds() const
     {
         const auto contentEnd = edit ? edit->getLength().inSeconds() : 0.0;
@@ -7707,10 +7674,10 @@ private:
 
     int timeX(te::TimePosition time) const
     {
-        return headerWidth + ju::roundToInt((time.inSeconds() - viewStart) * pixelsPerSecond);
+        return timelineLeft() + ju::roundToInt((time.inSeconds() - viewStart) * pixelsPerSecond);
     }
 
-    double timeAt(int x) const { return viewStart + (x - headerWidth) / pixelsPerSecond; }
+    double timeAt(int x) const { return viewStart + (x - timelineLeft()) / pixelsPerSecond; }
 
     static ju::String elapsed(double seconds, bool milliseconds)
     {
@@ -8569,8 +8536,8 @@ private:
         g.fillRect(0, 0, width, rulerHeight);
         g.setFont(ju::FontOptions(14.0f, ju::Font::bold));
         g.setColour(ju::Colours::white);
-        g.drawText(panels.mixerOpen ? "TIMELINE" : "TRACKS", 10, 0, headerWidth,
-                   panels.mixerOpen ? 26 : 56, ju::Justification::centredLeft);
+        if (!panels.mixerOpen)
+            g.drawText("TRACKS", 10, 0, 64, 56, ju::Justification::centredLeft);
         if (!edit)
         {
             g.drawText("Choose File > New or Open", area, ju::Justification::centred);
@@ -8583,7 +8550,7 @@ private:
         const auto lastBar = edit->tempoSequence.toBarsAndBeats(end).bars;
         {
             const ju::Graphics::ScopedSaveState state(g);
-            g.reduceClipRegion(area.withTrimmedLeft(headerWidth));
+            g.reduceClipRegion(area.withTrimmedLeft(timelineLeft()));
             g.setFont(ju::FontOptions(13.0f));
             for (int bar = firstBar; bar <= lastBar; ++bar)
             {
@@ -8652,7 +8619,7 @@ private:
             g.drawHorizontalLine(y + rowHeight(row) - 1, 0, static_cast<float>(width));
         }
         const ju::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(area.withTrimmedLeft(headerWidth));
+        g.reduceClipRegion(area.withTrimmedLeft(timelineLeft()));
         if (const auto& range = displayedWindow())
         {
             const auto left = timeX(range->getStart());
@@ -8860,17 +8827,17 @@ private:
 
     ju::Rectangle<int> rulerHandle(RulerHandle handle) const
     {
-        const auto width = arrangement.getWidth() - headerWidth;
+        const auto width = arrangement.getWidth() - timelineLeft();
         if (width <= 0 || handle == RulerHandle::none)
             return {};
         const auto right = arrangement.getWidth() - 1;
         if (handle == RulerHandle::cursor)
         {
             const auto x = timeX(editCursor);
-            if (x < headerWidth || x > right)
+            if (x < timelineLeft() || x > right)
                 return {};
             const auto handleWidth = std::min(width, 82);
-            return { std::clamp(x - handleWidth / 2, headerWidth, right + 1 - handleWidth),
+            return { std::clamp(x - handleWidth / 2, timelineLeft(), right + 1 - handleWidth),
                      rulerLabelHeight + 1, handleWidth, rulerHandleHeight };
         }
 
@@ -8878,16 +8845,16 @@ private:
         constexpr int boundaryWidth = 26;
         if (!range || range->isEmpty() || width <= 2 * boundaryWidth)
             return {};
-        const auto left = std::clamp(timeX(range->getStart()), headerWidth, right);
-        const auto end = std::clamp(timeX(range->getEnd()), headerWidth, right);
+        const auto left = std::clamp(timeX(range->getStart()), timelineLeft(), right);
+        const auto end = std::clamp(timeX(range->getEnd()), timelineLeft(), right);
         const auto centreWidth = std::min(112, width - 2 * boundaryWidth);
         const auto centreX = std::clamp(left + (end - left - centreWidth) / 2,
-            headerWidth + boundaryWidth, right + 1 - boundaryWidth - centreWidth);
+            timelineLeft() + boundaryWidth, right + 1 - boundaryWidth - centreWidth);
         const auto y = rulerLabelHeight + rulerHandleHeight + 4;
         if (handle == RulerHandle::centre)
             return { centreX, y, centreWidth, rulerHandleHeight };
         const auto x = handle == RulerHandle::start
-            ? std::clamp(left - boundaryWidth / 2, headerWidth, centreX - boundaryWidth)
+            ? std::clamp(left - boundaryWidth / 2, timelineLeft(), centreX - boundaryWidth)
             : std::clamp(end - boundaryWidth / 2, centreX + centreWidth, right + 1 - boundaryWidth);
         return { x, y, boundaryWidth, rulerHandleHeight };
     }
@@ -9007,11 +8974,11 @@ private:
 
     void arrangementDown(const ju::MouseEvent& event)
     {
-        if (!edit || (panels.mixerOpen && (event.x < headerWidth || event.y >= rulerHeight))
+        if (!edit || (panels.mixerOpen && (event.x < timelineLeft() || event.y >= rulerHeight))
             || (!event.mods.isLeftButtonDown() && !event.mods.isRightButtonDown()))
             return;
         const bool toggle = event.mods.isRightButtonDown();
-        const auto area = event.x < headerWidth ? EditingArea::tracks : EditingArea::timeline;
+        const auto area = event.x < timelineLeft() ? EditingArea::tracks : EditingArea::timeline;
         resetRulerDrag();
         trackDragAnchor = {};
         trackDropIndicator.reset();
@@ -9562,7 +9529,7 @@ private:
         for (auto* control : trackCreationButtons)
             control->setEnabled(editingStopped() && canAddTrack());
         recordButton->setToggleState(recordActive(), ju::dontSendNotification);
-        inspectorButton->setToggleState(panels.inspectorOpen && !panels.mixerOpen, ju::dontSendNotification);
+        inspectorButton->setToggleState(inspectorVisible(), ju::dontSendNotification);
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
         updateTransportAppearance();
         if (edit)
@@ -10147,7 +10114,8 @@ private:
     std::vector<ju::Component*> inspectorToggle, historyButtons, inspectorButtons, navigation;
     std::vector<ju::Component*> trackCreationButtons, workspaceHeightButtons;
     ju::Rectangle<int> navigationBounds;
-    std::array<ActionGroup, 3> actionGroups;
+    std::vector<ju::Component*> editButtons, modifyButtons;
+    bool busInspectorOpen = true;
     std::vector<ActionButton> actionButtons;
     ActionSelection actionSelection;
     RulerHandle pressedRulerHandle = RulerHandle::none;

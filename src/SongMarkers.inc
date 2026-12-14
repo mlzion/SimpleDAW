@@ -195,15 +195,15 @@
             {
                 const auto time = marker == pressed && preview ? *preview : markerPosition(marker);
                 const int anchor = owner.timeX(time);
-                if (anchor >= headerWidth && anchor < getWidth())
+                if (anchor >= owner.timelineLeft() && anchor < getWidth())
                     visible.push_back({ marker, anchor, {} });
             }
             if (visible.empty())
                 return visible;
             std::stable_sort(visible.begin(), visible.end(), [](const Flag& a, const Flag& b) { return a.anchor < b.anchor; });
 
-            const int width = ju::jlimit(1, 38, (getWidth() - headerWidth) / static_cast<int>(visible.size()));
-            int next = headerWidth;
+            const int width = ju::jlimit(1, 38, (getWidth() - owner.timelineLeft()) / static_cast<int>(visible.size()));
+            int next = owner.timelineLeft();
             for (auto& flag : visible)
             {
                 flag.badge = { std::max(next, flag.anchor + 2), 1, width - (width > 3 ? 1 : 0), 14 };
@@ -213,7 +213,7 @@
             next = getWidth();
             for (auto it = visible.rbegin(); it != visible.rend(); ++it)
             {
-                it->badge.setX(ju::jmax(headerWidth, ju::jmin(it->badge.getX(), next - width)));
+                it->badge.setX(ju::jmax(owner.timelineLeft(), ju::jmin(it->badge.getX(), next - width)));
                 next = it->badge.getX();
             }
             return visible;
@@ -230,11 +230,12 @@
 
         void paint(ju::Graphics& g) override
         {
-            g.fillAll(ju::Colour(0xff242424));
+            g.fillAll(ju::Colour(0xff333333));
             g.setColour(ju::Colours::lightgrey);
             g.setFont(ju::FontOptions(12.0f, ju::Font::bold));
-            g.drawText("MARKERS", 10, 0, headerWidth - 10, getHeight(), ju::Justification::centredLeft);
-            if (!g.reduceClipRegion(getLocalBounds().withTrimmedLeft(headerWidth)))
+            if (!owner.panels.mixerOpen)
+                g.drawText("MARKERS", 10, 0, headerWidth - 10, getHeight(), ju::Justification::centredLeft);
+            if (!g.reduceClipRegion(getLocalBounds().withTrimmedLeft(owner.timelineLeft())))
                 return;
             for (const auto& flag : flags())
             {
@@ -254,7 +255,7 @@
         {
             pressed = {};
             preview.reset();
-            if (!owner.edit || event.x < headerWidth)
+            if (!owner.edit || event.x < owner.timelineLeft())
                 return;
             pressed = markerAt(event.getPosition());
             if (event.mods.isRightButtonDown())
@@ -291,14 +292,14 @@
                 owner.moveSongMarker(marker, *destination);
                 repaint();
             }
-            else if (event.getNumberOfClicks() == 1 && event.getDistanceFromDragStart() < 4 && event.x >= headerWidth)
+            else if (event.getNumberOfClicks() == 1 && event.getDistanceFromDragStart() < 4 && event.x >= owner.timelineLeft())
             {
                 if (marker.isValid())
                 {
                     pendingNavigation = marker;
                     startTimer(ju::MouseEvent::getDoubleClickTimeout());
                 }
-                else if (event.getMouseDownPosition().x >= headerWidth)
+                else if (event.getMouseDownPosition().x >= owner.timelineLeft())
                     owner.showSongMarkerDialog(owner.snappedMarkerPosition(owner.timeAt(event.x)));
             }
         }
