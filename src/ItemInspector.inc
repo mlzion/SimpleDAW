@@ -196,6 +196,7 @@
 
     void configureItemInspector()
     {
+        configureTakes();
         const auto configure = [this](ParameterSlider& slider, ItemEdit action, const char* name,
                                       double low, double high, double step, double initial, const char* suffix) {
             configureInspectorSlider(slider);
@@ -227,7 +228,7 @@
         itemNormalize.onClick = [this] { editAudioItem(ItemEdit::normalize); };
         itemLock.onClick = [this] {
             auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
-            if (!clip || !editingStopped())
+            if (!clip || clipLock::takeMember(*clip) || !editingStopped())
                 return;
             auto& undo = edit->getUndoManager();
             undo.beginNewTransaction("Clip lock");
@@ -239,6 +240,9 @@
 
     void syncItemInspector(te::Clip* clip, bool writable)
     {
+        syncTakes(clip);
+        if (clip && clipLock::takeMember(*clip))
+            clip = nullptr;
         itemLock.setVisible(clip != nullptr);
         itemLock.setEnabled(clip && editingStopped());
         itemLock.setToggleState(clip && clipLock::locked(*clip), ju::dontSendNotification);

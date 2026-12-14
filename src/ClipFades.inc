@@ -115,7 +115,7 @@
                 const auto& clips = track->getClips();
                 const te::TimeRange overlap(r.getStart(), l.getEnd());
                 if (std::none_of(clips.begin(), clips.end(), [&](auto* other) {
-                        return other != a && other != b && dynamic_cast<te::AudioClipBase*>(other)
+                        return other != a && other != b && visibleTake(*other) && dynamic_cast<te::AudioClipBase*>(other)
                             && other->getPosition().time.overlaps(overlap);
                     }))
                     pairs.push_back({ left->itemID, right->itemID, overlap.getLength() });

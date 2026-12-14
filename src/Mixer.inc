@@ -383,6 +383,8 @@
                                                : strip.colour);
                     for (auto* clip : track->getClips())
                     {
+                        if (!visibleTake(*clip))
+                            continue;
                         const auto segment = segmentBounds(clip->getPosition().time, row);
                         if (!segment.isEmpty())
                         {
