@@ -13,7 +13,14 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.26.8 | Chromatic Tuner | Accepted, integration authorized |
 | v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Integrated; full MIDI qualification deferred |
 | v0.28.0 | Advanced Clip Editing and Recoverable Punch | B1–B4 and Z1 accepted; B5 complete; final integration authorized |
-| v0.29.0 | Loop Recording and Audio/MIDI Takes | Selected next; starts from accepted v0.28.0 main |
+| v0.29.0 | Audio Loop Recording and Takes | Selected next; starts from accepted v0.28.0 main; design review |
+| v0.30.0 | Advanced MIDI Recording and Takes | Selected following v0.29.0; design review |
+
+## Recording scope split — owner approved 2026-12-13
+
+- v0.29.0: audio loop recording, independent takes within a clip, active take selection, Delete Active Take, Keep Active Take, Replace behavior, partial take retention, Item Inspector integration, undo/redo and persistence. Audio Combine is excluded; layering uses separate tracks and future bouncing.
+- v0.30.0: MIDI loop recording, takes, Replace and Combine/overdub, shared take-management GUI conventions, note overlap rules, Drum Master integration, undo/redo and persistence. Review separate velocity/expression recording and controller overdubbing alongside the existing v0.56.0 scope; reconcile that placeholder after detailed design approval.
+- Each version has independent owner acceptance and integration. Detailed recording rules and engine capability audits remain pending; this split does not authorize implementation or builds.
 
 ## Planned inventory — not execution order
 
