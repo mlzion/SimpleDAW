@@ -829,15 +829,23 @@ private:
         ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon, "Audio Monitoring Report", detail);
     }
 
+    #include "AudioPunch.inc"
+
     void record()
     {
         if (!ready() || countInPending() || edit->getTransport().isRecording())
             return;
 
-        if (edit->recordingPunchInOut && !timeSelection)
+        if (edit->recordingPunchInOut && (!timeSelection || timeSelection->isEmpty()))
             return report("Drag across the ruler to select the punch range");
         if (edit->recordingPunchInOut)
+        {
+            if (editCursor >= timeSelection->getStart())
+                return warnPunch("Place the edit cursor before the punch selection.");
+            edit->getTransport().looping = false;
             edit->getTransport().setLoopRange(*timeSelection);
+        }
+        PunchDestinations destinations;
         if (paused && !edit->recordingPunchInOut)
             editCursor = edit->getTransport().getPosition();
 
@@ -853,6 +861,8 @@ private:
                         ? TrackType::audio : TrackType::midi;
                     if (const auto error = placementError(type, *track); error.isNotEmpty())
                         return warnPlacement(error);
+                    if (edit->recordingPunchInOut && type == TrackType::audio)
+                        ++destinations[track->itemID].inputs;
                     armed = true;
                 }
         if (armed)
@@ -866,6 +876,20 @@ private:
             const bool newStart = !transport.isPlaying();
             if (newStart && !hasPlaybackOutput())
                 return reportNoPlaybackOutput();
+            if (!destinations.empty())
+            {
+                const auto rate = engine.getDeviceManager().getSampleRate();
+                if (rate <= 0)
+                    return reportNoPlaybackOutput();
+                const auto snap = [rate](te::TimePosition pos) {
+                    return te::TimePosition::fromSamples(tracktion::toSamples(pos, rate), rate);
+                };
+                const te::TimeRange window { snap(timeSelection->getStart()), snap(timeSelection->getEnd()) };
+                if (window.isEmpty() || snap(editCursor) >= window.getStart())
+                    return warnPunch("Place the edit cursor at least one sample before a valid punch selection.");
+                if (!preparePunch(std::move(destinations), window))
+                    return;
+            }
             const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : editCursor;
             if (newStart)
                 transport.setPosition(target);
@@ -875,6 +899,8 @@ private:
             transport.record(false);
             if (countIn)
                 finishCountInPreparation();
+            if (!punchDestinations.empty() && !transport.isRecording())
+                finishPunch(false);
             updateControls();
             if (!countInPending())
                 report(transport.isRecording() ? "Recording" : "Could not start recording");
@@ -889,8 +915,20 @@ private:
         if (!edit)
             return;
 
+        const bool punching = !punchDestinations.empty();
+        const bool recording = edit->getTransport().isRecording();
         const bool cancelled = countInPending() && pendingCountGeneration
             != edit->simpleDawTransportStart.started.load(std::memory_order_acquire);
+        bool discard = cancelled;
+        if (punching)
+        {
+            auto* context = edit->getTransport().getCurrentPlaybackContext();
+            const auto status = punchStatus();
+            if (!cancelled && recording && context && context->getUnloopedPosition() >= punchOut
+                && status == PunchStatus::capturing && hasPlaybackOutput())
+                return;
+            discard |= !recording || status != PunchStatus::finished;
+        }
         if (auto* master = drumMaster::find(*edit); master && master->isProcessing(false))
             for (auto* lane : drumMaster::lanes(*master))
                 if (auto* sampler = drumMaster::sampler(*lane))
@@ -903,14 +941,18 @@ private:
             if (track->state.hasProperty("simpleDawSoundFontFile"))
                 track->soundFontDisplay->stopGeneration.fetch_add(1, std::memory_order_relaxed);
 #endif
-        const bool recording = edit->getTransport().isRecording();
-        edit->getTransport().stop(cancelled && recording, false);
+        edit->getTransport().stop(discard && recording, false);
+        if (punching && !finishPunch(!discard))
+        {
+            discard = true;
+            report("Punch discarded. Original clips restored.");
+        }
         cancelCountIn();
         edit->getTransport().setPosition(editCursor);
         paused = false;
         if (cancelled)
             report("Count-in cancelled");
-        if (recording && !cancelled)
+        if (recording && !discard)
         {
             edit->markAsChanged();
             report("Recording stopped. Save the project to keep the new items.");

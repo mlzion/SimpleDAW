@@ -3952,7 +3952,7 @@ private:
             }
             bool wrapped = false;
             auto last = sync->time;
-            const int extra = static_cast<int>(std::ceil(0.6 / blockSeconds));
+            const int extra = static_cast<int>(std::ceil((punch ? 1.2 : 0.6) / blockSeconds));
             for (int i = 0; i < extra; ++i)
             {
                 processBlock();
@@ -3971,7 +3971,12 @@ private:
                     start, static_cast<int>(wrapped), static_cast<int>(expectedWrap));
             if (recording)
             {
-                gui.stop();
+                if (punch)
+                    gui.servicePunch();
+                else
+                    gui.stop();
+                if (transport.isRecording())
+                    return false;
                 const auto clips = first.getClips();
                 if (clips.size() != clipCount + 1)
                 {
@@ -3996,6 +4001,9 @@ private:
                     return false;
                 }
                 clips.getLast()->removeFromParent();
+                if (second.getClips().size() != 1)
+                    return false;
+                second.getClips().getLast()->removeFromParent();
             }
             else
                 transport.stop(true, false);
@@ -4055,6 +4063,8 @@ private:
             }
             else
                 gui.record();
+            if (cursor >= in)
+                return !transport.isRecording() && first.getClips().size() == before;
             const auto* context = transport.getCurrentPlaybackContext();
             if (!context || !transport.isRecording())
                 return fail(__LINE__);
@@ -4073,6 +4083,13 @@ private:
                         block.setSample(ch, n, signal(initial + i * frames + n));
                 midi.clear();
                 host.processBlock(block, midi);
+                if (!rolling && cursor == 0.7 && i == blocks / 2)
+                {
+                    gui.stop();
+                    gui.stop();
+                    if (!transport.isRecording())
+                        return fail(__LINE__);
+                }
             }
             const auto now = manager.getCurrentStreamTime();
             const auto timeline = frame(context->globalStreamTimeToEditTimeUnlooped(now).inSeconds());
@@ -4083,10 +4100,13 @@ private:
             const auto right = std::min({ frame(out), fileEnd, frame(context->getUnloopedPosition().inSeconds()) });
             if (!transport.isPlaying() || !transport.isRecording() || timeline < frame(cursor + run) - frames)
                 return fail(__LINE__);
-            gui.stop();
-            if (frame(transport.getPosition().inSeconds()) != frame(cursor))
+            if (rolling || timeline < frame(out))
+                gui.stop();
+            else
+                gui.servicePunch();
+            if (transport.isRecording() || frame(transport.getPosition().inSeconds()) != frame(cursor))
                 return fail(__LINE__);
-            if (right <= left)
+            if (timeline < frame(out))
                 return first.getClips().size() == before || fail(__LINE__);
 
             auto* wave = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
@@ -4144,14 +4164,35 @@ private:
                     || frame(saved->getSourceLength().inSeconds()) != fileEnd - fileStart)
                     return fail(__LINE__);
             }
+            if (checkEdits)
+            {
+                // Cancel mid-window with two armed destinations and a clip
+                // spanning both boundaries. No split or muted remnant may survive.
+                const auto original = wave->state.createCopy();
+                gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(0.86),
+                                                   te::TimePosition::fromSeconds(0.96) };
+                gui.seek(0.7, false);
+                gui.record();
+                if (!transport.isRecording() || first.getClips().size() != before + 3)
+                    return fail(__LINE__);
+                for (int i = 0; i < static_cast<int>(0.21 * rate / frames); ++i)
+                    processBlock();
+                gui.stop();
+                if (transport.isRecording() || first.getClips().size() != before + 1
+                    || !wave->state.isEquivalentTo(original) || second.getClips().size() != 1)
+                    return fail(__LINE__);
+            }
+            if (second.getClips().size() != 1)
+                return fail(__LINE__);
             wave->removeFromParent();
+            second.getClips().getLast()->removeFromParent();
             return true;
         };
         if (!punchCase(0.1, 0.81, 1.01, 3.0, 350, false, true)
             || !punchCase(0.1, 0.91, 1.41, 2.2, -30, true, false)
             || !punchCase(0.0, 0.15, 0.21, 1.0, -30, false, false)
-            || !punchCase(0.7, 0.81, 1.51, 1.0, 10, false, false)
-            || !punchCase(0.9, 0.81, 1.51, 0.3, 10, false, false)
+            || !punchCase(0.7, 0.81, 1.51, 2.0, 10, false, false)
+            || !punchCase(0.81, 0.81, 1.51, 0.3, 10, false, false)
             || !punchCase(0.4, 0.81, 1.51, 0.25, 0, false, false)
             || !punchCase(1.9, 0.81, 1.51, 0.4, 0, false, false))
             return false;
@@ -9914,6 +9955,7 @@ private:
             resized();
         }
         serviceCountIn();
+        servicePunch();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         if (edit && pendingSoundFontPlay && !soundFontLoadsPending())
             play();

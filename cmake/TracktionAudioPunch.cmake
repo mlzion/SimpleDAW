@@ -140,7 +140,8 @@ simpledaw_patch_midi("${punch_wave}" [=[
             const auto origin = rc.punchTimes.getStart();
             const auto start = std::max (origin, rc.punchWindow.getStart());
             const auto end = std::min ({ origin + recordedFileLength, recordedRange.getEnd(), rc.punchWindow.getEnd() });
-            if (end <= start)
+            if (end <= start || start != rc.punchWindow.getStart() || end != rc.punchWindow.getEnd()
+                || tracktion::toSamples (origin, rc.sampleRate) + tracktion::toSamples (recordedFileLength, rc.sampleRate) != rc.endFrame)
             {
                 recordedFile.deleteFile();
                 return {};
@@ -165,7 +166,7 @@ simpledaw_patch_midi("${punch_wave}" [=[
             // underflow the offset by a floating-point rounding error.
             const auto lead = tracktion::toSamples (start, rc.sampleRate) - tracktion::toSamples (origin, rc.sampleRate);
             const ClipPosition position { { start, endPos }, TimeDuration::fromSamples (lead, rc.sampleRate) };
-            const auto replace = replaceOldClips ? DeleteExistingClips::yes : DeleteExistingClips::no;
+            const auto replace = DeleteExistingClips::no;
             if (projectItem != nullptr)
                 newClip = insertWaveClip (destClipOwner, getNameForNewClip (destClipOwner), projectItem->getID(), position, replace);
             else
@@ -179,3 +180,41 @@ simpledaw_patch_midi("${punch_wave}" [=[
         if (isPunching && ! rc.boundedPunch)
         {
             if (newClip->getPosition().getStart() < loopRange.getStart())]=])
+
+# Poll each armed writer on the message thread. The audio thread only
+# publishes completion after handing the final compensated block to the writer.
+simpledaw_patch_midi("playback/devices/tracktion_InputDevice.h" [=[
+    virtual juce::File getRecordingFile (EditItemID) const     { return {}; }]=] [=[
+    enum class PunchStatus { missing, capturing, finished };
+    virtual PunchStatus getPunchStatus (EditItemID) const { return PunchStatus::missing; }
+    virtual juce::File getRecordingFile (EditItemID) const     { return {}; }]=])
+simpledaw_patch_midi("${punch_wave}" [=[
+    juce::File getRecordingFile (EditItemID targetID) const override]=] [=[
+    PunchStatus getPunchStatus (EditItemID targetID) const override
+    {
+        const std::shared_lock sl (contextLock);
+        for (const auto& rc : recordingContexts)
+            if (rc->targetID == targetID && rc->boundedPunch)
+                return rc->finishedPunch.load() ? PunchStatus::finished : PunchStatus::capturing;
+        return PunchStatus::missing;
+    }
+
+    juce::File getRecordingFile (EditItemID targetID) const override]=])
+simpledaw_patch_midi("${punch_wave}" [=[
+        EditPlaybackContext& editPlaybackContext;]=] [=[
+        std::atomic<bool> finishedPunch { false };
+        EditPlaybackContext& editPlaybackContext;]=])
+simpledaw_patch_midi("${punch_wave}" [=[
+                    const auto first = std::max (block, rc.nextFrame);]=] [=[
+                    // Also terminate a pass that never reached its trigger.
+                    if (block >= rc.endFrame)
+                    {
+                        rc.finishedPunch.store (true);
+                        continue;
+                    }
+                    const auto first = std::max (block, rc.nextFrame);]=])
+simpledaw_patch_midi("${punch_wave}" [=[
+                    rc.nextFrame = last;]=] [=[
+                    rc.nextFrame = last;
+                    if (last == rc.endFrame)
+                        rc.finishedPunch.store (true);]=])
