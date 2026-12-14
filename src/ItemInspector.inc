@@ -196,6 +196,7 @@
 
     void configureItemInspector()
     {
+        configureTakes();
         const auto configure = [this](ParameterSlider& slider, ItemEdit action, const char* name,
                                       double low, double high, double step, double initial, const char* suffix) {
             configureInspectorSlider(slider);
@@ -231,7 +232,11 @@
                 return;
             auto& undo = edit->getUndoManager();
             undo.beginNewTransaction("Clip lock");
-            clip->state.setProperty(clipLock::property, !clipLock::locked(*clip), &undo);
+            const auto members = expandTakes({ clip });
+            const bool lock = clipLock::unlocked(members);
+            for (auto* member : members)
+                member->state.setProperty(clipLock::property, lock, &undo);
+            undo.beginNewTransaction();
             edit->markAsChanged();
             updateControls();
         };
@@ -239,10 +244,13 @@
 
     void syncItemInspector(te::Clip* clip, bool writable)
     {
+        syncTakes(clip);
         itemLock.setVisible(clip != nullptr);
         itemLock.setEnabled(clip && editingStopped());
         itemLock.setToggleState(clip && clipLock::locked(*clip), ju::dontSendNotification);
         itemLock.setButtonText(itemLock.getToggleState() ? "LOCKED" : "CLIP LOCK");
+        if (clip && clipLock::takeMember(*clip))
+            clip = nullptr;
         auto* wave = dynamic_cast<te::WaveAudioClip*>(clip);
         const bool enabled = wave && writable && canControlLoop(*wave);
         for (auto* label : { &pitchLabel, &stretchLabel, &slipLabel })

@@ -813,6 +813,7 @@ public:
         for (auto* control : trackCreationButtons)
             arrangement.addAndMakeVisible(control);
         heightButton = &button(workspaceHeightButtons, "MIN", [this] { toggleTrackHeights(); });
+        arrangement.addAndMakeVisible(heightButton);
         heightButton->setWantsKeyboardFocus(false);
         heightButton->setTooltip("Toggle highlighted track heights, or all tracks when nothing is selected");
         report("Create or open a project to begin");
@@ -999,6 +1000,12 @@ public:
             layoutRow({ effectButtons[0], effectButtons[1], effectButtons[2] }, trackControls.removeFromTop(36));
             layoutRow({ effectButtons[3], effectButtons[4] }, trackControls.removeFromTop(36));
             layoutRow(inspectorButtons, trackControls.removeFromTop(36));
+            auto takeControls = controls.withTrimmedTop(34);
+            takeCount.setBounds(takeControls.removeFromTop(32));
+            layoutRow({ &activeTakeLabel, &activeTake }, takeControls.removeFromTop(36));
+            deleteTake.setBounds(takeControls.removeFromTop(36).reduced(2));
+            keepTake.setBounds(takeControls.removeFromTop(36).reduced(2));
+            explodeTakes.setBounds(takeControls.removeFromTop(36).reduced(2));
             layoutRow({ &clipMute, &itemLock }, controls.removeFromTop(34));
             auto midiControls = controls;
             inspectorVelocity.setBounds(midiControls.removeFromTop(36));
@@ -1075,9 +1082,9 @@ public:
             editor->setBounds(editingPanelArea.getLocalBounds());
         }
         arrangement.setBounds(arrangementArea);
-        auto header = arrangement.getBounds().withWidth(headerWidth).reduced(7, 0);
+        auto header = arrangement.getLocalBounds().withWidth(headerWidth).reduced(7, 0);
         layoutRow(trackCreationButtons, header.withTrimmedTop(57).withHeight(32));
-        heightButton->setBounds(header.getX() + 70, header.getY() + 14, trackCreationButtons.back()->getWidth() / 2, 28);
+        heightButton->setBounds(header.removeFromRight(56).withY(14).withHeight(28));
         if (drumEditor.isVisible())
         {
             fitDrumViewport(drumViewStart);
@@ -3550,6 +3557,16 @@ public:
             return passed;
         };
         gui.setProject(te::createEmptyEdit(engine, project), project);
+        const auto titleButton = gui.heightButton->getBounds();
+        if (!check(gui.heightButton->getParentComponent() == &gui.arrangement
+                   && titleButton.getRight() == headerWidth - 7 && titleButton.getCentreY() == 28,
+                   "track height at right of TRACKS title"))
+            return false;
+        for (auto* control : gui.trackCreationButtons)
+            if (!check(control->getParentComponent() == &gui.arrangement && control->getY() >= 56
+                       && control->getBottom() <= gui.markerRow.getY() && control->getWidth() > 0,
+                       "track creation between TRACKS and MARKERS"))
+                return false;
         gui.addTrack(false);
         const int firstIndex = gui.selection;
         auto* firstTrack = gui.trackAt(firstIndex);
@@ -3691,6 +3708,8 @@ private:
         invokeShortcut(deleteItem, key);
         return trackAt(midiRow)->getClips().size() == clipCount;
     }
+
+    #include "../tests/AudioTakes.inc"
 
     static bool testInputRoutes(te::Engine& engine, const ju::File& directory, double rate, int frames)
     {
@@ -3952,7 +3971,7 @@ private:
             }
             bool wrapped = false;
             auto last = sync->time;
-            const int extra = static_cast<int>(std::ceil(0.6 / blockSeconds));
+            const int extra = static_cast<int>(std::ceil((punch ? 1.2 : 0.6) / blockSeconds));
             for (int i = 0; i < extra; ++i)
             {
                 processBlock();
@@ -3971,7 +3990,12 @@ private:
                     start, static_cast<int>(wrapped), static_cast<int>(expectedWrap));
             if (recording)
             {
-                gui.stop();
+                if (punch)
+                    gui.servicePunch();
+                else
+                    gui.stop();
+                if (transport.isRecording())
+                    return false;
                 const auto clips = first.getClips();
                 if (clips.size() != clipCount + 1)
                 {
@@ -3996,6 +4020,9 @@ private:
                     return false;
                 }
                 clips.getLast()->removeFromParent();
+                if (second.getClips().size() != 1)
+                    return false;
+                second.getClips().getLast()->removeFromParent();
             }
             else
                 transport.stop(true, false);
@@ -4055,6 +4082,8 @@ private:
             }
             else
                 gui.record();
+            if (cursor >= in)
+                return !transport.isRecording() && first.getClips().size() == before;
             const auto* context = transport.getCurrentPlaybackContext();
             if (!context || !transport.isRecording())
                 return fail(__LINE__);
@@ -4073,6 +4102,13 @@ private:
                         block.setSample(ch, n, signal(initial + i * frames + n));
                 midi.clear();
                 host.processBlock(block, midi);
+                if (!rolling && cursor == 0.7 && i == blocks / 2)
+                {
+                    gui.stop();
+                    gui.stop();
+                    if (!transport.isRecording())
+                        return fail(__LINE__);
+                }
             }
             const auto now = manager.getCurrentStreamTime();
             const auto timeline = frame(context->globalStreamTimeToEditTimeUnlooped(now).inSeconds());
@@ -4083,10 +4119,13 @@ private:
             const auto right = std::min({ frame(out), fileEnd, frame(context->getUnloopedPosition().inSeconds()) });
             if (!transport.isPlaying() || !transport.isRecording() || timeline < frame(cursor + run) - frames)
                 return fail(__LINE__);
-            gui.stop();
-            if (frame(transport.getPosition().inSeconds()) != frame(cursor))
+            if (rolling || timeline < frame(out))
+                gui.stop();
+            else
+                gui.servicePunch();
+            if (transport.isRecording() || frame(transport.getPosition().inSeconds()) != frame(cursor))
                 return fail(__LINE__);
-            if (right <= left)
+            if (timeline < frame(out))
                 return first.getClips().size() == before || fail(__LINE__);
 
             auto* wave = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
@@ -4127,6 +4166,12 @@ private:
             gui.slipAudio(*wave, 0);
             if (checkEdits)
             {
+                gui.actionSelection.requestedArea = EditingArea::timeline;
+                gui.actionSelection.selectClip(wave->itemID, false);
+                gui.updateControls();
+                if (!gui.keepTake.isEnabled() || gui.deleteTake.isEnabled() || gui.familyWritable(*wave))
+                    return fail(__LINE__);
+                gui.keepTake.onClick();
                 const auto margin = te::TimeDuration::fromSeconds(0.5);
                 if (left - fileStart != frame(0.5) || fileEnd - right != frame(0.5)
                     || !gui.applyClipChanges(gui.resizeClip(*wave, true, -margin), "Recover lead")
@@ -4136,22 +4181,192 @@ private:
                 undo.beginNewTransaction();
                 if (!undo.undo() || frame(wave->getPosition().getEnd().inSeconds()) != right
                     || !undo.redo() || frame(wave->getPosition().getEnd().inSeconds()) != fileEnd
-                    || !undo.undo() || !undo.undo() || wave->getPosition().time != fixed || !gui.save())
+                    || !undo.undo() || !undo.undo() || wave->getPosition().time != fixed
+                    || !undo.undo() || !gui.save())
                     return fail(__LINE__);
                 auto reopened = te::loadEditFromFile(engine, path);
                 auto* saved = reopened ? dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*reopened, wave->itemID)) : nullptr;
-                if (!saved || frame(sourceStart(*saved)) != frame(0.5) || slipSeconds(*saved) != 0
+                if (!saved || saved->state["simpleDawTakeGroup"].toString().isEmpty()
+                    || saved->state["simpleDawTakeGroup"] != wave->state["simpleDawTakeGroup"]
+                    || saved->state["simpleDawTakeAlternative"] != wave->state["simpleDawTakeAlternative"]
+                    || frame(sourceStart(*saved)) != frame(0.5) || slipSeconds(*saved) != 0
                     || frame(saved->getSourceLength().inSeconds()) != fileEnd - fileStart)
                     return fail(__LINE__);
             }
+            if (checkEdits)
+            {
+                // Cancel mid-window with two armed destinations and a clip
+                // spanning both boundaries. No split or muted remnant may survive.
+                // First verify a new session cannot append, then turn the two
+                // recordings into ordinary, independent split-test fixtures.
+                gui.record();
+                if (transport.isRecording())
+                    return fail(__LINE__);
+                for (auto* clip : { static_cast<te::Clip*>(wave), second.getClips().getLast() })
+                {
+                    gui.actionSelection.selectClip(clip->itemID, false);
+                    gui.updateControls();
+                    gui.keepTake.onClick();
+                    if (clipLock::takeMember(*clip))
+                        return fail(__LINE__);
+                }
+                const auto original = wave->state.createCopy();
+                gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(0.86),
+                                                   te::TimePosition::fromSeconds(0.96) };
+                gui.seek(0.7, false);
+                gui.record();
+                if (!transport.isRecording() || first.getClips().size() != before + 3)
+                    return fail(__LINE__);
+                for (int i = 0; i < static_cast<int>(0.21 * rate / frames); ++i)
+                    processBlock();
+                gui.stop();
+                if (transport.isRecording() || first.getClips().size() != before + 1
+                    || !wave->state.isEquivalentTo(original) || second.getClips().size() != 1)
+                    return fail(__LINE__);
+
+                gui.toggleLoop();
+                gui.record();
+                if (transport.isRecording() || transport.looping.get() || !gui.loopEnabled())
+                    return fail(__LINE__);
+                // Exercise both a wholly enclosed Original and a two-sided split.
+                // For [0.81, 4.01], Tracktion's setEnd can yield 0.9100000000000001.
+                const bool split = out > 3.0;
+                gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(split ? 0.91 : 0.75),
+                                                   te::TimePosition::fromSeconds(split ? 2.91 : 2.75) };
+                gui.seek(0.1, false);
+                gui.settings.setValue("countInEnabled", true);
+                gui.settings.setValue("countInBars", 1);
+                gui.record();
+                for (int pass = 1; pass <= 2; ++pass)
+                {
+                    if (!transport.isRecording() || !gui.countInPending() || transport.looping.get()
+                        || gui.editCursor.inSeconds() != 0.1 || wave->isMuted() == split)
+                        return fail(__LINE__);
+                    auto changed = gui.punchDestinations;
+                    ++changed.at(first.itemID).inputs;
+                    if (gui.prepareNextPass(changed, gui.punchWindow)
+                        || gui.prepareNextPass(gui.punchDestinations, fixed))
+                        return fail(__LINE__);
+                    for (int i = 0; i < static_cast<int>(6 * rate / frames); ++i)
+                        processBlock();
+                    gui.serviceCountIn();
+                    gui.servicePunch();
+                    if (gui.completedPasses != pass || !gui.countInPending())
+                        return fail(__LINE__);
+                    for (const auto& entry : gui.punchDestinations)
+                    {
+                        const auto& destination = entry.second;
+                        if (destination.members.size() != static_cast<size_t>(pass + 1)
+                            || destination.latest.size() != 1)
+                            return fail(__LINE__);
+                        auto* latest = te::findClipForID(*routeEdit, *destination.latest.begin());
+                        if (!latest || !latest->isMuted()
+                            || latest->state["simpleDawTakeGroup"].toString() != destination.group
+                            || static_cast<int>(latest->state["simpleDawTakeNumber"]) != pass)
+                            return fail(__LINE__);
+                    }
+                }
+                gui.stop(); // Cancel the third count-in.
+                if (transport.isRecording() || !gui.punchDestinations.empty())
+                    return fail(__LINE__);
+                const auto validGroup = [split](te::AudioTrack& track) {
+                    int members = 0, outside = 0;
+                    std::set<int> numbers;
+                    std::set<ju::String> groups, alternatives;
+                    for (auto* clip : track.getClips())
+                    {
+                        if (!clip->state.hasProperty("simpleDawTakeGroup"))
+                        {
+                            if (clip->isMuted())
+                                return false;
+                            ++outside;
+                            continue;
+                        }
+                        ++members;
+                        const int number = clip->state["simpleDawTakeNumber"];
+                        if (clip->isMuted() != (number != 2))
+                            return false;
+                        numbers.insert(number);
+                        groups.insert(clip->state["simpleDawTakeGroup"].toString());
+                        alternatives.insert(clip->state["simpleDawTakeAlternative"].toString());
+                    }
+                    return members == 3 && outside == (split ? 2 : 0)
+                        && groups.size() == 1 && groups.begin()->isNotEmpty()
+                        && alternatives.size() == 3 && alternatives.begin()->isNotEmpty()
+                        && numbers == std::set<int>{ 0, 1, 2 };
+                };
+                auto& history = routeEdit->getUndoManager();
+                const auto originalID = wave->itemID;
+                // Exercise the Inspector against real split and unsplit punch results.
+                for (auto* clip : first.getClips())
+                    if (takeNumber(*clip) == 2)
+                        gui.actionSelection.selectClip(clip->itemID, false);
+                gui.updateControls();
+                const auto activeIs = [&](int number, size_t count) {
+                    auto* selected = gui.selectedClip();
+                    const auto takes = alternativesFor(selected);
+                    if (!selected || takeNumber(*selected) != number || takes.size() != count
+                        || gui.activeTake.getSelectedId() != number + 1)
+                        return false;
+                    for (const auto& [key, clips] : takes)
+                        for (auto* clip : clips)
+                            if (visibleTake(*clip) != (key == number) || clip->isMuted() != (key != number))
+                                return false;
+                    return true;
+                };
+                if (!activeIs(2, 3) || gui.takeCount.getText() != "Recorded takes: 2")
+                    return fail(__LINE__);
+                gui.activeTake.setSelectedId(2, ju::sendNotificationSync);
+                if (!activeIs(1, 3))
+                    return fail(__LINE__);
+                gui.deleteTake.onClick();
+                if (!activeIs(0, 2) || gui.activeTake.getItemId(1) != 3)
+                    return fail(__LINE__);
+                gui.deleteTake.onClick();
+                if (!activeIs(2, 1))
+                    return fail(__LINE__);
+                gui.useHistory(false);
+                if (!activeIs(0, 2))
+                    return fail(__LINE__);
+                gui.useHistory(true);
+                if (!activeIs(2, 1))
+                    return fail(__LINE__);
+                gui.useHistory(false);
+                if (!activeIs(0, 2))
+                    return fail(__LINE__);
+                if (split && (!gui.testTakeEdits(first, path) || !activeIs(0, 2)))
+                    return fail(__LINE__);
+                const auto retained = gui.selectedClip()->itemID;
+                gui.keepTake.onClick();
+                if (!gui.selectedClip() || gui.selectedClip()->itemID != retained
+                    || !gui.familyWritable(*gui.selectedClip()) || first.getClips().size() != (split ? 3 : 1))
+                    return fail(__LINE__);
+                gui.useHistory(false);
+                if (!activeIs(0, 2))
+                    return fail(__LINE__);
+                gui.useHistory(false);
+                gui.useHistory(false);
+                if (!activeIs(2, 3) || !validGroup(first) || !validGroup(second) || !history.undo())
+                    return fail(__LINE__);
+                wave = dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*routeEdit, originalID));
+                if (!wave || !wave->state.isEquivalentTo(original) || second.getClips().size() != 1
+                    || !history.redo() || !validGroup(first) || !validGroup(second) || !history.undo())
+                    return fail(__LINE__);
+                gui.toggleLoop();
+                gui.settings.setValue("countInEnabled", false);
+            }
+            if (second.getClips().size() != 1)
+                return fail(__LINE__);
             wave->removeFromParent();
+            second.getClips().getLast()->removeFromParent();
             return true;
         };
         if (!punchCase(0.1, 0.81, 1.01, 3.0, 350, false, true)
+            || !punchCase(0.1, 0.81, 4.01, 6.0, 350, false, true)
             || !punchCase(0.1, 0.91, 1.41, 2.2, -30, true, false)
             || !punchCase(0.0, 0.15, 0.21, 1.0, -30, false, false)
-            || !punchCase(0.7, 0.81, 1.51, 1.0, 10, false, false)
-            || !punchCase(0.9, 0.81, 1.51, 0.3, 10, false, false)
+            || !punchCase(0.7, 0.81, 1.51, 2.0, 10, false, false)
+            || !punchCase(0.81, 0.81, 1.51, 0.3, 10, false, false)
             || !punchCase(0.4, 0.81, 1.51, 0.25, 0, false, false)
             || !punchCase(1.9, 0.81, 1.51, 0.4, 0, false, false))
             return false;
@@ -4684,9 +4899,21 @@ private:
     te::AudioTrack* trackAt(int index) const { return visibleTracks()[index]; }
     te::Clip* selectedClip() const
     {
-        if (edit && actionSelection.clips.size() == 1)
-            return te::findClipForID(*edit, *actionSelection.clips.begin());
-        return nullptr;
+        if (!edit || actionSelection.clips.empty())
+            return nullptr;
+        auto* first = te::findClipForID(*edit, *actionSelection.clips.begin());
+        if (!first || actionSelection.clips.size() == 1)
+            return first;
+        // A marquee can select several visible fragments of one Original.
+        if (!clipLock::takeMember(*first))
+            return nullptr;
+        for (auto id : actionSelection.clips)
+        {
+            auto* clip = te::findClipForID(*edit, id);
+            if (!clip || clip->state["simpleDawTakeGroup"] != first->state["simpleDawTakeGroup"])
+                return nullptr;
+        }
+        return first;
     }
 
     static te::WaveAudioClip* missingWave(te::Clip* clip)
@@ -4824,8 +5051,18 @@ private:
         const auto* primary = trackAt(selection);
         const auto primaryID = primary ? primary->itemID : te::EditItemID{};
         const auto drumNotes = selectedDrumNoteIDs();
+        const auto* previous = selectedClip();
+        const auto group = previous ? previous->state["simpleDawTakeGroup"].toString() : ju::String{};
         if (EffectsEditor::applyHistory(*edit, redoAction))
         {
+            if (group.isNotEmpty() && (!selectedClip() || !visibleTake(*selectedClip())))
+                for (auto* track : te::getAudioTracks(*edit))
+                    for (auto* clip : track->getClips())
+                        if (clip->state["simpleDawTakeGroup"].toString() == group && visibleTake(*clip))
+                        {
+                            actionSelection.selectClip(clip->itemID, false);
+                            break;
+                        }
             restoreDrumNoteSelection(drumNotes);
             selection = visibleTracks().indexOf(trackForID(primaryID));
 #if SIMPLEDAW_ENABLE_SOUNDFONT
@@ -4853,7 +5090,7 @@ private:
 
     static bool ordinaryClip(te::Clip& clip)
     {
-        return !clip.isGrouped() && !clip.isLinked() && !clip.getPosition().time.isEmpty()
+        return !clipLock::takeMember(clip) && !clip.isGrouped() && !clip.isLinked() && !clip.getPosition().time.isEmpty()
             && (dynamic_cast<te::WaveAudioClip*>(&clip) || dynamic_cast<te::MidiClip*>(&clip));
     }
 
@@ -4943,7 +5180,31 @@ private:
     {
         te::AudioTrack* track;
         te::ClipPosition position;
+        ju::ValueTree state;
     };
+
+    std::vector<Placement> duplicateTakePlan(const std::vector<te::Clip*>& clips) const
+    {
+        auto* member = selectedClip();
+        auto* track = member ? dynamic_cast<te::AudioTrack*>(member->getTrack()) : nullptr;
+        if (!member || !clipLock::takeMember(*member) || editCursor < te::TimePosition{}
+            || !destinationAvailable(track, static_cast<int>(clips.size()))
+            || placementError(TrackType::audio, *track).isNotEmpty())
+            return {};
+        auto start = member->getPosition().getStart();
+        for (auto* clip : clips)
+            start = std::min(start, clip->getPosition().getStart());
+        std::vector<Placement> plan;
+        for (auto* clip : clips)
+        {
+            auto pos = clip->getPosition();
+            pos.time = pos.time + (editCursor - start);
+            if (pos.getEnd() > te::Edit::getMaximumEditEnd())
+                return {};
+            plan.push_back({ track, pos, clip->state });
+        }
+        return plan;
+    }
 
     std::vector<Placement> pastePlan(ju::String* reason = nullptr) const
     {
@@ -4961,9 +5222,10 @@ private:
             auto* track = tracks[selectedIndex + item.trackOffset];
             const auto start = anchor + te::TimeDuration::fromSeconds(double(item.state[te::IDs::start]));
             const auto& tempoSequence = edit->tempoSequence;
-            const auto end = item.hasBeatTimes ? tempoSequence.toTime(tempoSequence.toBeats(start) + item.lengthBeats)
+            const bool musical = item.hasBeatTimes && !item.state.hasProperty("simpleDawTakeGroup");
+            const auto end = musical ? tempoSequence.toTime(tempoSequence.toBeats(start) + item.lengthBeats)
                 : start + te::TimeDuration::fromSeconds(double(item.state[te::IDs::length]));
-            const auto offset = te::TimeDuration::fromSeconds(item.hasBeatTimes
+            const auto offset = te::TimeDuration::fromSeconds(musical
                 ? item.offsetBeats.inBeats() / tempoSequence.getBeatsPerSecondAt(start)
                 : double(item.state[te::IDs::offset]));
             if (!destinationAvailable(track, ++added[track]) || start < te::TimePosition{}
@@ -4976,7 +5238,7 @@ private:
                 if (reason) *reason = error;
                 return {};
             }
-            plan.push_back({ track, { { start, end }, offset } });
+            plan.push_back({ track, { { start, end }, offset }, item.state });
         }
         return plan;
     }
@@ -5008,27 +5270,47 @@ private:
         return true;
     }
 
-    void pasteClips(const std::vector<Placement>& plan)
+    void pasteClips(const std::vector<Placement>& plan, bool duplicate = false)
     {
         auto& history = edit->getUndoManager();
-        history.beginNewTransaction("Paste clips");
+        history.beginNewTransaction(duplicate ? "Duplicate takes" : "Paste clips");
+        TakeCopies copies;
         ItemSelection pasted;
         std::map<te::EditItemID, te::EditItemID> remappedIDs;
-        for (size_t i = 0; i < plan.size(); ++i)
+        for (const auto& placement : plan)
         {
-            auto state = clipClipboard->clips[i].state.createCopy();
-            clearCloneIdentity(state, nullptr);
-            state.removeProperty(clipColourProperty, nullptr);
-            state.removeProperty(clipShadeProperty, nullptr);
+            auto state = placement.state.createCopy();
+            const bool grouped = state.hasProperty("simpleDawTakeGroup");
+            if (grouped)
+                copies.remap(state);
+            else
+            {
+                clearCloneIdentity(state, nullptr);
+                state.removeProperty(clipColourProperty, nullptr);
+                state.removeProperty(clipShadeProperty, nullptr);
+            }
             te::EditItemID::remapIDs(state, nullptr, *edit, &remappedIDs);
-            const auto& position = plan[i].position;
+            const auto& position = placement.position;
             state.setProperty(te::IDs::start, position.getStart().inSeconds(), nullptr);
-            state.setProperty(te::IDs::length, position.getLength().inSeconds(), nullptr);
-            state.setProperty(te::IDs::offset, position.getOffset().inSeconds(), nullptr);
-            if (auto* clip = plan[i].track->insertClipWithState(state))
+            te::Clip* clip = nullptr;
+            if (grouped)
+            {
+                // Restore the complete snapshot like track paste. The engine's
+                // import defaults can infer tempo/length and add edge fades.
+                placement.track->state.addChild(state, -1, &history);
+                clip = te::findClipForState(*placement.track, state);
+            }
+            else
+            {
+                state.setProperty(te::IDs::length, position.getLength().inSeconds(), nullptr);
+                state.setProperty(te::IDs::offset, position.getOffset().inSeconds(), nullptr);
+                clip = placement.track->insertClipWithState(state);
+            }
+            if (clip)
             {
                 setDrumClipChannel(*clip);
-                pasted.insert(clip->itemID);
+                if (visibleTake(*clip))
+                    pasted.insert(clip->itemID);
             }
             else
             {
@@ -5037,6 +5319,7 @@ private:
                 return;
             }
         }
+        history.beginNewTransaction();
         actionSelection.setClips(std::move(pasted));
     }
 
@@ -5047,7 +5330,7 @@ private:
 
     bool canControlLoop(const te::Clip& clip) const
     {
-        if (clip.isLooping() && !clip.state.hasProperty(loopCountProperty))
+        if (clipLock::takeMember(clip) || (clip.isLooping() && !clip.state.hasProperty(loopCountProperty)))
             return false;
         if (dynamic_cast<const te::MidiClip*>(&clip))
             return true;
@@ -5317,6 +5600,7 @@ private:
         return clipLock::writable(cloneMembers(clip));
     }
 
+    #include "AudioTakes.inc"
     #include "ItemInspector.inc"
     #include "ClipFades.inc"
 
@@ -5520,7 +5804,7 @@ private:
                 return {};
             clips.push_back(clip);
         }
-        return clips;
+        return expandTakes(clips);
     }
 
     inline static const juce::Identifier midiTrimExtentProperty { "simpleDawMidiTrimExtent" };
@@ -5538,7 +5822,7 @@ private:
     std::vector<ClipChange> movePlan(const std::vector<te::Clip*>& clips, int rowDelta,
                                      te::TimeDuration delta, ju::String* reason = nullptr, bool skipDrumLanes = false) const
     {
-        if (!clipLock::writable(clips))
+        if (!clipLock::unlocked(clips))
             return {};
         auto tracks = visibleTracks();
         if (skipDrumLanes)
@@ -5552,7 +5836,7 @@ private:
         for (auto* clip : clips)
         {
             auto* source = dynamic_cast<te::AudioTrack*>(clip->getTrack());
-            if (!ordinaryClip(*clip) || !source || source->isFrozen(te::Track::anyFreeze))
+            if ((!ordinaryClip(*clip) && !clipLock::takeMember(*clip)) || !source || source->isFrozen(te::Track::anyFreeze))
                 return {};
             auto position = clip->getPosition();
             if (dynamic_cast<te::MidiClip*>(clip) && (clip->isLooping() || clip->state.hasProperty(cloneFamilyProperty)))
@@ -5601,10 +5885,40 @@ private:
 
     bool applyClipChanges(const std::vector<ClipChange>& changes, const ju::String& transaction)
     {
-        if (changes.empty() || std::any_of(changes.begin(), changes.end(), [](const auto& change) {
-                return clipLock::locked(*change.clip);
-            }))
+        if (changes.empty())
             return false;
+        // Revalidate the drag plan at commit. A group may only translate as a unit.
+        std::map<te::Clip*, const ClipChange*> grouped;
+        for (const auto& change : changes)
+        {
+            if (clipLock::locked(*change.clip))
+                return false;
+            if (clipLock::takeMember(*change.clip) && !grouped.emplace(change.clip, &change).second)
+                return false;
+        }
+        while (!grouped.empty())
+        {
+            const auto* anchor = grouped.begin()->second;
+            const auto delta = anchor->position.getStart() - anchor->clip->getPosition().getStart();
+            const auto takes = alternativesFor(anchor->clip);
+            if (takes.empty())
+                return false;
+            for (const auto& entry : takes)
+                for (auto* member : entry.second)
+                {
+                    const auto it = grouped.find(member);
+                    if (it == grouped.end())
+                        return false;
+                    const auto& move = *it->second;
+                    const auto old = member->getPosition();
+                    if (move.destination != anchor->destination || move.loopTime || move.loopBeats || move.sourceResize
+                        || move.position.getOffset() != old.getOffset()
+                        || std::abs((move.position.getStart() - old.getStart() - delta).inSeconds()) > 1.e-9
+                        || std::abs((move.position.getEnd() - old.getEnd() - delta).inSeconds()) > 1.e-9)
+                        return false;
+                    grouped.erase(it);
+                }
+        }
         auto& history = edit->getUndoManager();
         std::vector<te::EditItemID> changedAudio;
         if (settings.getBoolValue("autoCrossfade", false))
@@ -5630,7 +5944,7 @@ private:
                 }
                 setDrumClipChannel(*clip);
             }
-            if (change.destination && clip->state.hasProperty(clipShadeProperty)
+            if (change.destination && !clipLock::takeMember(*clip) && clip->state.hasProperty(clipShadeProperty)
                 && cloneMembers(*clip).size() == 1)
                 clip->state.removeProperty(clipShadeProperty, &history);
             if (change.sourceResize && dynamic_cast<te::MidiClip*>(clip))
@@ -5927,6 +6241,9 @@ private:
             return;
 
         auto state = snapshot.state.createCopy();
+        TakeCopies copies;
+        for (auto child : state)
+            copies.remap(child);
         te::EditItemID::IDMap remapped;
         te::EditItemID::remapIDs(state, nullptr, *edit, &remapped);
         const auto remapPluginLinks = [&](auto&& visit, ju::ValueTree node) -> void {
@@ -6240,7 +6557,7 @@ private:
                 return actionTrack() && !drumMaster::isDrum(*actionTrack());
             if (action == Action::remove)
                 return actionTrack() && !drumMaster::isMaster(*actionTrack())
-                    && clipLock::writable(actionTrack()->getClips());
+                    && clipLock::unlocked(actionTrack()->getClips());
             if (action == Action::paste)
                 return canPasteTrack();
             return (action == Action::up || action == Action::down) && trackMoveNeighbor(action);
@@ -6256,6 +6573,8 @@ private:
             return canGlue(clips);
         if (action == Action::duplicate || action == Action::clone)
         {
+            if (action == Action::duplicate && !clips.empty() && clipLock::takeMember(*clips.front()))
+                return !duplicateTakePlan(clips).empty();
             if (clips.size() != 1 || !ordinaryClip(*clips.front()))
                 return false;
             auto& clip = *clips.front();
@@ -6265,12 +6584,14 @@ private:
             return editCursor >= te::TimePosition{} && editCursor < te::Edit::getMaximumEditEnd()
                 && destinationAvailable(track, 1);
         }
-        if ((action == Action::remove || action == Action::cut) && !clipLock::writable(clips))
+        if ((action == Action::remove || action == Action::cut) && !clipLock::unlocked(clips))
             return false;
         if (action == Action::remove)
             return !clips.empty();
         if (action == Action::copy || action == Action::cut)
-            return !clips.empty() && std::all_of(clips.begin(), clips.end(), [](auto* clip) { return ordinaryClip(*clip); });
+            return !clips.empty() && std::all_of(clips.begin(), clips.end(), [](auto* clip) {
+                return ordinaryClip(*clip) || clipLock::takeMember(*clip);
+            });
         if (action == Action::startMinus || action == Action::startPlus
             || action == Action::endMinus || action == Action::endPlus)
             return clips.size() == 1 && !clipChanges(action, clips).empty();
@@ -6309,8 +6630,8 @@ private:
         }
         else
         {
-            for (auto clipID : ids)
-                te::findClipForID(*edit, clipID)->removeFromParent();
+            for (auto* clip : selectedClips())
+                clip->removeFromParent();
             actionSelection.clips.clear();
         }
         edit->restartPlayback();
@@ -6378,7 +6699,14 @@ private:
             if (!tracks)
             {
                 auto* clip = selectedClip();
-                if (action == Action::clone && canUnclone(*clip))
+                if (clipLock::takeMember(*clip))
+                {
+                    const auto clips = selectedClips();
+                    for (auto* member : clips)
+                        member->flushStateToValueTree();
+                    pasteClips(duplicateTakePlan(clips), true);
+                }
+                else if (action == Action::clone && canUnclone(*clip))
                     uncloneClip(clip);
                 else
                     copyTimelineClip(clip, action == Action::clone);
@@ -6470,6 +6798,7 @@ private:
         timeSelection.reset();
         auto& transport = edit->getTransport();
         transport.looping = false;
+        edit->state.removeProperty("simpleDawPunchLoop", nullptr);
         transport.setLoopRange({});
         edit->markAsChanged();
         report("Time selection cleared");
@@ -7495,10 +7824,16 @@ private:
         return { {}, ju::jmax(te::TimePosition{} + edit->getLength(), barTime(1)) };
     }
 
+    bool loopEnabled() const
+    {
+        return edit->recordingPunchInOut ? static_cast<bool>(edit->state["simpleDawPunchLoop"])
+                                         : edit->getTransport().looping.get();
+    }
+
     void toggleLoop()
     {
         if (edit)
-            setLoopEnabled(!edit->getTransport().looping.get());
+            setLoopEnabled(!loopEnabled());
     }
 
     void setLoopEnabled(bool enabled)
@@ -7508,7 +7843,13 @@ private:
         if (countInPending())
             return;
         if (edit->recordingPunchInOut)
-            return report("Select Normal recording mode to enable Loop");
+        {
+            edit->getTransport().looping = false;
+            edit->state.setProperty("simpleDawPunchLoop", enabled, nullptr);
+            edit->markAsChanged();
+            updateControls();
+            return;
+        }
         auto& transport = edit->getTransport();
         if (transport.looping.get() == enabled)
             return;
@@ -8497,6 +8838,8 @@ private:
             g.drawRoundedRectangle(x - 3, y - 6, 6, 8, 3, 1.5f);
             g.fillRoundedRectangle(x - 5, y - 1, 10, 7, 1.5f);
         }
+        if (clipLock::takeMember(clip))
+            name += takeNumber(clip) ? " T" + ju::String(takeNumber(clip)) : " Orig";
         g.drawFittedText(name, title.reduced(4, 0), ju::Justification::centredLeft, 1);
     }
 
@@ -8590,11 +8933,23 @@ private:
             paintTrack(g, track, row, y, colour);
             if (drumMaster::isLane(track))
                 paintDrumLane(g, track, y, rowHeight(row), colour);
+            te::Clip* front = nullptr;
+            const auto paint = [&](te::Clip& clip) {
+                const auto target = dragPreview && actionSelection.clips.contains(clip.itemID) ? row + dragRowDelta : row;
+                paintClip(g, clip, rowTop(target), rowHeight(target), colour);
+            };
             for (auto* clip : track.getClips())
             {
-                const auto target = dragPreview && actionSelection.clips.contains(clip->itemID) ? row + dragRowDelta : row;
-                paintClip(g, *clip, rowTop(target), rowHeight(target), colour);
+                if (!visibleTake(*clip))
+                    continue;
+                if (actionSelection.clips.size() == 1 && actionSelection.clips.contains(clip->itemID)
+                    && dynamic_cast<te::WaveAudioClip*>(clip))
+                    front = clip;
+                else
+                    paint(*clip);
             }
+            if (front)
+                paint(*front);
             if (!dragPreview)
                 paintMixedWaveform(g, track, y, rowHeight(row), colour);
 
@@ -8602,6 +8957,8 @@ private:
             for (auto* clip : track.getClips())
             {
                 auto* audio = dynamic_cast<te::AudioClipBase*>(clip);
+                if (!visibleTake(*clip))
+                    continue;
                 const auto target = dragPreview && actionSelection.clips.contains(clip->itemID) ? row + dragRowDelta : row;
                 if (!audio || missingWave(audio) || rowHeight(target) <= 44)
                     continue;
@@ -8700,23 +9057,54 @@ private:
         return clip.getPosition().time;
     }
 
-    te::Clip* arrangementClipAt(ju::Point<int> point) const
+    // Repeated clicks reach even perfectly coincident audio clips. Resolve
+    // cycling on release so a drag always moves the selected layer.
+    te::Clip* arrangementClipAt(ju::Point<int> point, te::EditItemID cycleAfter = te::EditItemID{}) const
     {
         if (point.x < headerWidth || point.y < rulerHeight)
             return nullptr;
         const auto row = rowAt(point.y);
+        te::Clip* top = nullptr;
+        bool next = false;
         if (auto* track = trackAt(row))
         {
             const auto clips = track->getClips();
             for (int i = clips.size(); --i >= 0;)
-                if (clipBounds(clips[i]->getPosition().time, rowTop(row), rowHeight(row)).contains(point))
-                    return clips[i];
+            {
+                auto* clip = clips[i];
+                if (!visibleTake(*clip) || !clipBounds(clip->getPosition().time, rowTop(row), rowHeight(row)).contains(point))
+                    continue;
+                if (!top)
+                    top = clip;
+                if (!dynamic_cast<te::WaveAudioClip*>(top))
+                    return top;
+                if (!dynamic_cast<te::WaveAudioClip*>(clip))
+                    continue;
+                if (next || (!cycleAfter.isValid() && actionSelection.clips.size() == 1
+                             && actionSelection.clips.contains(clip->itemID)))
+                    return clip;
+                next = clip->itemID == cycleAfter;
+            }
         }
-        return nullptr;
+        return top;
+    }
+
+    void selectVisibleMembers(te::Clip& clip, bool toggle)
+    {
+        actionSelection.selectClip(clip.itemID, toggle);
+        const bool selected = actionSelection.clips.contains(clip.itemID);
+        for (const auto& entry : alternativesFor(&clip))
+            for (auto* member : entry.second)
+                if (selected && visibleTake(*member))
+                    actionSelection.clips.insert(member->itemID);
+                else
+                    actionSelection.clips.erase(member->itemID);
     }
 
     ClipDragEdge clipEdgeAt(const te::Clip& clip, int x) const
     {
+        if (clipLock::takeMember(clip))
+            return ClipDragEdge::none;
         const auto left = timeX(clip.getPosition().getStart());
         const auto right = timeX(clip.getPosition().getEnd());
         if (right - left < 16)
@@ -8773,7 +9161,7 @@ private:
         const auto tracks = visibleTracks();
         for (int row = firstRow, y = rulerHeight; row < tracks.size() && y < arrangement.getHeight(); y += rowHeight(row), ++row)
             for (auto* clip : tracks[row]->getClips())
-                if (actionSelection.clips.contains(clip->itemID))
+                if (visibleTake(*clip) && actionSelection.clips.contains(clip->itemID))
                     if (const auto bounds = clipBounds(displayedClipRange(*clip), y, rowHeight(row)); !bounds.isEmpty())
                         g.drawRoundedRectangle(bounds.toFloat().reduced(0.5f), 4.0f, 2.0f);
     }
@@ -8791,7 +9179,7 @@ private:
         for (int index = clips.size(); --index >= 0;)
         {
             auto* clip = clips[index];
-            if (!clipBounds(clip->getPosition().time, rowTop(row), rowHeight(row)).contains(event.getPosition()))
+            if (!visibleTake(*clip) || !clipBounds(clip->getPosition().time, rowTop(row), rowHeight(row)).contains(event.getPosition()))
                 continue;
             auto* midi = dynamic_cast<te::MidiClip*>(clip);
             if (!midi)
@@ -9093,7 +9481,8 @@ private:
             const bool draggable = dynamic_cast<te::WaveAudioClip*>(clip) || dynamic_cast<te::MidiClip*>(clip);
             const bool wasSelected = actionSelection.clips.contains(clip->itemID);
             if (!draggable || !wasSelected)
-                actionSelection.selectClip(clip->itemID, false);
+                selectVisibleMembers(*clip, false);
+            cycleAudio = wasSelected && actionSelection.clips.size() == 1 && dynamic_cast<te::WaveAudioClip*>(clip);
             if (draggable)
             {
                 dragItem = clip->itemID;
@@ -9122,7 +9511,7 @@ private:
         const auto tracks = visibleTracks();
         for (int row = firstRow, y = rulerHeight; row < tracks.size() && y < bounds.getBottom(); y += rowHeight(row), ++row)
             for (auto* clip : tracks[row]->getClips())
-                if (clipBounds(clip->getPosition().time, y, rowHeight(row)).intersects(selectionBox))
+                if (visibleTake(*clip) && clipBounds(clip->getPosition().time, y, rowHeight(row)).intersects(selectionBox))
                     items.insert(clip->itemID);
         if (!panels.mixerOpen && !items.empty() && effectsEditor.isVisible())
             closeEffectsEditor();
@@ -9394,7 +9783,7 @@ private:
                 if (auto* clip = te::findClipForID(*edit, rightArrangementItem))
                 {
                     selection = visibleTracks().indexOf(dynamic_cast<te::AudioTrack*>(clip->getTrack()));
-                    actionSelection.selectClip(rightArrangementItem, true);
+                    selectVisibleMembers(*clip, true);
                 }
                 else
                     return;
@@ -9463,7 +9852,10 @@ private:
             finishDrag();
         }
         else if (dragItem.isValid() && !clipDragged && event.getDistanceFromDragStart() < 5)
-            actionSelection.setClips({ dragItem });
+        {
+            auto* clip = cycleAudio ? arrangementClipAt(event.getPosition(), dragItem) : nullptr;
+            actionSelection.setClips({ clip ? clip->itemID : dragItem });
+        }
         boxAnchor.reset();
         selectionBox = {};
         dragItem = {};
@@ -9523,7 +9915,7 @@ private:
         }
         playButton->setToggleState(playActive(), ju::dontSendNotification);
         pauseButton->setToggleState(paused, ju::dontSendNotification);
-        loopButton->setToggleState(edit && edit->getTransport().looping.get(), ju::dontSendNotification);
+        loopButton->setToggleState(edit && loopEnabled(), ju::dontSendNotification);
         clickButton->setToggleState(settings.getBoolValue("metronomeEnabled"), ju::dontSendNotification);
         countButton->setToggleState(settings.getBoolValue("countInEnabled"), ju::dontSendNotification);
         for (auto* control : trackCreationButtons)
@@ -9535,6 +9927,14 @@ private:
         if (edit)
         {
             std::erase_if(actionSelection.clips, [this](auto id) { return !te::findClipForID(*edit, id); });
+            for (auto* clip : selectedClips())
+                if (clipLock::takeMember(*clip))
+                {
+                    if (visibleTake(*clip))
+                        actionSelection.clips.insert(clip->itemID);
+                    else
+                        actionSelection.clips.erase(clip->itemID);
+                }
             const auto visible = visibleTracks();
             std::erase_if(actionSelection.tracks, [this, &visible](auto id) {
                 return !visible.contains(trackForID(id));
@@ -9805,12 +10205,13 @@ private:
         syncMidi(inspectorVelocity, midiVelocityProperty, 100);
         syncMidi(inspectorTranspose, midiTransposeProperty, 0);
         syncItemInspector(inspectorClip, canEditInspector && writableItem);
-        clipMute.setVisible(inspectorClip != nullptr);
+        const bool grouped = inspectorClip && clipLock::takeMember(*inspectorClip);
+        clipMute.setVisible(inspectorClip && !grouped);
         clipMute.setEnabled(liveInspector && inspectorClip && writableItem);
         const bool mutedClip = inspectorClip && inspectorClip->isMuted();
         clipMute.setToggleState(mutedClip, ju::dontSendNotification);
         clipMute.setButtonText(mutedClip ? "CLIP MUTED" : "CLIP MUTE");
-        auto* audio = inspectedAudioClip();
+        auto* audio = grouped ? nullptr : inspectedAudioClip();
         for (auto* label : { &clipGainLabel, &fadeInLabel, &fadeOutLabel })
             label->setVisible(audio != nullptr);
         for (auto* slider : { &inspectorGain, &inspectorFadeIn, &inspectorFadeOut })
@@ -9914,6 +10315,7 @@ private:
             resized();
         }
         serviceCountIn();
+        servicePunch();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         if (edit && pendingSoundFontPlay && !soundFontLoadsPending())
             play();
@@ -10126,6 +10528,7 @@ private:
     std::optional<TrackSettings> inspectorClipboard;
     std::map<te::EditItemID, std::unique_ptr<Meter>> meters;
     double lastMeterPoll = ju::Time::getMillisecondCounterHiRes();
+    bool cycleAudio = false;
     te::EditItemID dragItem, rightArrangementItem;
     EditingArea rightArrangementArea = EditingArea::timeline;
     bool arrangementRightPress = false, arrangementRightWheel = false;

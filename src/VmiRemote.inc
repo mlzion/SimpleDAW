@@ -318,7 +318,7 @@
             case Control::stop: return vmiTransportStopped() ? 127 : 0;
             case Control::record: return recordActive() ? 127 : 0;
             case Control::pause: return paused ? 127 : 0;
-            case Control::loop: return edit->getTransport().looping.get() ? 127 : 0;
+            case Control::loop: return loopEnabled() ? 127 : 0;
             case Control::recordingMode: return edit->recordingPunchInOut ? 127 : 0;
             default: return 0;
         }
