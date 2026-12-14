@@ -4160,7 +4160,10 @@ private:
                     return fail(__LINE__);
                 auto reopened = te::loadEditFromFile(engine, path);
                 auto* saved = reopened ? dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*reopened, wave->itemID)) : nullptr;
-                if (!saved || frame(sourceStart(*saved)) != frame(0.5) || slipSeconds(*saved) != 0
+                if (!saved || saved->state["simpleDawTakeGroup"].toString().isEmpty()
+                    || saved->state["simpleDawTakeGroup"] != wave->state["simpleDawTakeGroup"]
+                    || saved->state["simpleDawTakeAlternative"] != wave->state["simpleDawTakeAlternative"]
+                    || frame(sourceStart(*saved)) != frame(0.5) || slipSeconds(*saved) != 0
                     || frame(saved->getSourceLength().inSeconds()) != fileEnd - fileStart)
                     return fail(__LINE__);
             }
@@ -4168,6 +4171,14 @@ private:
             {
                 // Cancel mid-window with two armed destinations and a clip
                 // spanning both boundaries. No split or muted remnant may survive.
+                // First verify a new session cannot append, then turn the two
+                // recordings into ordinary, independent split-test fixtures.
+                gui.record();
+                if (transport.isRecording())
+                    return fail(__LINE__);
+                for (auto* clip : { static_cast<te::Clip*>(wave), second.getClips().getLast() })
+                    for (auto property : { "simpleDawTakeGroup", "simpleDawTakeAlternative", "simpleDawTakeNumber" })
+                        clip->state.removeProperty(property, nullptr);
                 const auto original = wave->state.createCopy();
                 gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(0.86),
                                                    te::TimePosition::fromSeconds(0.96) };
@@ -4181,6 +4192,55 @@ private:
                 if (transport.isRecording() || first.getClips().size() != before + 1
                     || !wave->state.isEquivalentTo(original) || second.getClips().size() != 1)
                     return fail(__LINE__);
+
+                gui.toggleLoop();
+                gui.record();
+                if (transport.isRecording() || transport.looping.get() || !gui.loopEnabled())
+                    return fail(__LINE__);
+                gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(0.75),
+                                                   te::TimePosition::fromSeconds(2.75) };
+                gui.seek(0.1, false);
+                gui.settings.setValue("countInEnabled", true);
+                gui.settings.setValue("countInBars", 1);
+                gui.record();
+                for (int pass = 1; pass <= 2; ++pass)
+                {
+                    if (!transport.isRecording() || !gui.countInPending() || transport.looping.get()
+                        || gui.editCursor.inSeconds() != 0.1 || !wave->isMuted())
+                        return fail(__LINE__);
+                    for (int i = 0; i < static_cast<int>(6 * rate / frames); ++i)
+                        processBlock();
+                    gui.serviceCountIn();
+                    gui.servicePunch();
+                    if (gui.completedPasses != pass || !gui.countInPending())
+                        return fail(__LINE__);
+                }
+                gui.stop(); // Cancel the third count-in.
+                if (transport.isRecording() || !gui.punchDestinations.empty())
+                    return fail(__LINE__);
+                const auto validGroup = [](te::AudioTrack& track) {
+                    std::set<int> numbers;
+                    std::set<ju::String> groups, alternatives;
+                    for (auto* clip : track.getClips())
+                    {
+                        if (!clip->state.hasProperty("simpleDawTakeGroup"))
+                            continue;
+                        const int number = clip->state["simpleDawTakeNumber"];
+                        if (clip->isMuted() != (number != 2))
+                            return false;
+                        numbers.insert(number);
+                        groups.insert(clip->state["simpleDawTakeGroup"].toString());
+                        alternatives.insert(clip->state["simpleDawTakeAlternative"].toString());
+                    }
+                    return groups.size() == 1 && alternatives.size() == 3 && numbers == std::set<int>{ 0, 1, 2 };
+                };
+                auto& history = routeEdit->getUndoManager();
+                if (!validGroup(first) || !validGroup(second) || !history.undo()
+                    || !wave->state.isEquivalentTo(original) || second.getClips().size() != 1
+                    || !history.redo() || !validGroup(first) || !validGroup(second) || !history.undo())
+                    return fail(__LINE__);
+                gui.toggleLoop();
+                gui.settings.setValue("countInEnabled", false);
             }
             if (second.getClips().size() != 1)
                 return fail(__LINE__);
@@ -6511,6 +6571,7 @@ private:
         timeSelection.reset();
         auto& transport = edit->getTransport();
         transport.looping = false;
+        edit->state.removeProperty("simpleDawPunchLoop", nullptr);
         transport.setLoopRange({});
         edit->markAsChanged();
         report("Time selection cleared");
@@ -7536,10 +7597,16 @@ private:
         return { {}, ju::jmax(te::TimePosition{} + edit->getLength(), barTime(1)) };
     }
 
+    bool loopEnabled() const
+    {
+        return edit->recordingPunchInOut ? static_cast<bool>(edit->state["simpleDawPunchLoop"])
+                                         : edit->getTransport().looping.get();
+    }
+
     void toggleLoop()
     {
         if (edit)
-            setLoopEnabled(!edit->getTransport().looping.get());
+            setLoopEnabled(!loopEnabled());
     }
 
     void setLoopEnabled(bool enabled)
@@ -7549,7 +7616,13 @@ private:
         if (countInPending())
             return;
         if (edit->recordingPunchInOut)
-            return report("Select Normal recording mode to enable Loop");
+        {
+            edit->getTransport().looping = false;
+            edit->state.setProperty("simpleDawPunchLoop", enabled, nullptr);
+            edit->markAsChanged();
+            updateControls();
+            return;
+        }
         auto& transport = edit->getTransport();
         if (transport.looping.get() == enabled)
             return;
@@ -9564,7 +9637,7 @@ private:
         }
         playButton->setToggleState(playActive(), ju::dontSendNotification);
         pauseButton->setToggleState(paused, ju::dontSendNotification);
-        loopButton->setToggleState(edit && edit->getTransport().looping.get(), ju::dontSendNotification);
+        loopButton->setToggleState(edit && loopEnabled(), ju::dontSendNotification);
         clickButton->setToggleState(settings.getBoolValue("metronomeEnabled"), ju::dontSendNotification);
         countButton->setToggleState(settings.getBoolValue("countInEnabled"), ju::dontSendNotification);
         for (auto* control : trackCreationButtons)

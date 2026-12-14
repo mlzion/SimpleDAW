@@ -831,7 +831,7 @@ private:
 
     #include "AudioPunch.inc"
 
-    void record()
+    void record(bool restarting = false)
     {
         if (!ready() || countInPending() || edit->getTransport().isRecording())
             return;
@@ -851,7 +851,7 @@ private:
 
         // Reopening an edit can restore arming before the first playback context exists.
         edit->getTransport().ensureContextAllocated();
-        bool armed = false;
+        bool armed = false, midiArmed = false;
         for (auto* instance : edit->getAllInputDevices())
             for (auto* track : te::getAudioTracks(*edit))
                 if (isArmed(*instance, track->itemID))
@@ -863,8 +863,13 @@ private:
                         return warnPlacement(error);
                     if (edit->recordingPunchInOut && type == TrackType::audio)
                         ++destinations[track->itemID].inputs;
+                    midiArmed |= type == TrackType::midi;
                     armed = true;
                 }
+        if (edit->recordingPunchInOut && loopEnabled() && midiArmed)
+            return warnPunch("Repeated Punch requires audio inputs only.");
+        if (restarting && (!edit->recordingPunchInOut || destinations.empty()))
+            return;
         if (armed)
         {
             if (managedProject())
@@ -887,7 +892,14 @@ private:
                 const te::TimeRange window { snap(timeSelection->getStart()), snap(timeSelection->getEnd()) };
                 if (window.isEmpty() || snap(editCursor) >= window.getStart())
                     return warnPunch("Place the edit cursor at least one sample before a valid punch selection.");
-                if (!preparePunch(std::move(destinations), window))
+                if (loopEnabled() && window.getLength().inSeconds() < 2.0)
+                    return warnPunch("Select at least two seconds for repeated Punch.");
+                if (restarting)
+                {
+                    if (!prepareNextPass(destinations, window))
+                        return warnPunch("Punch destinations or recording window changed.");
+                }
+                else if (!preparePunch(std::move(destinations), window))
                     return;
             }
             const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : editCursor;
@@ -910,7 +922,7 @@ private:
         report("Arm an audio or MIDI input first");
     }
 
-    void stop()
+    void stop(bool automatic = false)
     {
         if (!edit)
             return;
@@ -923,8 +935,10 @@ private:
         if (punching)
         {
             auto* context = edit->getTransport().getCurrentPlaybackContext();
+            // Latch even a Stop during the compensated tail, before returning.
+            repeatPunch &= automatic && hasPlaybackOutput();
             const auto status = punchStatus();
-            if (!cancelled && recording && context && context->getUnloopedPosition() >= punchOut
+            if (!cancelled && recording && context && context->getUnloopedPosition() >= punchWindow.getEnd()
                 && status == PunchStatus::capturing && hasPlaybackOutput())
                 return;
             discard |= !recording || status != PunchStatus::finished;
@@ -945,7 +959,8 @@ private:
         if (punching && !finishPunch(!discard))
         {
             discard = true;
-            report("Punch discarded. Original clips restored.");
+            report(completedPasses ? "Incomplete punch discarded. Latest take restored."
+                                   : "Punch discarded. Original clips restored.");
         }
         cancelCountIn();
         edit->getTransport().setPosition(editCursor);
@@ -956,6 +971,12 @@ private:
         {
             edit->markAsChanged();
             report("Recording stopped. Save the project to keep the new items.");
+            if (punching && repeatPunch)
+            {
+                record(true);
+                if (!punchDestinations.empty() && !edit->getTransport().isRecording())
+                    finishPunch(false);
+            }
         }
     }
 

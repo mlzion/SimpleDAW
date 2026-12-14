@@ -13,6 +13,7 @@ FetchContent_Declare(tracktion
     SOURCE_SUBDIR modules)
 FetchContent_MakeAvailable(juce tracktion)
 include(cmake/JuceDeviceSelector.cmake)
+include(cmake/JucePunchUndo.cmake)
 include(cmake/RestoreTracktionOverlap.cmake)
 include(cmake/TracktionLiveMidi.cmake)
 include(cmake/TracktionClipLock.cmake)
