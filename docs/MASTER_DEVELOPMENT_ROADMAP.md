@@ -31,8 +31,8 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.52.0 | Track management and parent/child routing |
 | v0.54.0 | Drum Mixer and live drum recording |
 | v0.56.0 | MIDI Expression and controller overdubbing |
-| v0.57.0 | Automation Foundation |
-| v0.58.0 | Advanced automation and LFO |
+| v0.57.0 | Automation Foundation — owner-approved preliminary graphical relative Mixer automation, parameter selection/ganging, loop-window node editing and reusable automation clips; [design](Automation-Design.md) |
+| v0.58.0 | Advanced automation and LFO — deferred extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
 | v0.59.0 | Finished song export |
 | v0.60.0 | Project safety and workflow refinement |
 | v0.61.0 | Performance audit and optimization |
