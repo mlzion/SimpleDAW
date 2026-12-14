@@ -1,8 +1,8 @@
 # SimpleDAW project status
 
-## v0.28.0 — Functional scope accepted; Z1 pending
+## v0.28.0 — Owner accepted 2026-12-13
 
-Advanced Clip Editing and Recoverable Punch. B0/B0.1 audits complete; B1–B4 owner accepted at `5324cd601a0f577b88fc46f5c8220c061210c7af`. [Acceptance record](docs/acceptance/v0.28.0-B1-B4.md). B5 documentation reconciliation precedes Z1 cleanup; final merge withheld until Z1 acceptance. Branch `v0.28.0-clip-editing`. Loop Recording and Audio/MIDI Takes remains v0.29.0; External Plugin Hosting remains v0.50.0. See [active scope](docs/specifications/v0.28.0-clip-editing.md) and [next version](docs/specifications/v0.29.0-loop-takes.md).
+Advanced Clip Editing and Recoverable Punch. B0/B0.1 audits complete; B1–B4 owner accepted at `5324cd601a0f577b88fc46f5c8220c061210c7af`. [Acceptance record](docs/acceptance/v0.28.0-B1-B4.md). B5 complete; Z1 accepted at `3cf12e18991bce26482bfec0cafb92335f84eabf`. [Z1 acceptance](docs/acceptance/v0.28.0-Z1.md). Combined 82 PASS, 0 FAIL, 1 deferred; final main integration authorized. Branch `v0.28.0-clip-editing`. Loop Recording and Audio/MIDI Takes remains v0.29.0; External Plugin Hosting remains v0.50.0. See [active scope](docs/specifications/v0.28.0-clip-editing.md) and [next version](docs/specifications/v0.29.0-loop-takes.md).
 
 ## v0.27.0 — Owner accepted 2026-12-12
 
