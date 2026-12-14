@@ -16,6 +16,13 @@ namespace clipLock
         return clip.state.hasProperty("simpleDawTakeGroup");
     }
 
+    // Only for operations whose write set already includes every alternative.
+    template<typename Clips>
+    bool unlocked(const Clips& clips)
+    {
+        return std::none_of(clips.begin(), clips.end(), [](auto* clip) { return locked(*clip); });
+    }
+
     // Check the entire write set before beginning an edit. Linked MIDI sequences
     // must remain identical, even when only one member is protected.
     template<typename Clips>
