@@ -4062,14 +4062,23 @@ private:
             gui.applyMetronomeSettings();
             gui.timeSelection = te::TimeRange { te::TimePosition::fromSeconds(in), te::TimePosition::fromSeconds(out) };
             gui.seek(cursor, false);
+            const auto before = first.getClips().size();
             if (rolling)
             {
+                // The GUI only accepts Record while stopped. Exercise Tracktion's
+                // rolling entry point with the same selection used by gui.record().
+                transport.setLoopRange(*gui.timeSelection);
                 gui.play();
                 for (int i = 0; i < 4; ++i)
                     processBlock();
+                const auto* playback = transport.getCurrentPlaybackContext();
+                if (!playback || !playback->isPlaying() || playback->getPosition().inSeconds() <= cursor
+                    || transport.isRecording())
+                    return fail(__LINE__);
+                transport.record(false);
             }
-            const auto before = first.getClips().size();
-            gui.record();
+            else
+                gui.record();
             const auto* context = transport.getCurrentPlaybackContext();
             if (!context || !transport.isRecording())
                 return fail(__LINE__);
