@@ -10,6 +10,7 @@
         };
         const ju::TemporaryFile file(".tracktionedit"), preferences(".settings");
         MainGui gui(engine, preferences.getFile());
+        gui.setVisible(true); // JUCE hit testing requires a visible root component.
         auto project = te::createEmptyEdit(engine, file.getFile());
         project->ensureNumberOfAudioTracks(maxTracks - 1);
         auto* drum = drumMaster::provision(*project, true);

@@ -12,7 +12,7 @@
         const ju::TemporaryFile path(".tracktionedit"), settingsFile(".settings");
         MainGui gui(engine, settingsFile.getFile());
         gui.setVisible(true);
-        gui.setSize(1440, 900);
+        gui.setSize(1440, 850); // Keep the 12 compact rows scrollable before docking.
         gui.setProject(te::createEmptyEdit(engine, path.getFile()), path.getFile());
         if (!gui.ensureTestArrangementTracks(12))
             return false;
@@ -405,9 +405,11 @@
             return mouse(gui.arrangement, { gui.timeX(seconds(time)), gui.rowTop(index) + 10 },
                          ju::ModifierKeys::leftButtonModifier);
         };
-        gui.scrollRows(1);
+        gui.scrollRows(rowForClip);
         const auto firstRow = gui.firstRow;
-        gui.openClipEditor(clipPoint(1, 2.2));
+        if (!check(firstRow == rowForClip && firstRow > 0, "fixture places the target at the top after scrolling"))
+            return false;
+        gui.openClipEditor(clipPoint(rowForClip, 2.2));
         if (!check(gui.pianoRollClip == clip->itemID && gui.firstRow == firstRow,
             "opening an already-visible Piano Roll target leaves vertical scroll alone"))
             return false;
