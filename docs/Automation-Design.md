@@ -1,19 +1,30 @@
-# SimpleDAW — Future automation design
-Status: functional design agreed 2026-12-08; implementation deferred until static Mixer is complete. Subject to compatibility investigation against pinned Tracktion Engine 3.2.0. Prefer native engine recording, curves, interpolation, persistence and playback wherever compatible; do not build a redundant engine without review.
+# SimpleDAW — Mixer Automation Foundation
 
-## Workflow
-Select Mixer channels, enable AUTO REC, play, adjust, stop. Selection is the recording enable; no per-track arm controls. Selection is locked throughout the recording pass. Unselected channels are protected from recording and continue existing automation playback. No selection means no eligible recording targets. Ganged adjustments write each affected selected parameter individually. Mute and Solo remain audition controls, gangable but never recorded.
+Status: owner-approved preliminary functional direction, 2026-12-14. Planned placeholder v0.57.0; promote only when selected under the authoritative roadmap. This supersedes the 2026-12-08 live-recording-first design (retained in Git history). No implementation or build authorization.
 
-## Data and timing
-One logical project-wide automation dataset, indexed by timeline position, stable track ID and parameter ID. No automation clips, separate takes or per-track files. Prefer sparse change records, not a dense table. Record only manual changes (including ganged changes), never automation-driven movements. Proposed fixed 25 ms recording interval (40 Hz), subject to listening tests and native engine compatibility; interpolate smoothly on playback. Capture a few preceding samples or equivalent boundary points to preserve the initial value. Preserve unchanged parameters and data outside the edited interval; remove stale points inside a manually overwritten interval, including stationary holds. Resume existing automation on release as the proposed initial behavior. Exact boundary handling requires validation.
+## Objective
+Simple graphical dynamic mixing: establish a static mix, select a time window and parameters, edit nodes while listening to loop playback. Simplicity first; extend only when practical use demonstrates a need and simplicity is retained.
 
-Recording may begin anywhere on the timeline. Playback and seeking must resolve the applicable values directly at the current position, including loops. Absolute timeline time is the current design basis; tempo-change behavior remains to be resolved against native engine capabilities.
+## Workspace and workflow
+- Reuse the existing Mixer workspace, transport, compressed arrangement overview (thin clip representations, not track selectors), timeline header, time window tool, markers, track selection, ganging and Undo/Redo/History.
+- Normal Mixer mode adjusts static values as today.
+- Automation selection mode lets the user click and highlight applicable Mixer parameters instead of changing their values. Select different parameters on different tracks; select applicable Master/FX bus controls through the Bus Inspector. Reuse existing selection conventions where practical.
+- Open Automation Editor: replace mixer strips with a selected-parameter list alongside a time-based node editor. Retain the compressed overview and shared transport. No separate permanent screen or additional normal arrangement lanes.
+- The selected time window fills the node editor. Switch between selected envelopes while listening; initially edit one envelope at a time. Return to Mixer without unnecessarily resetting playback or selection context.
+- Existing automation clip editing should restore its saved destinations, envelopes and time range without reselecting parameters. Exact selection mechanism remains open.
 
-## Controls and editing
-Global AUTO playback enable and AUTO REC independent of audio/MIDI recording. Initial automatable parameters: volume, pan, three-band track EQ gains, FX1/FX2 sends when implemented. Preserve static mix for comparison when AUTO is off. Master and future FX channels use applicable parameters. One shared automation lane below Master stereo overview; no selection displays all curves, selection filters visible curves. Allow parameter isolation, graphical point/range editing, clear selected range, copy/paste and move ranges. Re-record to correct a performance rather than maintain take history; retain one pre-pass backup for recovery. No elaborate automation-specific undo history. Stable IDs preserve association through rename/reorder; deletion removes associated data and duplication should copy it.
+## Relative adjustments and ganging
+Automation changes effective parameter values without overwriting the static mix. Zero adjustment means no deviation; subsequent static mix changes preserve relative automation. Use parameter-appropriate relative scaling (not literal multiplication of every parameter, e.g. centered pan). Define limits and conversions during design/implementation.
+One ganged parameter adjustment applies to the group through one envelope, preserving each member's static setting. Other parameters are independently adjusted. Group destinations must be preserved with saved automation rather than depend on current selection. Initial candidates: volume, pan, three-band EQ gains, FX1/FX2 sends, applicable bus and effect parameters; confirm actual initial inventory before coding.
 
-## Compatibility gate
-Before implementation inspect exact pinned Tracktion source and prototype one native volume recording, playback, seek, save/reopen. Verify parameter registration, manual versus playback change provenance, selection gating, grouped writes, overwrite boundaries, interpolation, static mix restoration, native persistence and timing/tempo semantics. Physical file format/location, native versus adapter architecture, exact pre-capture length, release behavior and backup mechanism remain implementation decisions. No automation coding or build authorized by this document.
+## Automation clips
+Reusable time-based containers independent of musical audio/MIDI/drum clips. Retain destination identities, time boundaries and envelopes. Intended basic operations: create, edit, move, duplicate (independent copy), clone (linked copy), loop and delete. Exact storage, grouping of envelopes into clips, visualization and selection remain open; choose the simplest practical approach. Do not introduce elaborate linking, nested groups or advanced overlap management. Use stable destination identities through rename/reorder; resolve deletion safely.
 
-## Immediate priority: static Mixer
-One dedicated workspace, no MIN/MAX or Arm/Monitor. Shared Inspector volume, pan, three-band track EQ, mute and solo; sends planned with routing. Four-band parametric effect EQ is separate. Shared parameter ownership, wider readable strips, updated faders, stereo meters, synchronized tracklist selection, left-select/right-toggle and ganged applicable controls. Reserve Master overview and future automation lane. Verify static controls hands-on and automate internal signal correctness where practical. Automation remains deferred.
+## Separate clip effects
+Clip ADSR and LFO are sound-shaping effects, not part of the Mixer automation workspace. They should follow musical clip duplication, cloning and looping. Inspector or Effects Editor placement is deferred. No clip-effect implementation is included in Automation Foundation.
+
+## Deferred scope
+Live/MIDI automation recording, Read/Write/Touch/Latch modes, multiple simultaneous node editors, nested groups, elaborate linking, advanced overlap handling, permanent arrangement automation lanes and custom clip modulation editors. Do not design for every contingency.
+
+## Technical gate and acceptance
+Before coding, audit pinned Tracktion Engine capabilities and reuse native processing, curves, interpolation and persistence where compatible with the relative clip model. Resolve parameter scaling, storage, existing-clip editing, boundary continuity, minimal overlap behavior, stable destination lifecycle, playback/seek/loop/export consistency and current-version save/reopen. Avoid redundant engine work. Retain audit under docs/audits and link it here per AGENTS.md. Owner evaluates visible workflow and audible behavior; targeted internal tests cover timing, DSP and persistence. Acceptance: establish static mix, select destinations/parameters and range, edit while listening, reopen and reuse adjustments reliably. No version promotion, source changes or build dispatch authorized by this document.
