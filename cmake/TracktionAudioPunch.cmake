@@ -59,16 +59,37 @@ simpledaw_patch_midi("${punch_wave}" [=[
 
 # Use half-open sample intervals. Never enter the native silence insertion
 # branch for a late callback, late trigger or negative record adjustment.
-simpledaw_patch_midi("${punch_wave}" [=[
-                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=] [=[
-                if (recordingContext->boundedPunch)
-                {
-                    auto& rc = *recordingContext;
+set(punch_input_clock [=[
+                    // Input runs before fillNextNodeBlock advances the reference
+                    // range and process() applies the pending seek at its new start.
+                    // Map this input timestamp back from that same sync point.
+                    auto inputFrame = tracktion::toSamples (blockStart, rc.sampleRate);
+                    if (rc.firstRecCallback)
+                        if (const auto pending = context.getPendingPositionChange())
+                            if (auto* head = context.getNodePlayHead())
+                            {
+                                const auto sync = head->getReferenceSampleRange().getEnd();
+                                inputFrame = tracktion::toSamples (*pending, rc.sampleRate)
+                                           + tracktion::graph::timeToSample (streamTime, rc.sampleRate) - sync;
+                            }
+
+                    const auto block = inputFrame - rc.adjustSamples;]=])
+# Upgrade a dependency tree already patched by B4 without inserting a second
+# bounded Punch branch ahead of the native overlap check.
+file(READ "${tracktion_SOURCE_DIR}/modules/tracktion_engine/${punch_wave}" punch_source)
+if(punch_source MATCHES "recordingContext->boundedPunch")
+    simpledaw_patch_midi("${punch_wave}" [=[
                     // Input precedes dispatch of the pending start position in
                     // NodePlaybackContext::process on the first playing block.
                     const auto time = rc.firstRecCallback ? context.getPendingPositionChange().value_or (blockStart)
                                                           : blockStart;
-                    const int64_t block = tracktion::toSamples (time, rc.sampleRate) - rc.adjustSamples;
+                    const int64_t block = tracktion::toSamples (time, rc.sampleRate) - rc.adjustSamples;]=] "${punch_input_clock}")
+else()
+    string(CONFIGURE [=[
+                if (recordingContext->boundedPunch)
+                {
+                    auto& rc = *recordingContext;
+@punch_input_clock@
                     const auto first = std::max (block, rc.nextFrame);
                     const auto last = std::min (block + numSamples, rc.endFrame);
                     if (first >= last)
@@ -96,7 +117,11 @@ simpledaw_patch_midi("${punch_wave}" [=[
                     continue;
                 }
 
-                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=])
+                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=] punch_callback @ONLY)
+    simpledaw_patch_midi("${punch_wave}" [=[
+                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=] "${punch_callback}")
+endif()
+unset(punch_source)
 
 # Resolve actual file coverage before project registration. Insert directly
 # at the visible position so overlap processing never sees hidden material.

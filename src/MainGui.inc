@@ -4114,11 +4114,19 @@ private:
                 return first.getClips().size() == before || fail(__LINE__);
 
             auto* wave = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
-            if (!wave || first.getClips().size() != before + 1 || slipSeconds(*wave) != 0
-                || frame(wave->getPosition().getStart().inSeconds()) != left
-                || frame(wave->getPosition().getEnd().inSeconds()) != right
-                || frame(sourceStart(*wave)) != left - fileStart)
+            if (!wave || first.getClips().size() != before + 1)
                 return fail(__LINE__);
+            if (slipSeconds(*wave) != 0)
+                return fail(__LINE__);
+            const auto actualLeft = frame(wave->getPosition().getStart().inSeconds());
+            const auto actualRight = frame(wave->getPosition().getEnd().inSeconds());
+            const auto actualOffset = frame(sourceStart(*wave));
+            if (actualLeft != left || actualRight != right || actualOffset != left - fileStart)
+            {
+                std::fprintf(stderr, "Punch frames [%lld, %lld) offset %lld, expected [%lld, %lld) offset %lld\n",
+                             actualLeft, actualRight, actualOffset, left, right, left - fileStart);
+                return fail(__LINE__);
+            }
             std::unique_ptr<ju::AudioFormatReader> reader(gui.arrangement.formats.createReaderFor(wave->getOriginalFile()));
             if (!reader || reader->lengthInSamples != fileEnd - fileStart || reader->sampleRate != rate)
                 return fail(__LINE__);
@@ -4127,7 +4135,11 @@ private:
                 return fail(__LINE__);
             for (int n = 0; n < samples.getNumSamples(); ++n)
                 if (std::abs(samples.getSample(0, n) - signal(fileStart + shift + n)) > 0.0001f)
+                {
+                    std::fprintf(stderr, "Punch discontinuity at file frame %d, expected input frame %lld\n",
+                                 n, fileStart + shift + n);
                     return fail(__LINE__);
+                }
 
             const auto fixed = wave->getPosition().time;
             gui.slipAudio(*wave, -0.5);
