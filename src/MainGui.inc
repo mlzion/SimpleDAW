@@ -747,6 +747,19 @@ public:
         button(trackInputButtons, "INPUT", [this] { chooseInspectorInput(); });
         auto& arm = button(trackInputButtons, "RECORD ARM", [this] { armInspectorInput(); });
         configureStatusButton(arm, armColour, ju::Colours::white);
+        auto& overdub = button(trackInputButtons, "OVERDUB OFF", [this] {
+            auto* track = actionTrack();
+            if (!editingStopped() || !track || trackType(*track) != TrackType::midi || drumMaster::isDrum(*track))
+                return;
+            auto& undo = edit->getUndoManager();
+            undo.beginNewTransaction("Toggle MIDI overdub");
+            track->state.setProperty("simpleDawMidiOverdub", !midiOverdub(*track), &undo);
+            edit->markAsChanged();
+            undo.beginNewTransaction();
+            updateControls();
+        });
+        configureStatusButton(overdub, armColour, ju::Colours::white);
+        overdub.setTooltip("Keep earlier clips audible during MIDI punch recording");
         for (auto* control : trackInputButtons)
             inspectorControls.addChildComponent(control);
         const char* eqLabels[] = { "LOW 100 Hz", "MID 1 kHz", "HIGH 10 kHz" };
@@ -972,7 +985,10 @@ public:
                 inspectorName.setBounds(identity);
                 controls.removeFromTop(4);
                 trackControls = controls;
-                trackInputButtons[0]->setBounds(trackControls.removeFromTop(36).reduced(2));
+                auto inputRow = trackControls.removeFromTop(36);
+                if (instrumentChoice.isVisible())
+                    trackInputButtons[2]->setBounds(inputRow.removeFromRight(116).reduced(2));
+                trackInputButtons[0]->setBounds(inputRow.reduced(2));
                 drumKitButton->setBounds(trackInputButtons[0]->getBounds());
                 if (instrumentChoice.isVisible())
                 {
@@ -2050,6 +2066,75 @@ public:
         return true;
     }
 
+    // Exercise the synchronous Stop boundary without depending on a MIDI device.
+    static bool testMidiPunch(te::Engine& engine, const ju::File& dir, bool overdub)
+    {
+        const auto project = dir.getChildFile("punch.tracktionedit");
+        MainGui gui(engine, dir.getChildFile("punch.settings"));
+        gui.setProject(te::createEmptyEdit(engine, project), project);
+        gui.addTrack(true);
+        auto* silent = gui.actionTrack();
+        gui.addTrack(true);
+        auto* track = gui.actionTrack();
+        if (!silent || !track || silent == track || midiOverdub(*track))
+            return false;
+        if (overdub)
+            static_cast<ju::Button*>(gui.trackInputButtons[2])->onClick();
+        if (midiOverdub(*track) != overdub || midiOverdub(*silent))
+            return false;
+
+        const auto time = [](double seconds) { return te::TimePosition::fromSeconds(seconds); };
+        const te::TimeRange window { time(1), time(3) };
+        auto original = te::insertMIDIClip(*track, "Original", window);
+        auto untouched = te::insertMIDIClip(*silent, "Silent destination", { time(0), time(4) });
+        if (!original || !untouched)
+            return false;
+        untouched->setMuted(true);
+        untouched->getSequence().addNote(60, {}, te::BeatDuration::fromBeats(1), 90, 0, nullptr);
+        const auto before = untouched->state.createCopy();
+        const auto originalState = original->state.createCopy();
+        gui.setRecordingPunch(true);
+        gui.setLoopEnabled(true);
+        PunchDestinations targets;
+        for (auto* destination : { track, silent })
+        {
+            targets[destination->itemID].inputs = 1;
+            targets[destination->itemID].midi = true;
+        }
+        // An entirely empty session rolls back both split and unsplit clips.
+        if (!gui.preparePunch(targets, window) || gui.finishPunch(false)
+            || silent->getClips().size() != 1 || !untouched->state.isEquivalentTo(before)
+            || !original->state.isEquivalentTo(originalState))
+            return false;
+        if (!gui.preparePunch(targets, window) || original->isMuted() == overdub)
+            return false;
+        // An empty first pass must not consume a number or terminate repetition.
+        if (gui.finishPunch(true) || !gui.prepareNextPass(targets, window))
+            return false;
+        auto first = te::insertMIDIClip(*track, "Controller", window);
+        if (!first)
+            return false;
+        first->getSequence().addControllerEvent({}, 1, 64 << 7, nullptr);
+        gui.edit->midiPunchResults.inserted.emplace_back(track->itemID, first->itemID);
+        if (!gui.finishPunch(true) || takeNumber(*first) != 1 || !gui.prepareNextPass(targets, window)
+            || first->isMuted() == overdub || gui.finishPunch(true) || first->isMuted()
+            || !gui.prepareNextPass(targets, window))
+            return false;
+        auto last = te::insertMIDIClip(*track, "Partial", { time(1), time(1.05) });
+        if (!last)
+            return false;
+        last->getSequence().addNote(64, {}, te::BeatDuration::fromBeats(0.01), 90, 0, nullptr);
+        gui.edit->midiPunchResults.inserted.emplace_back(track->itemID, last->itemID);
+        if (!gui.finishPunch(false) || gui.repeatPunch || takeNumber(*last) != 2 || last->isMuted()
+            || first->isMuted() == overdub || original->isMuted() == overdub
+            || silent->getClips().size() != 1 || !untouched->state.isEquivalentTo(before))
+            return false;
+        auto& undo = gui.edit->getUndoManager();
+        return undo.undo() && track->getClips().size() == 1 && original->state.isEquivalentTo(originalState)
+            && undo.redo() && track->getClips().size() == 3 && silent->getClips().size() == 1
+            && untouched->state.isEquivalentTo(before) && midiOverdub(*track) == overdub;
+    }
+
     static bool testMidiInspector(te::Engine& engine)
     {
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -2057,6 +2142,8 @@ public:
         if (dir.createDirectory().failed())
             return false;
         const ju::ScopeGuard cleanup { [&] { dir.deleteRecursively(); } };
+        if (!testMidiPunch(engine, dir, false) || !testMidiPunch(engine, dir, true))
+            return false;
         const auto project = dir.getChildFile("inspector.tracktionedit");
         MainGui gui(engine, dir.getChildFile("gui.settings"));
         gui.setProject(te::createEmptyEdit(engine, project), project);
@@ -10131,6 +10218,11 @@ private:
             control->setVisible(inspectorTrack && !isDrum);
             control->setEnabled(canEditInspector);
         }
+        auto* overdub = static_cast<ju::Button*>(trackInputButtons[2]);
+        overdub->setVisible(hasInstrumentSection);
+        const bool enabledOverdub = hasInstrumentSection && midiOverdub(*inspectorTrack);
+        overdub->setToggleState(enabledOverdub, ju::dontSendNotification);
+        overdub->setButtonText(enabledOverdub ? "OVERDUB ON" : "OVERDUB OFF");
         if (inspectorTrack)
         {
             ju::StringArray assigned;

@@ -1,6 +1,9 @@
     struct PunchDestination
     {
-        int inputs = 0;
+        int inputs = 0, retained = 0;
+        bool midi = false, overdub = false;
+        std::map<te::EditItemID, ju::ValueTree> originalProperties;
+        std::map<te::EditItemID, bool> previousMutes;
         ItemSelection prepared, latest;
         ju::String group = ju::Uuid().toString();
         ItemSelection originals, outsideFragments, members;
@@ -30,62 +33,114 @@
             ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "Punch recording", message);
     }
 
+    static bool midiOverdub(const te::AudioTrack& track)
+    {
+        return static_cast<bool>(track.state.getProperty("simpleDawMidiOverdub", false));
+    }
+
     void closePunch()
     {
         auto& undo = edit->getUndoManager();
+        // A silent destination shares the transaction with successful tracks.
+        // Split only changes the left clip's properties and creates new siblings.
+        if (completedPasses > 0)
+            for (const auto& [id, destination] : punchDestinations)
+                if (!destination.retained)
+                {
+                    for (const auto* fragments : { &destination.members, &destination.outsideFragments })
+                        for (auto item : *fragments)
+                            if (!destination.originals.count(item))
+                                if (auto* clip = te::findClipForID(*edit, item))
+                                    clip->removeFromParent();
+                    for (const auto& [item, properties] : destination.originalProperties)
+                        if (auto* clip = te::findClipForID(*edit, item))
+                            clip->state.copyPropertiesFrom(properties, &undo);
+                }
         undo.holdPunchTransaction(false);
         if (completedPasses == 0)
             undo.undoCurrentTransactionOnly();
         undo.beginNewTransaction();
         punchDestinations.clear();
+        edit->midiPunchResults = {};
         repeatPunch = false;
         editCursor = punchCursor;
     }
 
-    bool finishPunch(bool keep)
+    // Completion controls repetition. Retention depends on actual content.
+    bool finishPunch(bool complete, bool* insertionFailed = nullptr)
     {
-        // Stop closes writers synchronously. Validate every destination before
-        // committing any part of this pass, including multi-input tracks.
         std::map<te::EditItemID, ItemSelection> inserted;
+        bool audioValid = complete;
         for (const auto& [id, destination] : punchDestinations)
         {
+            if (destination.midi)
+                continue;
             auto& added = inserted[id];
             if (auto* track = te::findAudioTrackForID(*edit, id))
                 for (auto* clip : track->getClips())
                     if (!destination.prepared.count(clip->itemID) && dynamic_cast<te::WaveAudioClip*>(clip))
                         added.insert(clip->itemID);
-            keep &= static_cast<int>(added.size()) == destination.inputs;
+            audioValid &= static_cast<int>(added.size()) == destination.inputs;
         }
 
-        if (keep)
-            ++completedPasses;
+        auto& results = edit->midiPunchResults;
+        for (const auto& [target, item] : results.inserted)
+        {
+            const auto dest = punchDestinations.find(target);
+            auto* clip = dynamic_cast<te::MidiClip*>(te::findClipForID(*edit, item));
+            if (dest == punchDestinations.end() || !dest->second.midi || dest->second.prepared.count(item)
+                || !clip || clip->getTrack() != te::findAudioTrackForID(*edit, target))
+            {
+                results.failed = true;
+                continue;
+            }
+            if (!clip->hasValidSequence() || clip->getPosition().time.isEmpty())
+                results.failed = true;
+            else if (!clip->getSequence().isEmpty())
+            {
+                inserted[target].insert(item);
+                continue;
+            }
+            clip->removeFromParent();
+        }
+        if (insertionFailed)
+            *insertionFailed = results.failed;
+        repeatPunch &= audioValid && !results.failed;
+        results = {};
+        bool retained = false;
         for (auto& [id, destination] : punchDestinations)
         {
-            if (keep)
+            auto& added = inserted[id];
+            if (!added.empty() && (destination.midi || audioValid))
             {
+                retained = true;
+                ++destination.retained;
                 const auto alternative = ju::Uuid().toString();
-                destination.latest = inserted[id];
-                for (auto item : destination.latest)
+                destination.latest = added;
+                for (auto item : added)
                 {
-                    registerAlternative(*te::findClipForID(*edit, item), destination, alternative, completedPasses);
+                    registerAlternative(*te::findClipForID(*edit, item), destination, alternative, destination.retained);
                     destination.prepared.insert(item);
                     destination.members.insert(item);
                 }
             }
-            else if (completedPasses > 0)
+            else
             {
-                for (auto item : inserted[id])
+                for (auto item : added)
                     if (auto* clip = te::findClipForID(*edit, item))
                         clip->removeFromParent();
-                for (auto item : destination.latest)
+                for (const auto& [item, muted] : destination.previousMutes)
                     if (auto* clip = te::findClipForID(*edit, item))
-                        clip->setMuted(false);
+                        clip->setMuted(muted);
             }
+            destination.previousMutes.clear();
         }
+        if (retained)
+            ++completedPasses;
         editCursor = punchCursor;
-        if (!keep || !repeatPunch)
+        if (!repeatPunch)
             closePunch();
-        return keep;
+        return retained;
     }
 
     bool prepareNextPass(const PunchDestinations& destinations, te::TimeRange window)
@@ -99,6 +154,7 @@
             auto* track = te::findAudioTrackForID(*edit, id);
             const auto next = destinations.find(id);
             if (!track || next == destinations.end() || next->second.inputs != destination.inputs
+                || next->second.midi != destination.midi
                 || !destinationAvailable(track, destination.inputs))
                 return false;
             ItemSelection present;
@@ -121,10 +177,14 @@
             if (present != destination.members)
                 return false;
         }
-        for (const auto& entry : punchDestinations)
-            for (auto item : entry.second.latest)
-                if (auto* clip = te::findClipForID(*edit, item))
-                    clip->setMuted(true);
+        for (auto& [id, destination] : punchDestinations)
+            if (!destination.overdub)
+                for (auto item : destination.latest)
+                    if (auto* clip = te::findClipForID(*edit, item))
+                    {
+                        destination.previousMutes[item] = clip->isMuted();
+                        clip->setMuted(true);
+                    }
         return true;
     }
 
@@ -135,6 +195,7 @@
         for (auto& [id, destination] : destinations)
         {
             auto* track = te::findAudioTrackForID(*edit, id);
+            destination.overdub = destination.midi && midiOverdub(*track);
             int added = destination.inputs;
             for (auto* clip : track->getClips())
             {
@@ -146,33 +207,38 @@
                 if (clipLock::locked(*clip))
                     return reject("Unlock overlapping clips on armed tracks before recording.");
                 auto* audio = dynamic_cast<te::WaveAudioClip*>(clip);
-                if (!audio || !ordinaryClip(*clip) || cloneMembers(*clip).size() > 1)
-                    return reject("Punch requires independent audio clips on armed tracks.");
+                if ((destination.midi ? !dynamic_cast<te::MidiClip*>(clip) : !audio)
+                    || !ordinaryClip(*clip) || cloneMembers(*clip).size() > 1)
+                    return reject("Punch requires independent clips matching the armed track type.");
 
                 auto left = range.getStart();
                 for (const auto edge : { window.getStart(), window.getEnd() })
                     if (edge > left && edge < range.getEnd())
                     {
                         if (edge <= left + margin || edge >= range.getEnd() - margin
-                            || edge < range.getStart() + audio->getFadeIn()
-                            || edge > range.getEnd() - audio->getFadeOut())
+                            || (audio && (edge < range.getStart() + audio->getFadeIn()
+                                          || edge > range.getEnd() - audio->getFadeOut())))
                             return reject("Move the punch boundaries clear of fades and short clip edges.");
                         left = edge;
                         ++added;
                     }
                 destination.originals.insert(clip->itemID);
+                ju::ValueTree properties(clip->state.getType());
+                properties.copyPropertiesFrom(clip->state, nullptr);
+                destination.originalProperties.emplace(clip->itemID, properties);
             }
             if (!destinationAvailable(track, added))
                 return reject("An armed track is frozen or has insufficient room for punch clips.");
         }
 
+        edit->midiPunchResults = {};
         punchCursor = editCursor;
         punchWindow = window;
         completedPasses = 0;
         repeatPunch = loopEnabled();
         punchDestinations = std::move(destinations);
         auto& undo = edit->getUndoManager();
-        undo.beginNewTransaction("Record audio takes");
+        undo.beginNewTransaction("Record punch takes");
         undo.holdPunchTransaction(true);
         for (auto& [id, destination] : punchDestinations)
         {
@@ -195,13 +261,14 @@
                 }
                 if (!inside)
                 {
-                    finishPunch(false);
+                    closePunch();
                     return reject("Could not split clips at the punch boundaries.");
                 }
                 destination.members.insert(inside->itemID);
                 registerAlternative(*inside, destination, original, 0);
                 inside->state.setProperty("simpleDawPunchOriginalMuted", inside->isMuted(), &undo);
-                inside->setMuted(true);
+                if (!destination.overdub)
+                    inside->setMuted(true);
             }
             for (auto* clip : track->getClips())
                 destination.prepared.insert(clip->itemID);

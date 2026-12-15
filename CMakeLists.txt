@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.29.0 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.30.0 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -28,6 +28,7 @@ include(cmake/TracktionProjectMedia.cmake)
 include(cmake/TracktionMetronome.cmake)
 include(cmake/TracktionTransportStart.cmake)
 include(cmake/TracktionAudioPunch.cmake)
+include(cmake/TracktionMidiPunch.cmake)
 include(cmake/Batch2Effects.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
