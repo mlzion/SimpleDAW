@@ -14,14 +14,12 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Integrated; full MIDI qualification deferred |
 | v0.28.0 | Advanced Clip Editing and Recoverable Punch | B1–B4 and Z1 accepted; B5 complete; final integration authorized |
 | v0.29.0 | Audio Loop Recording and Takes | Merged; B1–B4 owner accepted; PR #63 |
-| v0.30.0 | Advanced MIDI Recording and Takes | Next; design review; Z1 cleanup queued |
+| v0.30.0 | MIDI Recording and Takes | B0–B3 and Z1 accepted; integration authorized |
 
 ## Recording scope split — owner approved 2026-12-13
 
 - v0.29.0: accepted independent punch passes, persistent audio take groups, Original split/mute recovery, active take selection, Delete Active Take, Keep Active Take, Explode Takes, group editing, undo/redo and persistence. Incomplete passes discarded. Audio Combine excluded. Separate take Inspector accepted; integration and optional click-to-audition deferred. B4 owner acceptance 15 PASS, 0 FAIL, 0 unverified; Level 2 run 49401532012 passed at `1bb6f1f3b85f7fdaa0b1623c07168b98a39f8d72`; merged via PR #63 (`d5b6ca29014ce6bfa3c4d72e9dcb1abb577b52a9`).
-- v0.30.0: MIDI loop recording, takes, Replace and Combine/overdub, shared take-management GUI conventions, note overlap rules, Drum Master integration, undo/redo and persistence. Review separate velocity/expression recording and controller overdubbing alongside the existing v0.56.0 scope; reconcile that placeholder after detailed design approval.
-- Each version has independent owner acceptance and integration. v0.30.0 detailed recording rules and engine capability audit remain pending; this split does not authorize implementation or builds.
-- v0.30.0-Z1 queued: Explode Clip Loops into independent sequential clips; disable mouse-wheel parameter changes across native controls except editor velocity adjustment, preserving scrolling and navigation. Detailed scope to be confirmed before implementation.
+- v0.30.0: MIDI punch takes and overdubs, individual Mute/Solo/Merge, shared take management and Z1 cleanup accepted. [Closure](v0.30.0-CLOSURE.md). B4 advanced mixed takes deferred; standard mixed recording retained. Drum Master V2 and B5 independent velocity/expression deferred to planned inventory. MIDI editing during playback and Inspector Explode button deferred.
 
 ## Planned inventory — not execution order
 
@@ -30,12 +28,12 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.50.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor; audit before implementation |
 | v0.51.0 | SoundFont and drum sample resources |
 | v0.52.0 | Track management and parent/child routing |
-| v0.54.0 | Drum Mixer and live drum recording |
-| v0.56.0 | MIDI Expression and controller overdubbing |
+| v0.54.0 | Drum Master V2 — live recording, mixer expansion, evaluate SF2 integration |
+| v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
 | v0.57.0 | Automation Foundation — owner-approved preliminary graphical relative Mixer automation, parameter selection/ganging, loop-window node editing and reusable automation clips; [design](Automation-Design.md) |
 | v0.58.0 | Advanced automation and LFO — deferred extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
 | v0.59.0 | Finished song export |
-| v0.60.0 | Project safety and workflow refinement |
+| v0.60.0 | Project safety and workflow refinement; Inspector Explode button beside Loop Count; review advanced mixed takes and MIDI editing during playback |
 | v0.61.0 | Performance audit and optimization |
 | v0.62.0 | Advanced MIDI Control — deferred VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
 
