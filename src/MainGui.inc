@@ -5144,7 +5144,7 @@ private:
         return true;
     }
 
-    ju::Array<te::AudioTrack*> visibleTracks() const
+    ju::Array<te::AudioTrack*> visibleTracks(std::optional<bool> showDrumLanes = std::nullopt) const
     {
         if (!edit)
             return {};
@@ -5161,7 +5161,7 @@ private:
                     tracks.removeFirstMatchingValue(master);
                     tracks.insert(0, master);
                 }
-                if (!static_cast<bool>(master->state[drumMaster::collapsedProperty]))
+                if (showDrumLanes.value_or(!static_cast<bool>(master->state[drumMaster::collapsedProperty])))
                 {
                     int index = tracks.indexOf(master) + 1;
                     for (auto* lane : drumMaster::lanes(*master))
@@ -5170,6 +5170,11 @@ private:
             }
         }
         return tracks;
+    }
+
+    ju::Array<te::AudioTrack*> arrangementAndMixerTracks() const
+    {
+        return panels.mixerOpen && mixerDrumsExpanded ? visibleTracks(true) : visibleTracks();
     }
 
     inline static const ju::Identifier drumOrderProperty { "simpleDawDrumGroupOrdered" };
@@ -7739,6 +7744,7 @@ private:
         trackHeightOverrides.clear();
         finishMixerGesture();
         mixerStrips.clear();
+        mixerDrumsExpanded = false;
         layoutMixer();
         mixerViewport.setViewPosition(0, 0);
         mixerPreviousFocus = nullptr;
@@ -8618,7 +8624,8 @@ private:
                 meter->poll(elapsed, track->shouldBePlayed());
             }
         };
-        for (auto* track : visibleTracks())
+        // Poll the union of arrangement and Mixer tracks once per meter.
+        for (auto* track : arrangementAndMixerTracks())
             pollTrack(track);
         if (panels.mixerOpen)
             for (const auto bus : audioRouting::buses)
@@ -10381,7 +10388,7 @@ private:
                     else
                         actionSelection.clips.erase(clip->itemID);
                 }
-            const auto visible = visibleTracks();
+            const auto visible = arrangementAndMixerTracks();
             std::erase_if(actionSelection.tracks, [this, &visible](auto id) {
                 return !visible.contains(trackForID(id));
             });

@@ -108,6 +108,12 @@
 
         MixerStrip(MainGui& gui, te::EditItemID trackID) : owner(gui), id(trackID)
         {
+            addChildComponent(expandDrums);
+            expandDrums.setWantsKeyboardFocus(false);
+            expandDrums.onClick = [this] {
+                owner.mixerDrumsExpanded = !owner.mixerDrumsExpanded;
+                owner.updateControls();
+            };
             addAndMakeVisible(level);
             volume.setName("Track volume");
             volume.setSliderStyle(ju::Slider::LinearVertical);
@@ -216,6 +222,7 @@
 
         void resized() override
         {
+            expandDrums.setBounds(getWidth() - 35, 6, 30, 21);
             const bool compact = getHeight() + markerHeight < 225;
             const bool shortFader = getHeight() < 195;
             const int inset = compact ? 5 : 7;
@@ -247,7 +254,8 @@
 
         void paint(ju::Graphics& g) override
         {
-            g.fillAll(selected ? ju::Colour(0xff273e50) : ju::Colour(0xff25282c));
+            const bool drum = detail == "Drum Master" || detail == "Drum Lane";
+            g.fillAll(drum ? ju::Colour(0xff493729) : selected ? ju::Colour(0xff273e50) : ju::Colour(0xff25282c));
             g.setColour(ju::Colour(0xff101113));
             g.fillRect(getWidth() - 1, 0, 1, getHeight());
             g.setColour(colour);
@@ -255,7 +263,9 @@
             g.setColour(ju::Colours::white);
             g.setFont(16.0f);
             auto title = ju::Rectangle<int>(5, 6, getWidth() - 10, 21);
-            if (detail == "Audio" || detail == "MIDI")
+            if (expandDrums.isVisible())
+                title.removeFromRight(34);
+            else if (detail == "Audio" || detail == "MIDI")
             {
                 g.drawText(detail.substring(0, 1), title.removeFromRight(18), ju::Justification::centredRight);
                 title.removeFromRight(4);
@@ -288,6 +298,7 @@
 
         MainGui& owner;
         const te::EditItemID id;
+        ju::TextButton expandDrums;
         StripSlider volume { *this }, pan { *this };
         StripMeter level { *this };
         std::array<StripButton, 2> controls { StripButton(*this), StripButton(*this) };
@@ -752,6 +763,8 @@
     void refreshMixerSends(MixerStrip& strip)
     {
         auto* track = trackForID(strip.id);
+        if (track && drumMaster::isLane(*track))
+            track = nullptr;
         const auto state = track ? audioRouting::masterSend(*track) : std::nullopt;
         const bool live = mixerLive();
         strip.masterSendButton.setEnabled(state.has_value() && live);
@@ -785,15 +798,12 @@
             return;
         }
 
-        const auto tracks = visibleTracks();
+        const auto tracks = visibleTracks(mixerDrumsExpanded);
         size_t index = 0;
         bool changed = false;
         bool overviewChanged = false;
         for (auto* track : tracks)
         {
-            if (drumMaster::isLane(*track))
-                continue;
-
             const auto position = mixerStrips.begin() + static_cast<std::ptrdiff_t>(index);
             const auto found = std::find_if(position, mixerStrips.end(),
                 [track](const auto& strip) { return strip->id == track->itemID; });
@@ -810,12 +820,20 @@
                 changed = true;
             }
 
-            const ju::String detail = drumMaster::isMaster(*track) ? "Drum Master" : trackTypeName(trackType(*track));
+            const bool master = drumMaster::isMaster(*track);
+            const ju::String detail = master ? "Drum Master"
+                : drumMaster::isLane(*track) ? "Drum Lane" : trackTypeName(trackType(*track));
             auto& strip = *mixerStrips[index++];
             const auto colour = trackColour(*track);
             const bool selected = actionSelection.tracks.contains(track->itemID);
             overviewChanged |= strip.colour != colour || strip.selected != selected;
             strip.setIdentity(track->getName(), detail, colour);
+            strip.expandDrums.setVisible(master);
+            if (master)
+            {
+                strip.expandDrums.setButtonText(mixerDrumsExpanded ? "<<" : ">>");
+                strip.expandDrums.setTooltip(mixerDrumsExpanded ? "Hide drum lanes" : "Show drum lanes");
+            }
             if (strip.selected != selected)
             {
                 strip.selected = selected;
@@ -857,6 +875,7 @@
     };
 
     ju::Component mixerPanel, mixerTracks;
+    bool mixerDrumsExpanded = false;
     MixerViewport mixerViewport;
     MixerOverview mixerTimeline { *this };
     ju::Label mixerAutomation { "Automation lane area", "Automation" };
