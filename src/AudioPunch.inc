@@ -58,6 +58,13 @@
                         if (auto* clip = te::findClipForID(*edit, item))
                             clip->state.copyPropertiesFrom(properties, &undo);
                 }
+        // Store a single foreground member in the session transaction, even
+        // when every pass is audible. Empty destinations have been restored.
+        for (const auto& [id, destination] : punchDestinations)
+            if (destination.midi && destination.retained && !destination.latest.empty())
+                for (auto item : destination.members)
+                    if (auto* clip = te::findClipForID(*edit, item))
+                        clip->state.setProperty("simpleDawTakeActive", item == *destination.latest.begin(), &undo);
         undo.holdPunchTransaction(false);
         if (completedPasses == 0)
             undo.undoCurrentTransactionOnly();

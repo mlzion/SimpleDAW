@@ -7,10 +7,24 @@
     ju::TextButton deleteTake { "Delete Active Take" }, keepTake { "Keep Active Take" },
                    explodeTakes { "Explode Takes" };
 
+    static bool midiTake(const te::Clip& clip)
+    {
+        return clipLock::takeMember(clip) && dynamic_cast<const te::MidiClip*>(&clip);
+    }
+
+    // The foreground ID represents the group in the timeline selection.
+    // B1 projects without an explicit choice start on the newest pass.
     static bool visibleTake(const te::Clip& clip)
     {
-        // B2 groups start with just the newest recording unmuted. Once
-        // selected, even a fully muted Original must remain visible.
+        if (midiTake(clip) && !clip.state.hasProperty("simpleDawTakeActive"))
+        {
+            if (auto* track = dynamic_cast<const te::AudioTrack*>(clip.getTrack()))
+                for (auto* other : track->getClips())
+                    if (other->state["simpleDawTakeGroup"] == clip.state["simpleDawTakeGroup"]
+                        && takeNumber(*other) > takeNumber(clip))
+                        return false;
+            return true;
+        }
         return !clipLock::takeMember(clip)
             || static_cast<bool>(clip.state.getProperty("simpleDawTakeActive", !clip.isMuted()));
     }
@@ -82,6 +96,33 @@
         return edit && !recordActive() && punchDestinations.empty();
     }
 
+    bool pianoRollWritable(te::MidiClip& clip) const
+    {
+        if (!midiTake(clip))
+            return familyWritable(clip);
+        return selectedClip() == &clip && visibleTake(clip) && canSelectTake()
+            && !clip.isLinked() && cloneMembers(clip).size() == 1 && takesUnlocked(alternativesFor(&clip));
+    }
+
+    bool selectMidiMember(te::Clip& target)
+    {
+        if (!midiTake(target) || !canSelectTake())
+            return false;
+        const auto takes = alternativesFor(&target);
+        if (takes.empty() || !takesUnlocked(takes))
+            return false;
+        auto& undo = edit->getUndoManager();
+        undo.beginNewTransaction("Select MIDI take");
+        for (const auto& entry : takes)
+            for (auto* clip : entry.second)
+                clip->state.setProperty("simpleDawTakeActive", clip == &target, &undo);
+        undo.beginNewTransaction();
+        actionSelection.selectClip(target.itemID, false);
+        edit->markAsChanged();
+        updateControls();
+        return true;
+    }
+
     enum class TakeAction { select, remove, keep, explode };
 
     void changeTake(TakeAction action, int number = -1)
@@ -99,6 +140,11 @@
             target = takes.find(number);
             if (target == takes.end() || target == current)
                 return;
+            if (midiTake(*member))
+            {
+                selectMidiMember(*target->second.front());
+                return;
+            }
         }
         if (action == TakeAction::remove)
         {
@@ -112,6 +158,7 @@
             : action == TakeAction::remove ? "Delete active take"
             : action == TakeAction::explode ? "Explode takes" : "Keep active take");
         const auto selected = target == current ? member->itemID : target->second.front()->itemID;
+        const bool midi = midiTake(*member);
         for (const auto& [key, clips] : takes)
         {
             const bool active = key == target->first;
@@ -128,7 +175,7 @@
                     if (key > 0)
                         clip->state.setProperty(te::IDs::name, clip->getName() + " T" + ju::String(key), &undo);
                 }
-                else
+                else if (!midi)
                     clip->setMuted(!active || (key == 0 && static_cast<bool>(clip->state["simpleDawPunchOriginalMuted"])));
                 if (action == TakeAction::keep || action == TakeAction::explode)
                 {
@@ -137,7 +184,7 @@
                         clip->state.removeProperty(property, &undo);
                 }
                 else
-                    clip->state.setProperty("simpleDawTakeActive", active, &undo);
+                    clip->state.setProperty("simpleDawTakeActive", midi ? clip->itemID == selected : active, &undo);
             }
         }
         undo.beginNewTransaction();

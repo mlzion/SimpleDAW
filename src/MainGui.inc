@@ -2176,6 +2176,61 @@ public:
             || !takes.count(2) || takeNumber(*original) != 0
             || first->state["simpleDawTakeAlternative"] == last->state["simpleDawTakeAlternative"])
             return false;
+        // Exercise B2 against the actual punch groups, including the short last pass.
+        gui.actionSelection.requestedArea = EditingArea::timeline;
+        gui.actionSelection.selectClip(last->itemID, false);
+        gui.updateControls();
+        const int row = gui.visibleTracks().indexOf(track);
+        const auto point = gui.clipBounds(last->getPosition().time, gui.rowTop(row), gui.rowHeight(row)).getCentre();
+        const auto unchanged = [&] {
+            return !last->isMuted() && first->isMuted() != overdub && original->isMuted() != overdub
+                && first->getPosition().time == window && original->getPosition().time == window
+                && gui.selectedClips().size() == 3 && alternativesFor(first.get()) == takes;
+        };
+        if (gui.selectedClip() != last.get() || gui.activeTake.getSelectedId() != 3
+            || gui.midiMemberAt(*last, point, row, true) != first.get()
+            || gui.midiMemberAt(*first, point, row, true) != original.get()
+            || gui.midiMemberAt(*original, point, row, true) != last.get())
+            return false;
+        gui.activeTake.setSelectedId(2, ju::sendNotificationSync);
+        if (gui.selectedClip() != first.get() || gui.arrangementClipAt(point) != first.get()
+            || !unchanged() || !gui.pianoRollWritable(*first) || gui.pianoRollWritable(*last)
+            || gui.familyWritable(*first))
+            return false;
+        last->state.setProperty(clipLock::property, true, nullptr);
+        if (gui.pianoRollWritable(*first) || gui.selectMidiMember(*original))
+            return false;
+        last->state.removeProperty(clipLock::property, nullptr);
+        const auto now = ju::Time::getCurrentTime();
+        const auto click = [&](int count) {
+            return ju::MouseEvent(ju::Desktop::getInstance().getMainMouseSource(), point.toFloat(),
+                ju::ModifierKeys(ju::ModifierKeys::leftButtonModifier), 0, 0, 0, 0, 0,
+                &gui.arrangement, &gui.arrangement, now, point.toFloat(), now, count, false);
+        };
+        gui.arrangement.mouseDown(click(1));
+        gui.arrangement.mouseUp(click(1));
+        const auto pending = gui.midiClickGeneration;
+        gui.arrangement.mouseDown(click(2));
+        gui.arrangement.mouseDoubleClick(click(2));
+        gui.arrangement.mouseUp(click(2));
+        if (pending == gui.midiClickGeneration || !gui.pianoRoll.isVisible() || !gui.pianoRoll.editable
+            || gui.pianoRoll.clip.get() != first.get() || gui.selectedClip() != first.get())
+            return false;
+        const auto sibling = last->state.createCopy();
+        if (gui.pianoRoll.mutation().insert({ { {}, 0, 0.25, 64, 91 } }, "Edit MIDI take").size() != 1
+            || !last->state.isEquivalentTo(sibling) || !unchanged() || !gui.save())
+            return false;
+        {
+            auto reopened = te::loadEditFromFile(engine, project);
+            auto* saved = reopened ? dynamic_cast<te::MidiClip*>(te::findClipForID(*reopened, first->itemID)) : nullptr;
+            if (!saved || !visibleTake(*saved) || saved->isMuted() == overdub
+                || alternativesFor(saved).size() != 3 || MidiNoteEditor(*saved).notes().size() != 1)
+                return false;
+        }
+        if (!undo.undo() || !MidiNoteEditor(*first).notes().empty() || !unchanged()
+            || !undo.redo() || MidiNoteEditor(*first).notes().size() != 1 || !undo.undo()
+            || !undo.undo() || !visibleTake(*last) || visibleTake(*first))
+            return false;
         return undo.undo() && track->getClips().size() == 1 && original->state.isEquivalentTo(originalState)
             && undo.redo() && track->getClips().size() == 3 && silent->getClips().size() == 1
             && untouched->state.isEquivalentTo(before) && midiOverdub(*track) == overdub;
@@ -7466,6 +7521,7 @@ private:
 
     void setProject(std::unique_ptr<te::Edit> next, const ju::File& file)
     {
+        ++midiClickGeneration;
         if (!audioRouting::prepare(*next))
         {
             report("Could not prepare audio routing");
@@ -9071,12 +9127,16 @@ private:
                 const auto target = dragPreview && actionSelection.clips.contains(clip.itemID) ? row + dragRowDelta : row;
                 paintClip(g, clip, rowTop(target), rowHeight(target), colour);
             };
+            // Partial passes leave the longer members exposed outside their bounds.
+            for (auto* clip : track.getClips())
+                if (midiTake(*clip) && !visibleTake(*clip))
+                    paint(*clip);
             for (auto* clip : track.getClips())
             {
                 if (!visibleTake(*clip))
                     continue;
                 if (actionSelection.clips.size() == 1 && actionSelection.clips.contains(clip->itemID)
-                    && dynamic_cast<te::WaveAudioClip*>(clip))
+                    && (dynamic_cast<te::WaveAudioClip*>(clip) || midiTake(*clip)))
                     front = clip;
                 else
                     paint(*clip);
@@ -9192,6 +9252,25 @@ private:
 
     // Repeated clicks reach even perfectly coincident audio clips. Resolve
     // cycling on release so a drag always moves the selected layer.
+    te::Clip* midiMemberAt(te::Clip& member, ju::Point<int> point, int row, bool cycle) const
+    {
+        te::Clip* first = nullptr;
+        bool next = false;
+        const auto takes = alternativesFor(&member);
+        for (auto it = takes.rbegin(); it != takes.rend(); ++it)
+            for (auto* clip : it->second)
+            {
+                if (!clipBounds(clip->getPosition().time, rowTop(row), rowHeight(row)).contains(point))
+                    continue;
+                if (!first)
+                    first = clip;
+                if (next || (!cycle && visibleTake(*clip)))
+                    return clip;
+                next = cycle && clip == &member;
+            }
+        return first;
+    }
+
     te::Clip* arrangementClipAt(ju::Point<int> point, te::EditItemID cycleAfter = te::EditItemID{}) const
     {
         if (point.x < headerWidth || point.y < rulerHeight)
@@ -9201,11 +9280,18 @@ private:
         bool next = false;
         if (auto* track = trackAt(row))
         {
+            if (auto* selected = selectedClip(); selected && midiTake(*selected) && selected->getTrack() == track
+                && clipBounds(selected->getPosition().time, rowTop(row), rowHeight(row)).contains(point))
+                return selected;
             const auto clips = track->getClips();
             for (int i = clips.size(); --i >= 0;)
             {
                 auto* clip = clips[i];
-                if (!visibleTake(*clip) || !clipBounds(clip->getPosition().time, rowTop(row), rowHeight(row)).contains(point))
+                if (!clipBounds(clip->getPosition().time, rowTop(row), rowHeight(row)).contains(point))
+                    continue;
+                if (!top && midiTake(*clip))
+                    return midiMemberAt(*clip, point, row, false);
+                if (!visibleTake(*clip))
                     continue;
                 if (!top)
                     top = clip;
@@ -9308,12 +9394,10 @@ private:
         auto* track = trackAt(row);
         if (!track)
             return;
-        const auto clips = track->getClips();
-        for (int index = clips.size(); --index >= 0;)
+        if (auto* clip = arrangementClipAt(event.getPosition()))
         {
-            auto* clip = clips[index];
-            if (!visibleTake(*clip) || !clipBounds(clip->getPosition().time, rowTop(row), rowHeight(row)).contains(event.getPosition()))
-                continue;
+            if (midiTake(*clip) && !visibleTake(*clip) && !selectMidiMember(*clip))
+                return;
             auto* midi = dynamic_cast<te::MidiClip*>(clip);
             if (!midi)
                 return;
@@ -9390,6 +9474,7 @@ private:
 
     void arrangementDoubleClick(const ju::MouseEvent& event)
     {
+        ++midiClickGeneration;
         if (event.mods.isLeftButtonDown() && !event.mods.isShiftDown() && editingStopped())
         {
             switch (rulerHandleAt(event.getPosition()))
@@ -9498,6 +9583,8 @@ private:
         if (!edit || (panels.mixerOpen && (event.x < timelineLeft() || event.y >= rulerHeight))
             || (!event.mods.isLeftButtonDown() && !event.mods.isRightButtonDown()))
             return;
+        ++midiClickGeneration;
+        cycleMidi = false;
         const bool toggle = event.mods.isRightButtonDown();
         const auto area = event.x < timelineLeft() ? EditingArea::tracks : EditingArea::timeline;
         resetRulerDrag();
@@ -9613,8 +9700,15 @@ private:
             // Keep an existing group until a click resolves or a drag starts.
             const bool draggable = dynamic_cast<te::WaveAudioClip*>(clip) || dynamic_cast<te::MidiClip*>(clip);
             const bool wasSelected = actionSelection.clips.contains(clip->itemID);
-            if (!draggable || !wasSelected)
+            if (midiTake(*clip) && !visibleTake(*clip))
+            {
+                if (!selectMidiMember(*clip))
+                    return;
+            }
+            else if (!draggable || !wasSelected)
                 selectVisibleMembers(*clip, false);
+            cycleMidi = wasSelected && midiTake(*clip) && actionSelection.clips.size() == 1
+                && event.getNumberOfClicks() == 1 && canSelectTake();
             cycleAudio = wasSelected && actionSelection.clips.size() == 1 && dynamic_cast<te::WaveAudioClip*>(clip);
             if (draggable)
             {
@@ -9644,7 +9738,7 @@ private:
         const auto tracks = visibleTracks();
         for (int row = firstRow, y = rulerHeight; row < tracks.size() && y < bounds.getBottom(); y += rowHeight(row), ++row)
             for (auto* clip : tracks[row]->getClips())
-                if (visibleTake(*clip) && clipBounds(clip->getPosition().time, y, rowHeight(row)).intersects(selectionBox))
+                if ((midiTake(*clip) || visibleTake(*clip)) && clipBounds(clip->getPosition().time, y, rowHeight(row)).intersects(selectionBox))
                     items.insert(clip->itemID);
         if (!panels.mixerOpen && !items.empty() && effectsEditor.isVisible())
             closeEffectsEditor();
@@ -9988,6 +10082,23 @@ private:
         {
             auto* clip = cycleAudio ? arrangementClipAt(event.getPosition(), dragItem) : nullptr;
             actionSelection.setClips({ clip ? clip->itemID : dragItem });
+            // Wait for JUCE to distinguish a repeat click from opening the editor.
+            if (cycleMidi)
+            {
+                const auto safe = ju::Component::SafePointer<MainGui>(this);
+                ju::Timer::callAfterDelay(ju::MouseEvent::getDoubleClickTimeout(),
+                    [safe, generation = midiClickGeneration, id = dragItem, point = event.getPosition()] {
+                        if (!safe || safe->midiClickGeneration != generation)
+                            return;
+                        auto* current = safe->selectedClip();
+                        if (!current || current->itemID != id || !midiTake(*current))
+                            return;
+                        const int row = safe->rowAt(point.y);
+                        if (safe->trackAt(row) == current->getTrack())
+                            if (auto* target = safe->midiMemberAt(*current, point, row, true); target && target != current)
+                                safe->selectMidiMember(*target);
+                    });
+            }
         }
         boxAnchor.reset();
         selectionBox = {};
@@ -10079,6 +10190,13 @@ private:
         refreshDrumGrid();
         auto* editedMidiClip = edit && pianoRollClip.isValid()
             ? dynamic_cast<te::MidiClip*>(te::findClipForID(*edit, pianoRollClip)) : nullptr;
+        if (editedMidiClip && midiTake(*editedMidiClip))
+            if (auto* selected = dynamic_cast<te::MidiClip*>(selectedClip()); selected
+                && selected->state["simpleDawTakeGroup"] == editedMidiClip->state["simpleDawTakeGroup"])
+            {
+                editedMidiClip = selected;
+                pianoRollClip = selected->itemID;
+            }
         if (!editedMidiClip)
         {
             hidePianoRoll();
@@ -10087,7 +10205,7 @@ private:
         const auto active = activeEditingArea();
         const bool pianoFocused = pianoRollHasFocus();
         pianoRoll.refresh(editedMidiClip, !panels.mixerOpen && pianoRoll.isVisible() && editingStopped()
-            && editedMidiClip && familyWritable(*editedMidiClip), pianoFocused);
+            && editedMidiClip && pianoRollWritable(*editedMidiClip), pianoFocused);
         const auto playing = edit && edit->getTransport().isPlaying();
         if (!panels.mixerOpen)
             pianoRoll.updatePlayback(playing ? std::optional { edit->getTransport().getPosition() } : std::nullopt,
@@ -10666,6 +10784,8 @@ private:
     std::optional<TrackSettings> inspectorClipboard;
     std::map<te::EditItemID, std::unique_ptr<Meter>> meters;
     double lastMeterPoll = ju::Time::getMillisecondCounterHiRes();
+    unsigned midiClickGeneration = 0;
+    bool cycleMidi = false;
     bool cycleAudio = false;
     te::EditItemID dragItem, rightArrangementItem;
     EditingArea rightArrangementArea = EditingArea::timeline;
