@@ -14,7 +14,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.27.0 | MIDI Control and VMI Integration; Z1 cleanup | Integrated; full MIDI qualification deferred |
 | v0.28.0 | Advanced Clip Editing and Recoverable Punch | B1–B4 and Z1 accepted; B5 complete; final integration authorized |
 | v0.29.0 | Audio Loop Recording and Takes | Merged; B1–B4 owner accepted; PR #63 |
-| v0.30.0 | MIDI Recording and Takes | B0–B3 and Z1 accepted; integration authorized |
+| v0.30.0 | MIDI Recording and Takes | B0–B3 and Z1 accepted; merged via PR #64 |
 
 ## Recording scope split — owner approved 2026-12-13
 
