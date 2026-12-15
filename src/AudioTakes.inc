@@ -4,6 +4,7 @@
     ju::Label takeCount, activeTakeLabel { {}, "Active Take" };
     ju::ComboBox activeTake;
     std::vector<int> displayedTakes;
+    bool displayedOverdub = false;
     ju::TextButton deleteTake { "Delete Active Take" }, keepTake { "Keep Active Take" },
                    explodeTakes { "Explode Takes" };
 
@@ -30,6 +31,45 @@
     }
 
     static int takeNumber(const te::Clip& clip) { return clip.state["simpleDawTakeNumber"]; }
+
+    static bool overdubTake(const te::Clip& clip)
+    {
+        return midiTake(clip) && static_cast<bool>(clip.state["simpleDawTakeOverdub"]);
+    }
+
+    static ju::String takeLabel(int number, bool overdub)
+    {
+        return (overdub ? "D" : "T") + ju::String(number);
+    }
+
+    static ju::String takeName(const te::Clip& clip, const ju::String& base)
+    {
+        if (!clipLock::takeMember(clip) || takeNumber(clip) == 0)
+            return base;
+        const auto suffix = " (" + takeLabel(takeNumber(clip), overdubTake(clip)) + ")";
+        return base.endsWith(suffix) ? base : base + suffix;
+    }
+
+    // B1/B2 did not store the recording mode. Count alternatives, not
+    // fragments of Original. Never change playback just by opening a project.
+    static void restoreTakeModes(te::AudioTrack& track)
+    {
+        std::map<ju::String, std::set<int>> audible;
+        for (auto* clip : track.getClips())
+            if (midiTake(*clip) && !clip->isMuted())
+                audible[clip->state["simpleDawTakeGroup"].toString()].insert(takeNumber(*clip));
+        for (auto* clip : track.getClips())
+            if (midiTake(*clip) && !clip->state.hasProperty("simpleDawTakeOverdub"))
+            {
+                const auto group = clip->state["simpleDawTakeGroup"].toString();
+                clip->state.setProperty("simpleDawTakeOverdub", audible[group].size() > 1, nullptr);
+            }
+    }
+
+    static bool exclusiveTakeMuted(const te::Clip& clip, bool active)
+    {
+        return !active || (takeNumber(clip) == 0 && static_cast<bool>(clip.state["simpleDawPunchOriginalMuted"]));
+    }
 
     // B2 assigns one stable number per alternative, including multi-input
     // passes. The ordered keys also give deletion order across gaps.
@@ -104,6 +144,19 @@
             && !clip.isLinked() && cloneMembers(clip).size() == 1 && takesUnlocked(alternativesFor(&clip));
     }
 
+    // A saved B2 foreground choice could differ from the audible pass.
+    // Reconcile it on the first explicit selection, never during refresh.
+    static bool needsMidiAudition(te::Clip& target)
+    {
+        if (overdubTake(target))
+            return false;
+        for (const auto& [number, clips] : alternativesFor(&target))
+            for (auto* clip : clips)
+                if (clip->isMuted() != exclusiveTakeMuted(*clip, number == takeNumber(target)))
+                    return true;
+        return false;
+    }
+
     bool selectMidiMember(te::Clip& target)
     {
         if (!midiTake(target) || !canSelectTake())
@@ -113,12 +166,20 @@
             return false;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Select MIDI take");
-        for (const auto& entry : takes)
-            for (auto* clip : entry.second)
+        const bool exclusive = !overdubTake(target);
+        for (const auto& [number, clips] : takes)
+            for (auto* clip : clips)
+            {
+                // Audition the entire alternative, but edit only the clicked fragment.
+                if (exclusive)
+                    clip->setMuted(exclusiveTakeMuted(*clip, number == takeNumber(target)));
                 clip->state.setProperty("simpleDawTakeActive", clip == &target, &undo);
+            }
         undo.beginNewTransaction();
         actionSelection.selectClip(target.itemID, false);
         edit->markAsChanged();
+        if (exclusive)
+            edit->restartPlayback();
         updateControls();
         return true;
     }
@@ -159,6 +220,7 @@
             : action == TakeAction::explode ? "Explode takes" : "Keep active take");
         const auto selected = target == current ? member->itemID : target->second.front()->itemID;
         const bool midi = midiTake(*member);
+        const bool exclusive = !overdubTake(*member);
         for (const auto& [key, clips] : takes)
         {
             const bool active = key == target->first;
@@ -173,14 +235,14 @@
                 if (action == TakeAction::explode)
                 {
                     if (key > 0)
-                        clip->state.setProperty(te::IDs::name, clip->getName() + " T" + ju::String(key), &undo);
+                        clip->state.setProperty(te::IDs::name, takeName(*clip, clip->getName()), &undo);
                 }
-                else if (!midi)
-                    clip->setMuted(!active || (key == 0 && static_cast<bool>(clip->state["simpleDawPunchOriginalMuted"])));
+                else if (exclusive)
+                    clip->setMuted(exclusiveTakeMuted(*clip, active));
                 if (action == TakeAction::keep || action == TakeAction::explode)
                 {
                     for (auto property : { "simpleDawTakeGroup", "simpleDawTakeAlternative", "simpleDawTakeNumber",
-                                           "simpleDawTakeActive", "simpleDawPunchOriginalMuted" })
+                                           "simpleDawTakeActive", "simpleDawPunchOriginalMuted", "simpleDawTakeOverdub" })
                         clip->state.removeProperty(property, &undo);
                 }
                 else
@@ -229,12 +291,14 @@
         std::vector<int> numbers;
         for (const auto& entry : takes)
             numbers.push_back(entry.first);
-        if (numbers != displayedTakes)
+        const bool overdub = overdubTake(*clip);
+        if (numbers != displayedTakes || overdub != displayedOverdub)
         {
             activeTake.clear(ju::dontSendNotification);
             for (int number : numbers)
-                activeTake.addItem(number ? "T" + ju::String(number) : "Original", number + 1);
+                activeTake.addItem(number ? takeLabel(number, overdub) : "Original", number + 1);
             displayedTakes = std::move(numbers);
+            displayedOverdub = overdub;
         }
         activeTake.setSelectedId(takeNumber(*clip) + 1, ju::dontSendNotification);
         const bool enabled = canSelectTake() && takesUnlocked(takes);

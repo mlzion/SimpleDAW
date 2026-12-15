@@ -26,6 +26,8 @@
         clip.state.setProperty("simpleDawTakeAlternative", alternative, undo);
         // Zero is reserved for all preserved Original fragments on this track.
         clip.state.setProperty("simpleDawTakeNumber", number, undo);
+        if (destination.midi)
+            clip.state.setProperty("simpleDawTakeOverdub", destination.overdub, undo);
     }
 
     void warnPunch(const ju::String& message)

@@ -83,7 +83,7 @@
                     if (exploded ? saved->state.hasProperty(property)
                                  : saved->state[property].toString() != clip->state[property].toString())
                         return false;
-                if (exploded && (!ordinaryClip(*saved) || (key == 2 && !saved->getName().endsWith(" T2"))))
+                if (exploded && (!ordinaryClip(*saved) || (key == 2 && !saved->getName().endsWith(" (T2)"))))
                     return false;
             }
             return true;

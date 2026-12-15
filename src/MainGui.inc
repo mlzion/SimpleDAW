@@ -2105,6 +2105,7 @@ public:
         // Switching back to an ordinary item must restore its MIDI controls.
         auto& undo = gui.edit->getUndoManager();
         const te::TimeRange gap { time(0.25), time(0.75) };
+        silent->state.setProperty("simpleDawMidiOverdub", overdub, nullptr);
         if (!gui.preparePunch(targets, gap))
             return false;
         auto single = te::insertMIDIClip(*track, "Single", gap);
@@ -2123,6 +2124,11 @@ public:
         if (split.size() != 2 || !split.count(0) || !split.count(1) || split.at(0).size() != 1
             || !split.at(0).front()->isMuted() || overOriginal->isMuted() || silent->getClips().size() != 4)
             return false;
+        // Auditioning an already muted Original must not unmute it.
+        if (!gui.selectMidiMember(*split.at(0).front()) || !split.at(0).front()->isMuted()
+            || overOriginal->isMuted() == overdub || !undo.undo() || overOriginal->isMuted())
+            return false;
+        silent->state.removeProperty("simpleDawMidiOverdub", nullptr);
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.actionSelection.selectClip(single->itemID, false);
         gui.updateControls();
@@ -2176,27 +2182,47 @@ public:
             || !takes.count(2) || takeNumber(*original) != 0
             || first->state["simpleDawTakeAlternative"] == last->state["simpleDawTakeAlternative"])
             return false;
+        // The track switch now describes the next recording, not this group.
+        track->state.setProperty("simpleDawMidiOverdub", !overdub, nullptr);
+        const auto firstName = first->getName() + (overdub ? " (D1)" : " (T1)");
+        const auto lastName = last->getName() + (overdub ? " (D2)" : " (T2)");
+        for (auto* member : { original.get(), first.get(), last.get() })
+            if (!member->state.hasProperty("simpleDawTakeOverdub") || overdubTake(*member) != overdub)
+                return false;
+        if (takeName(*first, first->getName()) != firstName || takeName(*first, firstName) != firstName
+            || takeName(*last, last->getName()) != lastName || midiOverdub(*track) == overdub)
+            return false;
         // Exercise B2 against the actual punch groups, including the short last pass.
         gui.actionSelection.requestedArea = EditingArea::timeline;
         gui.actionSelection.selectClip(last->itemID, false);
         gui.updateControls();
         const int row = gui.visibleTracks().indexOf(track);
         const auto point = gui.clipBounds(last->getPosition().time, gui.rowTop(row), gui.rowHeight(row)).getCentre();
-        const auto unchanged = [&] {
-            return !last->isMuted() && first->isMuted() != overdub && original->isMuted() != overdub
+        const auto firstAudition = [&] {
+            return last->isMuted() != overdub && !first->isMuted() && original->isMuted() != overdub
                 && first->getPosition().time == window && original->getPosition().time == window
                 && gui.selectedClips().size() == 3 && alternativesFor(first.get()) == takes;
         };
         if (gui.selectedClip() != last.get() || gui.activeTake.getSelectedId() != 3
+            || gui.activeTake.getText() != (overdub ? "D2" : "T2") || gui.inspectorName.getText() != lastName
             || gui.midiMemberAt(*last, point, row, true) != first.get()
             || gui.midiMemberAt(*first, point, row, true) != original.get()
             || gui.midiMemberAt(*original, point, row, true) != last.get())
             return false;
+        if (!gui.selectMidiMember(*original) || original->isMuted() || first->isMuted() == overdub
+            || last->isMuted() == overdub || !undo.undo() || last->isMuted() || original->isMuted() == overdub)
+            return false;
+        gui.updateControls();
         gui.activeTake.setSelectedId(2, ju::sendNotificationSync);
         if (gui.selectedClip() != first.get() || gui.arrangementClipAt(point) != first.get()
-            || !unchanged() || !gui.pianoRollWritable(*first) || gui.pianoRollWritable(*last)
+            || !firstAudition() || !gui.pianoRollWritable(*first) || gui.pianoRollWritable(*last)
             || gui.familyWritable(*first))
             return false;
+        gui.explodeTakes.onClick();
+        if (first->getName() != firstName || last->getName() != lastName || clipLock::takeMember(*first)
+            || first->state.hasProperty("simpleDawTakeOverdub") || !undo.undo() || !firstAudition())
+            return false;
+        gui.updateControls();
         last->state.setProperty(clipLock::property, true, nullptr);
         if (gui.pianoRollWritable(*first) || gui.selectMidiMember(*original))
             return false;
@@ -2218,19 +2244,37 @@ public:
             return false;
         const auto sibling = last->state.createCopy();
         if (gui.pianoRoll.mutation().insert({ { {}, 0, 0.25, 64, 91 } }, "Edit MIDI take").size() != 1
-            || !last->state.isEquivalentTo(sibling) || !unchanged() || !gui.save())
+            || !last->state.isEquivalentTo(sibling) || !firstAudition() || !gui.save())
             return false;
         {
             auto reopened = te::loadEditFromFile(engine, project);
             auto* saved = reopened ? dynamic_cast<te::MidiClip*>(te::findClipForID(*reopened, first->itemID)) : nullptr;
-            if (!saved || !visibleTake(*saved) || saved->isMuted() == overdub
+            auto* savedTrack = saved ? dynamic_cast<te::AudioTrack*>(saved->getTrack()) : nullptr;
+            if (!savedTrack || !visibleTake(*saved) || saved->isMuted() || midiOverdub(*savedTrack) == overdub
                 || alternativesFor(saved).size() != 3 || MidiNoteEditor(*saved).notes().size() != 1)
                 return false;
+            // Simulate a pre-CB1 project in the detached copy.
+            for (auto* member : savedTrack->getClips())
+            {
+                if (!member->state.hasProperty("simpleDawTakeOverdub") || overdubTake(*member) != overdub
+                    || member->isMuted() != (!overdub && takeNumber(*member) != 1))
+                    return false;
+                member->state.removeProperty("simpleDawTakeOverdub", nullptr);
+            }
+            restoreTakeModes(*savedTrack);
+            if (needsMidiAudition(*saved) || needsMidiAudition(*alternativesFor(saved).at(2).front()) == overdub)
+                return false;
+            for (auto* member : savedTrack->getClips())
+                if (!member->state.hasProperty("simpleDawTakeOverdub") || overdubTake(*member) != overdub
+                    || member->isMuted() != (!overdub && takeNumber(*member) != 1))
+                    return false;
         }
-        if (!undo.undo() || !MidiNoteEditor(*first).notes().empty() || !unchanged()
+        if (!undo.undo() || !MidiNoteEditor(*first).notes().empty() || !firstAudition()
             || !undo.redo() || MidiNoteEditor(*first).notes().size() != 1 || !undo.undo()
-            || !undo.undo() || !visibleTake(*last) || visibleTake(*first))
+            || !undo.undo() || !visibleTake(*last) || visibleTake(*first)
+            || last->isMuted() || first->isMuted() == overdub || !undo.redo() || !firstAudition() || !undo.undo())
             return false;
+        track->state.setProperty("simpleDawMidiOverdub", overdub, nullptr);
         return undo.undo() && track->getClips().size() == 1 && original->state.isEquivalentTo(originalState)
             && undo.redo() && track->getClips().size() == 3 && silent->getClips().size() == 1
             && untouched->state.isEquivalentTo(before) && midiOverdub(*track) == overdub;
@@ -7579,6 +7623,7 @@ private:
         {
             if (audioRouting::isReturn(*track) || drumMaster::isDrum(*track))
                 continue;
+            restoreTakeModes(*track);
             const auto type = trackType(*track);
             track->state.setProperty(trackTypeProperty, trackTypeName(type), nullptr);
             if (type == TrackType::mixed)
@@ -9028,7 +9073,7 @@ private:
             g.fillRoundedRectangle(x - 5, y - 1, 10, 7, 1.5f);
         }
         if (clipLock::takeMember(clip))
-            name += takeNumber(clip) ? " T" + ju::String(takeNumber(clip)) : " Orig";
+            name = takeNumber(clip) ? takeName(clip, name) : name + " Orig";
         g.drawFittedText(name, title.reduced(4, 0), ju::Justification::centredLeft, 1);
     }
 
@@ -9700,7 +9745,7 @@ private:
             // Keep an existing group until a click resolves or a drag starts.
             const bool draggable = dynamic_cast<te::WaveAudioClip*>(clip) || dynamic_cast<te::MidiClip*>(clip);
             const bool wasSelected = actionSelection.clips.contains(clip->itemID);
-            if (midiTake(*clip) && !visibleTake(*clip))
+            if (midiTake(*clip) && (!visibleTake(*clip) || (!wasSelected && needsMidiAudition(*clip))))
             {
                 if (!selectMidiMember(*clip))
                     return;
@@ -10255,7 +10300,7 @@ private:
         }
         else if (inspectorClip)
         {
-            description = inspectorClip->getName();
+            description = takeName(*inspectorClip, inspectorClip->getName());
             const auto position = inspectorClip->getPosition();
             inspectorDetails += dynamic_cast<te::MidiClip*>(inspectorClip) ? "\nMIDI" : "\nAudio";
             if (auto* track = inspectorClip->getTrack())
