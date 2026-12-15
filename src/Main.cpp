@@ -901,6 +901,9 @@ private:
                 }
                 else if (!preparePunch(std::move(destinations), window))
                     return;
+                if (repeatPunch)
+                    edit->simpleDawMetronome.punchEndFrame.store(tracktion::toSamples(window.getEnd(), rate),
+                                                                  std::memory_order_release);
                 transport.setLoopRange(midiArmed ? window : *timeSelection);
             }
             const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : editCursor;
@@ -960,6 +963,8 @@ private:
         // A cancelled count-in still discards every input.
         edit->midiPunchResults.keepPartial = punching && !cancelled && discard;
         edit->getTransport().stop(discard && recording, false);
+        if (punching)
+            edit->simpleDawMetronome.stopGeneration.fetch_add(1, std::memory_order_release);
         bool insertionFailed = false;
         const bool retained = punching ? finishPunch(!discard, &insertionFailed) : recording && !discard;
         cancelCountIn();

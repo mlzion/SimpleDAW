@@ -2086,6 +2086,12 @@ public:
 
         const auto time = [](double seconds) { return te::TimePosition::fromSeconds(seconds); };
         const te::TimeRange window { time(1), time(3) };
+        for (double rate : { 44100.0, 48000.0, 96000.0 })
+            if (sharesPunchFrame({ time(0), time(1 + 0.25 / rate) }, window, rate)
+                || sharesPunchFrame({ time(3 - 0.25 / rate), time(4) }, window, rate)
+                || !sharesPunchFrame({ time(0), time(1 + 1.0 / rate) }, window, rate)
+                || !sharesPunchFrame({ time(3 - 1.0 / rate), time(4) }, window, rate))
+                return false;
         auto original = te::insertMIDIClip(*track, "Original", window);
         auto untouched = te::insertMIDIClip(*silent, "Silent destination", { time(0), time(4) });
         if (!original || !untouched)
@@ -2414,6 +2420,40 @@ public:
             || midi->getPosition().getLength() != pattern || !gui.setClipLoop(*midi, true, 3))
             return false;
 
+        const auto checkExplosion = [&](te::Clip& loop, int count) {
+            const auto before = loop.getPosition();
+            gui.actionSelection.setClips({ loop.itemID });
+            gui.actionSelection.requestedArea = EditingArea::timeline;
+            gui.updateControls();
+            gui.explodeClipLoops();
+            if (track->getClips().size() != count || loop.isLooping())
+                return false;
+            auto next = before.getStart();
+            for (auto* piece : track->getClips())
+            {
+                const auto pos = piece->getPosition();
+                if (piece->isLooping() || pos.getStart() != next || pos.getLength() <= te::TimeDuration{})
+                    return false;
+                if (auto* audio = dynamic_cast<te::WaveAudioClip*>(piece))
+                {
+                    if (audio->getOriginalFile() != static_cast<te::WaveAudioClip&>(loop).getOriginalFile())
+                        return false;
+                }
+                else if (pos.getOffset() != (piece == &loop ? before.getOffset() : te::TimeDuration{}))
+                    return false;
+                next = pos.getEnd();
+            }
+            gui.useHistory(false);
+            return next == before.getEnd() && track->getClips().size() == 1
+                && loop.isLooping() && loop.getPosition() == before;
+        };
+        const auto full = midi->getPosition();
+        const auto quarter = pattern / 4.0;
+        midi->setPosition({ { start, start + pattern * 2 }, quarter });
+        if (!checkExplosion(*midi, 3))
+            return false;
+        midi->setPosition(full);
+
         gui.addTrack(false);
         track = gui.actionTrack();
         const auto wave = dir.getChildFile("pattern.wav");
@@ -2426,7 +2466,8 @@ public:
         const auto fade = length / 4.0;
         audio->setFadeIn(fade);
         if (!gui.setClipLoop(*audio, true, 2) || !audio->isLooping()
-            || audio->getFadeIn() != te::TimeDuration{} || !gui.setClipLoop(*audio, false, 2)
+            || audio->getFadeIn() != te::TimeDuration{} || !checkExplosion(*audio, 2)
+            || !gui.setClipLoop(*audio, false, 2)
             || audio->isLooping() || audio->getFadeIn() != fade || audio->getPosition().getLength() != length
             || !gui.save())
             return false;
@@ -4920,7 +4961,10 @@ private:
                 add({ newProject, openProject, saveProject, saveProjectAs, importAudio, importMidiFile, exportAudio, exitApp });
                 addRecentProjects(menu);
                 break;
-            case 1: add({ undo, redo, locateFile }); break;
+            case 1:
+                add({ undo, redo, locateFile });
+                menu.addItem("Explode Clip Loops", explodableLoop() != nullptr, false, [this] { explodeClipLoops(); });
+                break;
             case 2:
             {
                 add({ audioTrack, midiTrack });
@@ -5649,6 +5693,102 @@ private:
         return true;
     }
 
+    te::Clip* explodableLoop() const
+    {
+        auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
+        return clip && editingStopped() && clip->isLooping() && canControlLoop(*clip)
+            && familyWritable(*clip) ? clip : nullptr;
+    }
+
+    void explodeClipLoops()
+    {
+        auto* clip = explodableLoop();
+        if (!clip)
+            return;
+        auto* track = dynamic_cast<te::AudioTrack*>(clip->getTrack());
+        const auto pos = clip->getPosition();
+        const bool midi = dynamic_cast<te::MidiClip*>(clip) != nullptr;
+        auto& tempo = edit->tempoSequence;
+        const auto origin = pos.getStart();
+        const auto beat = tempo.toBeats(origin);
+        const double period = midi ? clip->getLoopLengthBeats().inBeats() : clip->getLoopLength().inSeconds();
+        if (!(period > 0))
+            return;
+        const double offset = midi ? (beat - tempo.toBeats(pos.getStartOfSource())).inBeats()
+                                   : pos.getOffset().inSeconds();
+        const double source = midi ? clip->getLoopStartBeats().inBeats() : clip->getLoopStart().inSeconds();
+        double phase = std::fmod(offset, period);
+        if (phase < 0)
+            phase += period;
+        if (period - phase < 1.0e-10)
+            phase = 0;
+
+        // Derive each boundary from the original anchor to avoid cumulative
+        // drift. Only the first piece starts partway through the source loop.
+        std::vector<te::ClipPosition> pieces;
+        auto start = origin;
+        for (int i = 0; start < pos.getEnd(); ++i)
+        {
+            if (!destinationAvailable(track, i))
+                return report("Track frozen or insufficient space for loop clips");
+            const double boundary = (i + 1) * period - phase;
+            auto end = midi ? tempo.toTime(beat + te::BeatDuration::fromBeats(boundary))
+                            : origin + te::TimeDuration::fromSeconds(boundary);
+            if ((pos.getEnd() - end).inSeconds() < 1.0e-10)
+                end = pos.getEnd();
+            if (end <= start)
+                return;
+            const auto intoSource = source + (i == 0 ? phase : 0.0);
+            const auto pieceOffset = midi
+                ? start - tempo.toTime(tempo.toBeats(start) - te::BeatDuration::fromBeats(intoSource))
+                : te::TimeDuration::fromSeconds(intoSource);
+            pieces.push_back({ { start, end }, pieceOffset });
+            start = end;
+        }
+        if (pieces.empty())
+            return;
+
+        auto& history = edit->getUndoManager();
+        history.beginNewTransaction("Explode Clip Loops");
+        const auto family = cloneMembers(*clip);
+        if (family.size() == 2)
+            clearCloneIdentity((family.front() == clip ? family.back() : family.front())->state, &history);
+        clearCloneIdentity(clip->state, &history);
+        clip->state.removeProperty(te::IDs::linkID, &history);
+        for (const auto& key : { loopCountProperty, loopFadeInProperty, loopFadeOutProperty })
+            clip->state.removeProperty(key, &history);
+        if (midi)
+            clip->setLoopRangeBeats({});
+        else
+            clip->setLoopRange({});
+
+        // Copy edit state only. Each MIDI sequence owns its events and each
+        // audio reference continues to point to the original file.
+        ItemSelection selected { clip->itemID };
+        for (size_t i = 1; i < pieces.size(); ++i)
+        {
+            auto state = clip->state.createCopy();
+            te::EditItemID::remapIDs(state, nullptr, *edit);
+            state.setProperty(te::IDs::start, pieces[i].getStart().inSeconds(), nullptr);
+            state.setProperty(te::IDs::length, pieces[i].getLength().inSeconds(), nullptr);
+            state.setProperty(te::IDs::offset, pieces[i].getOffset().inSeconds(), nullptr);
+            track->state.addChild(state, -1, &history);
+            auto* added = te::findClipForState(*track, state);
+            if (!added)
+            {
+                history.undoCurrentTransactionOnly();
+                return report("Could not create loop clips");
+            }
+            selected.insert(added->itemID);
+        }
+        clip->setPosition(pieces.front());
+        history.beginNewTransaction();
+        actionSelection.setClips(std::move(selected));
+        edit->markAsChanged();
+        edit->restartPlayback();
+        updateControls();
+    }
+
     void changeClipLoop(te::Clip* clip, bool toggle)
     {
         if (!editingStopped() || !clip)
@@ -5697,7 +5837,7 @@ private:
 
     static void configureInspectorSlider(ju::Slider& slider)
     {
-        slider.setScrollWheelEnabled(true);
+        slider.setScrollWheelEnabled(false);
         slider.setTextBoxStyle(ju::Slider::TextBoxRight, false, 76, 26);
     }
 
@@ -5712,7 +5852,7 @@ private:
         slider.setSliderStyle(ju::Slider::LinearHorizontal);
         slider.setRange(audioRouting::silentSendDb, audioRouting::maxSendDb, 0.1);
         slider.setSkewFactorFromMidPoint(sendSliderMidpoint);
-        slider.setScrollWheelEnabled(editable);
+        slider.setScrollWheelEnabled(false);
         slider.setDoubleClickReturnValue(true, audioRouting::silentSendDb);
         slider.setTextBoxStyle(ju::Slider::TextBoxRight, !editable, valueWidth, valueHeight);
         slider.textFromValueFunction = [](double db) {
@@ -9756,7 +9896,10 @@ private:
                 selectVisibleMembers(*clip, false);
             cycleMidi = wasSelected && midiTake(*clip) && actionSelection.clips.size() == 1
                 && event.getNumberOfClicks() == 1 && canSelectTake();
-            cycleAudio = wasSelected && actionSelection.clips.size() == 1 && dynamic_cast<te::WaveAudioClip*>(clip);
+            cycleAudioTake = wasSelected && clipLock::takeMember(*clip) && !midiTake(*clip)
+                && selectedClip() && event.getNumberOfClicks() == 1 && canSelectTake();
+            cycleAudio = wasSelected && !clipLock::takeMember(*clip) && actionSelection.clips.size() == 1
+                && dynamic_cast<te::WaveAudioClip*>(clip);
             if (draggable)
             {
                 dragItem = clip->itemID;
@@ -10129,6 +10272,18 @@ private:
         {
             auto* clip = cycleAudio ? arrangementClipAt(event.getPosition(), dragItem) : nullptr;
             actionSelection.setClips({ clip ? clip->itemID : dragItem });
+            if (cycleAudioTake)
+            {
+                // Cycle whole alternatives, including fragmented Originals.
+                auto* member = selectedClip();
+                const auto takes = alternativesFor(member);
+                if (member && takes.size() > 1)
+                {
+                    auto current = takes.find(takeNumber(*member));
+                    if (current != takes.end())
+                        changeTake(TakeAction::select, std::prev(current == takes.begin() ? takes.end() : current)->first);
+                }
+            }
             // Wait for JUCE to distinguish a repeat click from opening the editor.
             if (cycleMidi)
             {
@@ -10833,6 +10988,7 @@ private:
     double lastMeterPoll = ju::Time::getMillisecondCounterHiRes();
     unsigned midiClickGeneration = 0;
     bool cycleMidi = false;
+    bool cycleAudioTake = false;
     bool cycleAudio = false;
     te::EditItemID dragItem, rightArrangementItem;
     EditingArea rightArrangementArea = EditingArea::timeline;

@@ -6,6 +6,8 @@ simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     {
         std::atomic<bool> enabled { false }, playback { true }, recording { true }, accent { true };
         std::atomic<float> gain { 0.6f };
+        std::atomic<int64_t> punchEndFrame { -1 };
+        std::atomic<uint64_t> stopGeneration { 0 };
     } simpleDawMetronome;
 
     juce::CachedValue<float> clickTrackGain;]=])
@@ -79,6 +81,7 @@ private:]=] [=[
     bool processCountIn (choc::buffer::ChannelArrayView<float>);
 
 private:
+    uint64_t lastStop = 0;
     uint64_t countInGeneration = 0;
     int countInBeat = 0;
     int64_t countInSample = 0;]=])
@@ -86,6 +89,13 @@ simpledaw_patch_midi("playback/graph/tracktion_ClickNode.cpp" [=[
 bool ClickGenerator::isPlaying()]=] [=[
 bool ClickGenerator::processCountIn (choc::buffer::ChannelArrayView<float> buffer)
 {
+    // Stop and immediate restart may both occur between graph callbacks.
+    const auto stop = edit.simpleDawMetronome.stopGeneration.load (std::memory_order_acquire);
+    if (stop != lastStop)
+    {
+        reset();
+        lastStop = stop;
+    }
     auto& count = edit.simpleDawCountIn;
     const auto generation = count.generation.load (std::memory_order_acquire);
     if ((generation & 1) == 0)
@@ -157,3 +167,11 @@ simpledaw_patch_midi("playback/graph/tracktion_ClickNode.cpp" [=[
         return;]=])
 simpledaw_patch_midi("playback/graph/tracktion_ClickNode.h"
     "const Edit& edit;" "Edit& edit; // Count-in progress is published by the audio graph.")
+
+# The writer can run beyond punch-out for post-roll and compensation. Gate
+# beat onsets, not whole blocks, so a block straddling punch-out stays accurate.
+simpledaw_patch_midi("playback/graph/tracktion_ClickNode.cpp" [=[
+            if (b->getNumSamples() > 0 && t >= editTime.getStart() && ! isMutedAtTime (t))]=] [=[
+            const auto endFrame = edit.simpleDawMetronome.punchEndFrame.load (std::memory_order_acquire);
+            if ((endFrame < 0 || toSamples (t, sampleRate) < endFrame)
+                && b->getNumSamples() > 0 && t >= editTime.getStart() && ! isMutedAtTime (t))]=])

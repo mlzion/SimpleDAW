@@ -71,6 +71,7 @@
         if (completedPasses == 0)
             undo.undoCurrentTransactionOnly();
         undo.beginNewTransaction();
+        edit->simpleDawMetronome.punchEndFrame.store(-1, std::memory_order_release);
         punchDestinations.clear();
         edit->midiPunchResults = {};
         repeatPunch = false;
@@ -164,12 +165,19 @@
         return retained;
     }
 
+    // Punch windows are snapped to device frames. Compare both endpoints
+    // on that same grid, including edges reconstructed from start + length.
+    static bool sharesPunchFrame(te::TimeRange range, te::TimeRange window, double rate)
+    {
+        return rate > 0 ? tracktion::toSamples(range, rate).intersects(tracktion::toSamples(window, rate))
+                        : range.overlaps(window);
+    }
+
     bool prepareNextPass(const PunchDestinations& destinations, te::TimeRange window)
     {
         if (!repeatPunch || window != punchWindow || destinations.size() != punchDestinations.size())
             return false;
         const auto rate = engine.getDeviceManager().getSampleRate();
-        const auto samples = tracktion::toSamples(window, rate);
         for (const auto& [id, destination] : punchDestinations)
         {
             auto* track = te::findAudioTrackForID(*edit, id);
@@ -182,14 +190,7 @@
             for (auto* clip : track->getClips())
             {
                 const auto range = clip->getPosition().time;
-                if (!range.overlaps(window))
-                    continue;
-                // Tracktion reconstructs split edges from start + length. An
-                // outside fragment may cross the edge by a rounding error.
-                // Only our own ungrouped splits may touch without sharing a frame.
-                if (destination.outsideFragments.count(clip->itemID)
-                    && !clip->state.hasProperty("simpleDawTakeGroup")
-                    && !samples.intersects(tracktion::toSamples(range, rate)))
+                if (!sharesPunchFrame(range, window, rate))
                     continue;
                 if (clip->state["simpleDawTakeGroup"].toString() != destination.group)
                     return false;
@@ -212,6 +213,7 @@
     bool preparePunch(PunchDestinations destinations, te::TimeRange window)
     {
         const auto reject = [this](const ju::String& message) { warnPunch(message); return false; };
+        const auto rate = engine.getDeviceManager().getSampleRate();
         const auto margin = te::TimeDuration::fromSeconds(0.001);
         for (auto& [id, destination] : destinations)
         {
@@ -221,7 +223,7 @@
             for (auto* clip : track->getClips())
             {
                 const auto range = clip->getPosition().time;
-                if (!range.overlaps(window))
+                if (!sharesPunchFrame(range, window, rate))
                     continue;
                 if (clip->state.hasProperty("simpleDawTakeGroup"))
                     return reject("Punch overlaps an existing take group on an armed track.");

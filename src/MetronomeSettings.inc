@@ -101,6 +101,7 @@
             toggle->setSize(260, 30);
             dialog.addCustomComponent(toggle);
         }
+        volume.setScrollWheelEnabled(false);
         volume.setSize(260, 36);
         volume.setTitle("Click volume");
         volume.setRange(0, 100, 1);
