@@ -94,6 +94,7 @@ public:
         source.setTextWhenNothingSelected("No armed audio input");
         source.setTextWhenNoChoicesAvailable("No armed audio input");
         addAndMakeVisible(reference);
+        reference.setScrollWheelEnabled(false);
         reference.setRange(415.0, 466.0, 0.1);
         reference.setValue(440.0);
         reference.setTextValueSuffix(" Hz");

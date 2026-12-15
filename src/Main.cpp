@@ -838,20 +838,15 @@ private:
 
         if (edit->recordingPunchInOut && (!timeSelection || timeSelection->isEmpty()))
             return report("Drag across the ruler to select the punch range");
-        if (edit->recordingPunchInOut)
-        {
-            if (editCursor >= timeSelection->getStart())
-                return warnPunch("Place the edit cursor before the punch selection.");
-            edit->getTransport().looping = false;
-            edit->getTransport().setLoopRange(*timeSelection);
-        }
+        if (edit->recordingPunchInOut && editCursor >= timeSelection->getStart())
+            return warnPunch("Place the edit cursor before the punch selection.");
         PunchDestinations destinations;
         if (paused && !edit->recordingPunchInOut)
             editCursor = edit->getTransport().getPosition();
 
         // Reopening an edit can restore arming before the first playback context exists.
         edit->getTransport().ensureContextAllocated();
-        bool armed = false, midiArmed = false;
+        bool armed = false, midiArmed = false, audioArmed = false;
         for (auto* instance : edit->getAllInputDevices())
             for (auto* track : te::getAudioTracks(*edit))
                 if (isArmed(*instance, track->itemID))
@@ -861,13 +856,18 @@ private:
                         ? TrackType::audio : TrackType::midi;
                     if (const auto error = placementError(type, *track); error.isNotEmpty())
                         return warnPlacement(error);
-                    if (edit->recordingPunchInOut && type == TrackType::audio)
-                        ++destinations[track->itemID].inputs;
+                    if (edit->recordingPunchInOut)
+                    {
+                        auto& destination = destinations[track->itemID];
+                        ++destination.inputs;
+                        destination.midi = type == TrackType::midi;
+                    }
+                    audioArmed |= type == TrackType::audio;
                     midiArmed |= type == TrackType::midi;
                     armed = true;
                 }
-        if (edit->recordingPunchInOut && loopEnabled() && midiArmed)
-            return warnPunch("Repeated Punch requires audio inputs only.");
+        if (edit->recordingPunchInOut && loopEnabled() && midiArmed && audioArmed)
+            return warnPunch("Repeated Punch requires either audio or MIDI inputs only.");
         if (restarting && (!edit->recordingPunchInOut || destinations.empty()))
             return;
         if (armed)
@@ -901,6 +901,10 @@ private:
                 }
                 else if (!preparePunch(std::move(destinations), window))
                     return;
+                if (repeatPunch)
+                    edit->simpleDawMetronome.punchEndFrame.store(tracktion::toSamples(window.getEnd(), rate),
+                                                                  std::memory_order_release);
+                transport.setLoopRange(midiArmed ? window : *timeSelection);
             }
             const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : editCursor;
             if (newStart)
@@ -955,28 +959,34 @@ private:
             if (track->state.hasProperty("simpleDawSoundFontFile"))
                 track->soundFontDisplay->stopGeneration.fetch_add(1, std::memory_order_relaxed);
 #endif
+        // MIDI needs synchronous native finalisation even on early Stop.
+        // A cancelled count-in still discards every input.
+        edit->midiPunchResults.keepPartial = punching && !cancelled && discard;
         edit->getTransport().stop(discard && recording, false);
-        if (punching && !finishPunch(!discard))
-        {
-            discard = true;
-            report(completedPasses ? "Incomplete punch discarded. Latest take restored."
-                                   : "Punch discarded. Original clips restored.");
-        }
+        if (punching)
+            edit->simpleDawMetronome.stopGeneration.fetch_add(1, std::memory_order_release);
+        bool insertionFailed = false;
+        const bool retained = punching ? finishPunch(!discard, &insertionFailed) : recording && !discard;
         cancelCountIn();
         edit->getTransport().setPosition(editCursor);
         paused = false;
         if (cancelled)
             report("Count-in cancelled");
-        if (recording && !discard)
+        else if (retained)
         {
             edit->markAsChanged();
             report("Recording stopped. Save the project to keep the new items.");
-            if (punching && repeatPunch)
-            {
-                record(true);
-                if (!punchDestinations.empty() && !edit->getTransport().isRecording())
-                    finishPunch(false);
-            }
+        }
+        else if (punching && !repeatPunch)
+            report(completedPasses ? "No new take. Previous takes restored."
+                                   : "No takes recorded. Original clips restored.");
+        if (insertionFailed)
+            warnPunch("Could not insert a MIDI recording. Repetition stopped.");
+        if (punching && repeatPunch)
+        {
+            record(true);
+            if (!punchDestinations.empty() && !edit->getTransport().isRecording())
+                finishPunch(false);
         }
     }
 

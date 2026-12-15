@@ -214,6 +214,7 @@ public:
             labels[i].setText(names[i], juce::dontSendNotification);
             labels[i].setJustificationType(juce::Justification::centred);
             sliders[i].setComponentID("sf-adjustment-" + juce::String(static_cast<int>(i)));
+            sliders[i].setScrollWheelEnabled(false);
             sliders[i].setSliderStyle(juce::Slider::LinearVertical);
             sliders[i].setLookAndFeel(&parameterStyle);
             sliders[i].setColour(juce::Slider::trackColourId, juce::Colours::cyan);
@@ -237,6 +238,7 @@ public:
         for (std::size_t i = 0; i < performance.size(); ++i)
         {
             auto& control = *performance[i];
+            control.setScrollWheelEnabled(false);
             control.setName(titles[i]);
             control.getProperties().set("drawParameterTitle", true);
             control.setLookAndFeel(&parameterStyle);

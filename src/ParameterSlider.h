@@ -7,6 +7,8 @@
 class ParameterSlider final : public ju::Slider, private ju::Timer
 {
 public:
+    ParameterSlider() { setScrollWheelEnabled(false); }
+
     std::function<void(int)> onKeyStep;
 
     bool keyPressed(const ju::KeyPress& key) override

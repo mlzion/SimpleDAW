@@ -16,6 +16,7 @@
         curve.addItem("Equal-gain", 2);
         curve.setSelectedId(settings.getBoolValue("equalGain", false) ? 2 : 1);
         declick.setToggleState(settings.getBoolValue("autoDeclick", true), ju::dontSendNotification);
+        duration.setScrollWheelEnabled(false);
         duration.setRange(0, 20, 0.1);
         duration.setTextValueSuffix(" ms");
         duration.setValue(settings.getDoubleValue("declickMs", 5));
