@@ -838,13 +838,8 @@ private:
 
         if (edit->recordingPunchInOut && (!timeSelection || timeSelection->isEmpty()))
             return report("Drag across the ruler to select the punch range");
-        if (edit->recordingPunchInOut)
-        {
-            if (editCursor >= timeSelection->getStart())
-                return warnPunch("Place the edit cursor before the punch selection.");
-            edit->getTransport().looping = false;
-            edit->getTransport().setLoopRange(*timeSelection);
-        }
+        if (edit->recordingPunchInOut && editCursor >= timeSelection->getStart())
+            return warnPunch("Place the edit cursor before the punch selection.");
         PunchDestinations destinations;
         if (paused && !edit->recordingPunchInOut)
             editCursor = edit->getTransport().getPosition();
@@ -899,8 +894,6 @@ private:
                     return warnPunch("Place the edit cursor at least one sample before a valid punch selection.");
                 if (loopEnabled() && window.getLength().inSeconds() < 2.0)
                     return warnPunch("Select at least two seconds for repeated Punch.");
-                if (midiArmed)
-                    transport.setLoopRange(window);
                 if (restarting)
                 {
                     if (!prepareNextPass(destinations, window))
@@ -908,6 +901,7 @@ private:
                 }
                 else if (!preparePunch(std::move(destinations), window))
                     return;
+                transport.setLoopRange(midiArmed ? window : *timeSelection);
             }
             const auto target = transport.looping.get() ? transport.getLoopRange().getStart() : editCursor;
             if (newStart)

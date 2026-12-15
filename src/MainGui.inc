@@ -2094,15 +2094,57 @@ public:
         const auto before = untouched->state.createCopy();
         const auto originalState = original->state.createCopy();
         gui.setRecordingPunch(true);
-        gui.setLoopEnabled(true);
+        gui.setLoopEnabled(false);
         PunchDestinations targets;
         for (auto* destination : { track, silent })
         {
             targets[destination->itemID].inputs = 1;
             targets[destination->itemID].midi = true;
         }
+        // Like audio, a single pass in a gap is a one-member group.
+        // Switching back to an ordinary item must restore its MIDI controls.
+        auto& undo = gui.edit->getUndoManager();
+        const te::TimeRange gap { time(0.25), time(0.75) };
+        if (!gui.preparePunch(targets, gap))
+            return false;
+        auto single = te::insertMIDIClip(*track, "Single", gap);
+        auto overOriginal = te::insertMIDIClip(*silent, "Over original", gap);
+        if (!single || !overOriginal)
+            return false;
+        for (auto* take : { single.get(), overOriginal.get() })
+        {
+            take->getSequence().addNote(60, {}, te::BeatDuration::fromBeats(0.5), 90, 0, nullptr);
+            gui.edit->midiPunchResults.inserted.emplace_back(take->getTrack()->itemID, take->itemID);
+        }
+        if (!gui.finishPunch(true) || !gui.punchDestinations.empty() || single->isMuted()
+            || takeNumber(*single) != 1 || alternativesFor(single.get()).size() != 1)
+            return false;
+        const auto split = alternativesFor(overOriginal.get());
+        if (split.size() != 2 || !split.count(0) || !split.count(1) || split.at(0).size() != 1
+            || !split.at(0).front()->isMuted() || overOriginal->isMuted() || silent->getClips().size() != 4)
+            return false;
+        gui.actionSelection.requestedArea = EditingArea::timeline;
+        gui.actionSelection.selectClip(single->itemID, false);
+        gui.updateControls();
+        if (!gui.takeCount.isVisible() || !gui.activeTake.isVisible() || gui.deleteTake.isEnabled()
+            || !gui.keepTake.isEnabled() || gui.inspectorVelocity.isVisible() || gui.inspectorTranspose.isVisible()
+            || gui.clipLoop.isVisible() || gui.clipMute.isVisible())
+            return false;
+        gui.actionSelection.selectClip(original->itemID, false);
+        gui.updateControls();
+        if (gui.takeCount.isVisible() || gui.activeTake.isVisible() || gui.keepTake.isVisible()
+            || !gui.inspectorVelocity.isVisible() || !gui.inspectorTranspose.isVisible()
+            || !gui.clipLoop.isVisible() || !gui.clipMute.isVisible() || !undo.undo())
+            return false;
+
+        gui.timeSelection = window;
+        gui.setLoopEnabled(true);
+        auto& transport = gui.edit->getTransport();
+        if (!transport.looping.get() || transport.getLoopRange() != window)
+            return false;
         // An entirely empty session rolls back both split and unsplit clips.
-        if (!gui.preparePunch(targets, window) || gui.finishPunch(false)
+        if (!gui.preparePunch(targets, window) || transport.looping.get() || !gui.loopEnabled()
+            || gui.finishPunch(false) || !transport.looping.get()
             || silent->getClips().size() != 1 || !untouched->state.isEquivalentTo(before)
             || !original->state.isEquivalentTo(originalState))
             return false;
@@ -2129,7 +2171,11 @@ public:
             || first->isMuted() == overdub || original->isMuted() == overdub
             || silent->getClips().size() != 1 || !untouched->state.isEquivalentTo(before))
             return false;
-        auto& undo = gui.edit->getUndoManager();
+        const auto takes = alternativesFor(last.get());
+        if (!transport.looping.get() || takes.size() != 3 || !takes.count(0) || !takes.count(1)
+            || !takes.count(2) || takeNumber(*original) != 0
+            || first->state["simpleDawTakeAlternative"] == last->state["simpleDawTakeAlternative"])
+            return false;
         return undo.undo() && track->getClips().size() == 1 && original->state.isEquivalentTo(originalState)
             && undo.redo() && track->getClips().size() == 3 && silent->getClips().size() == 1
             && untouched->state.isEquivalentTo(before) && midiOverdub(*track) == overdub;
@@ -4006,11 +4052,11 @@ private:
         };
         const auto verifyStart = [&](bool recording, bool metronome, int bars, double start,
                                      std::optional<te::TimeRange> loop, bool punch) {
-            transport.looping = loop.has_value() && !punch;
+            gui.setRecordingPunch(punch);
+            gui.timeSelection = loop;
             if (loop)
                 transport.setLoopRange(*loop);
-            routeEdit->recordingPunchInOut = punch;
-            gui.timeSelection = punch ? loop : std::nullopt;
+            gui.setLoopEnabled(loop.has_value() && !(recording && punch));
             gui.seek(start, false);
             if (punch)
                 transport.setPosition(loop->getStart()); // emulate stale, independent engine position
@@ -4068,7 +4114,7 @@ private:
                     last = next->time;
                 }
             }
-            const bool expectedWrap = loop && !punch && start < loop->getEnd().inSeconds();
+            const bool expectedWrap = loop && !(recording && punch) && start < loop->getEnd().inSeconds();
             gui.serviceCountIn();
             const bool state = !gui.countInPending() && transport.isPlaying()
                 && transport.isRecording() == recording && wrapped == expectedWrap;
@@ -4121,7 +4167,8 @@ private:
                 return false;
             const te::TimeRange window { te::TimePosition::fromSeconds(0.3), te::TimePosition::fromSeconds(0.5) };
             for (const double start : { 0.2, 0.4, 0.5, 0.7 })
-                if (!verifyStart(false, false, repetition, start, window, false))
+                if (!verifyStart(false, false, repetition, start, window, false)
+                    || !verifyStart(false, false, repetition, start, window, true))
                     return false;
         }
         routeEdit->tempoSequence.getTempoAt(te::TimePosition{}).setBpm(rate == 44100.0 ? 108.0 : 144.0);
@@ -4313,7 +4360,7 @@ private:
 
                 gui.toggleLoop();
                 gui.record();
-                if (transport.isRecording() || transport.looping.get() || !gui.loopEnabled())
+                if (transport.isRecording() || !transport.looping.get() || !gui.loopEnabled())
                     return fail(__LINE__);
                 // Exercise both a wholly enclosed Original and a two-sided split.
                 // For [0.81, 4.01], Tracktion's setEnd can yield 0.9100000000000001.
@@ -4354,7 +4401,7 @@ private:
                     }
                 }
                 gui.stop(); // Cancel the third count-in.
-                if (transport.isRecording() || !gui.punchDestinations.empty())
+                if (transport.isRecording() || !transport.looping.get() || !gui.punchDestinations.empty())
                     return fail(__LINE__);
                 const auto validGroup = [split](te::AudioTrack& track) {
                     int members = 0, outside = 0;
@@ -6885,7 +6932,6 @@ private:
         timeSelection.reset();
         auto& transport = edit->getTransport();
         transport.looping = false;
-        edit->state.removeProperty("simpleDawPunchLoop", nullptr);
         transport.setLoopRange({});
         edit->markAsChanged();
         report("Time selection cleared");
@@ -7505,6 +7551,17 @@ private:
         editCursor = edit->getTransport().getPosition();
         const auto savedRange = edit->getTransport().getLoopRange();
         timeSelection = savedRange.getLength().inSeconds() > 0.001 ? std::optional(savedRange) : std::nullopt;
+        // Earlier Punch projects stored the Loop button separately and
+        // saved native looping disabled, even outside a recording session.
+        if (edit->state.hasProperty("simpleDawPunchLoop"))
+        {
+            if (edit->recordingPunchInOut && static_cast<bool>(edit->state["simpleDawPunchLoop"]))
+            {
+                edit->getTransport().setLoopRange(loopRange());
+                edit->getTransport().looping = true;
+            }
+            edit->state.removeProperty("simpleDawPunchLoop", nullptr);
+        }
         paused = false;
         firstRow = 0;
         viewStart = 0.0;
@@ -7849,8 +7906,6 @@ private:
             return;
         edit->recordingPunchInOut = punch;
         edit->markAsChanged();
-        if (punch)
-            edit->getTransport().looping = false;
     }
 
     void play()
@@ -7913,8 +7968,7 @@ private:
 
     bool loopEnabled() const
     {
-        return edit->recordingPunchInOut ? static_cast<bool>(edit->state["simpleDawPunchLoop"])
-                                         : edit->getTransport().looping.get();
+        return suspendedPlaybackLoop || edit->getTransport().looping.get();
     }
 
     void toggleLoop()
@@ -7927,16 +7981,8 @@ private:
     {
         if (!edit || edit->getTransport().isRecording())
             return;
-        if (countInPending())
+        if (countInPending() || !punchDestinations.empty())
             return;
-        if (edit->recordingPunchInOut)
-        {
-            edit->getTransport().looping = false;
-            edit->state.setProperty("simpleDawPunchLoop", enabled, nullptr);
-            edit->markAsChanged();
-            updateControls();
-            return;
-        }
         auto& transport = edit->getTransport();
         if (transport.looping.get() == enabled)
             return;
@@ -10287,7 +10333,8 @@ private:
         if (canLoop && !inspectorLoopCount.isBeingEdited())
             inspectorLoopCount.setText(ju::String(static_cast<int>(inspectorClip->state.getProperty(loopCountProperty, 1))),
                                        ju::dontSendNotification);
-        auto* midi = dynamic_cast<te::MidiClip*>(inspectorClip);
+        const bool grouped = inspectorClip && clipLock::takeMember(*inspectorClip);
+        auto* midi = grouped ? nullptr : dynamic_cast<te::MidiClip*>(inspectorClip);
         const auto syncMidi = [&](ju::Slider& slider, const ju::Identifier& property, int defaultValue) {
             slider.setVisible(midi != nullptr);
             slider.setEnabled(liveInspector && writableItem);
@@ -10297,7 +10344,6 @@ private:
         syncMidi(inspectorVelocity, midiVelocityProperty, 100);
         syncMidi(inspectorTranspose, midiTransposeProperty, 0);
         syncItemInspector(inspectorClip, canEditInspector && writableItem);
-        const bool grouped = inspectorClip && clipLock::takeMember(*inspectorClip);
         clipMute.setVisible(inspectorClip && !grouped);
         clipMute.setEnabled(liveInspector && inspectorClip && writableItem);
         const bool mutedClip = inspectorClip && inspectorClip->isMuted();

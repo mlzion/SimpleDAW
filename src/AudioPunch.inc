@@ -15,6 +15,8 @@
     te::TimeRange punchWindow;
     int completedPasses = 0;
     bool repeatPunch = false;
+    // Stop can cancel repetition without changing the user's playback loop.
+    bool suspendedPlaybackLoop = false;
 
     static void registerAlternative(te::Clip& clip, const PunchDestination& destination,
                                     const ju::String& alternative, int number)
@@ -63,6 +65,11 @@
         punchDestinations.clear();
         edit->midiPunchResults = {};
         repeatPunch = false;
+        if (suspendedPlaybackLoop)
+        {
+            edit->getTransport().looping = true;
+            suspendedPlaybackLoop = false;
+        }
         editCursor = punchCursor;
     }
 
@@ -119,7 +126,12 @@
                 destination.latest = added;
                 for (auto item : added)
                 {
-                    registerAlternative(*te::findClipForID(*edit, item), destination, alternative, destination.retained);
+                    // A single punch is T1 even without an Original. Only
+                    // retained passes advance this destination's numbering.
+                    auto& clip = *te::findClipForID(*edit, item);
+                    registerAlternative(clip, destination, alternative, destination.retained);
+                    if (destination.midi)
+                        clip.setMuted(false);
                     destination.prepared.insert(item);
                     destination.members.insert(item);
                 }
@@ -235,7 +247,9 @@
         punchCursor = editCursor;
         punchWindow = window;
         completedPasses = 0;
-        repeatPunch = loopEnabled();
+        suspendedPlaybackLoop = edit->getTransport().looping.get();
+        repeatPunch = suspendedPlaybackLoop;
+        edit->getTransport().looping = false;
         punchDestinations = std::move(destinations);
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Record punch takes");
