@@ -1022,6 +1022,7 @@ public:
             deleteTake.setBounds(takeControls.removeFromTop(36).reduced(2));
             keepTake.setBounds(takeControls.removeFromTop(36).reduced(2));
             explodeTakes.setBounds(takeControls.removeFromTop(36).reduced(2));
+            layoutRow({ &muteTake, &soloTake, &mergeTakes }, takeControls.removeFromTop(36));
             layoutRow({ &clipMute, &itemLock }, controls.removeFromTop(34));
             auto midiControls = controls;
             inspectorVelocity.setBounds(midiControls.removeFromTop(36));
@@ -2133,6 +2134,7 @@ public:
         gui.actionSelection.selectClip(single->itemID, false);
         gui.updateControls();
         if (!gui.takeCount.isVisible() || !gui.activeTake.isVisible() || gui.deleteTake.isEnabled()
+            || gui.muteTake.isVisible() != overdub || gui.soloTake.isVisible() != overdub || !gui.mergeTakes.isVisible()
             || !gui.keepTake.isEnabled() || gui.inspectorVelocity.isVisible() || gui.inspectorTranspose.isVisible()
             || gui.clipLoop.isVisible() || gui.clipMute.isVisible())
             return false;
@@ -2287,7 +2289,7 @@ public:
         if (dir.createDirectory().failed())
             return false;
         const ju::ScopeGuard cleanup { [&] { dir.deleteRecursively(); } };
-        if (!testMidiPunch(engine, dir, false) || !testMidiPunch(engine, dir, true))
+        if (!testMidiPunch(engine, dir, false) || !testMidiPunch(engine, dir, true) || !testTakeMerge(engine, dir))
             return false;
         const auto project = dir.getChildFile("inspector.tracktionedit");
         MainGui gui(engine, dir.getChildFile("gui.settings"));

@@ -8,6 +8,8 @@
     ju::TextButton deleteTake { "Delete Active Take" }, keepTake { "Keep Active Take" },
                    explodeTakes { "Explode Takes" };
 
+    ju::TextButton muteTake { "Mute" }, soloTake { "Solo" }, mergeTakes { "Merge" };
+
     static bool midiTake(const te::Clip& clip)
     {
         return clipLock::takeMember(clip) && dynamic_cast<const te::MidiClip*>(&clip);
@@ -184,6 +186,65 @@
         return true;
     }
 
+    // During Solo the native mute drives playback. Keep each fragment's own
+    // mix in its undoable clip state, including mixed-mute Originals.
+    inline static const ju::Identifier mixMute { "simpleDawTakeMuteBeforeSolo" };
+
+    static bool takeMuted(const te::Clip& clip)
+    {
+        return static_cast<bool>(clip.state.getProperty(mixMute, clip.isMuted()));
+    }
+
+    static bool takeSoloed(const te::Clip& clip)
+    {
+        return clip.state.hasProperty(mixMute) && !clip.isMuted();
+    }
+
+    static bool alternativeMuted(const std::vector<te::Clip*>& clips)
+    {
+        return std::all_of(clips.begin(), clips.end(), [](auto* clip) { return takeMuted(*clip); });
+    }
+
+    void toggleTakePlayback(bool soloing)
+    {
+        auto* member = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
+        if (!member || !overdubTake(*member) || !visibleTake(*member) || !canSelectTake())
+            return;
+        const auto takes = alternativesFor(member);
+        const auto current = takes.find(takeNumber(*member));
+        if (current == takes.end() || !takesUnlocked(takes))
+            return;
+        auto& undo = edit->getUndoManager();
+        undo.beginNewTransaction(soloing ? "Solo MIDI take" : "Mute MIDI take");
+        const bool release = takeSoloed(*member);
+        const bool newMute = !alternativeMuted(current->second);
+        for (const auto& [number, clips] : takes)
+            for (auto* clip : clips)
+            {
+                if (soloing && release)
+                {
+                    clip->setMuted(takeMuted(*clip));
+                    clip->state.removeProperty(mixMute, &undo);
+                }
+                else if (soloing)
+                {
+                    clip->state.setProperty(mixMute, takeMuted(*clip), &undo);
+                    clip->setMuted(number != current->first);
+                }
+                else if (number == current->first)
+                {
+                    if (clip->state.hasProperty(mixMute))
+                        clip->state.setProperty(mixMute, newMute, &undo);
+                    else
+                        clip->setMuted(newMute);
+                }
+            }
+        undo.beginNewTransaction();
+        edit->markAsChanged();
+        edit->restartPlayback();
+        updateControls();
+    }
+
     enum class TakeAction { select, remove, keep, explode };
 
     void changeTake(TakeAction action, int number = -1)
@@ -219,6 +280,7 @@
             : action == TakeAction::remove ? "Delete active take"
             : action == TakeAction::explode ? "Explode takes" : "Keep active take");
         const auto selected = target == current ? member->itemID : target->second.front()->itemID;
+        const bool removingSolo = takeSoloed(*member);
         const bool midi = midiTake(*member);
         const bool exclusive = !overdubTake(*member);
         for (const auto& [key, clips] : takes)
@@ -231,6 +293,12 @@
                 {
                     clip->removeFromParent();
                     continue;
+                }
+                if (clip->state.hasProperty(mixMute)
+                    && (action != TakeAction::remove || removingSolo))
+                {
+                    clip->setMuted(takeMuted(*clip));
+                    clip->state.removeProperty(mixMute, &undo);
                 }
                 if (action == TakeAction::explode)
                 {
@@ -263,11 +331,14 @@
         inspectorControls.addChildComponent(activeTake);
         activeTake.setName("Active Take");
         activeTake.onChange = [this] { changeTake(TakeAction::select, activeTake.getSelectedId() - 1); };
-        for (auto* button : { &deleteTake, &keepTake, &explodeTakes })
+        for (auto* button : { &deleteTake, &keepTake, &explodeTakes, &muteTake, &soloTake, &mergeTakes })
         {
-            configureStatusButton(*button, muteColour);
+            configureStatusButton(*button, button == &soloTake ? soloColour : muteColour);
             inspectorControls.addChildComponent(*button);
         }
+        muteTake.onClick = [this] { toggleTakePlayback(false); };
+        soloTake.onClick = [this] { toggleTakePlayback(true); };
+        mergeTakes.onClick = [this] { mergeMidiTakes(); };
         deleteTake.onClick = [this] { changeTake(TakeAction::remove); };
         explodeTakes.onClick = [this] { changeTake(TakeAction::explode); };
         keepTake.onClick = [this] { changeTake(TakeAction::keep); };
@@ -283,6 +354,9 @@
         deleteTake.setVisible(show);
         explodeTakes.setVisible(show);
         keepTake.setVisible(show);
+        muteTake.setVisible(show && overdubTake(*clip));
+        soloTake.setVisible(show && overdubTake(*clip));
+        mergeTakes.setVisible(show && midiTake(*clip));
         if (!show)
             return;
         const int recorded = static_cast<int>(takes.size() - takes.count(0));
@@ -304,6 +378,11 @@
         const bool enabled = canSelectTake() && takesUnlocked(takes);
         activeTake.setEnabled(enabled && takes.size() > 1);
         keepTake.setEnabled(enabled && editingStopped());
+        muteTake.setEnabled(enabled && overdub);
+        soloTake.setEnabled(enabled && overdub);
+        muteTake.setToggleState(overdub && alternativeMuted(takes.at(takeNumber(*clip))), ju::dontSendNotification);
+        soloTake.setToggleState(overdub && takeSoloed(*clip), ju::dontSendNotification);
+        mergeTakes.setEnabled(keepTake.isEnabled() && mergeSource(takes) != nullptr);
         explodeTakes.setEnabled(keepTake.isEnabled());
         deleteTake.setEnabled(keepTake.isEnabled() && takes.size() > 1);
     }

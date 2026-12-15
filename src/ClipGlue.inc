@@ -24,8 +24,6 @@
     // its own playback mapping before the events share one neutral clip.
     static void appendGlueMidi(te::MidiList& result, te::MidiClip& clip, te::BeatPosition first)
     {
-        if (clip.isMuted())
-            return;
         te::MidiList events;
         events.copyFrom(clip.getSequenceLooped(), nullptr);
         const auto origin = clip.getContentStartBeat();
@@ -105,7 +103,54 @@
             && te::AudioFile(engine, file).isValid();
     }
 
-    void glueClips(std::vector<te::Clip*> clips)
+    // Validate the entire replacement set, but only compare musical
+    // properties of contributors. Original can contain several fragments.
+    te::MidiClip* mergeSource(const Alternatives& takes) const
+    {
+        if (!takesUnlocked(takes))
+            return nullptr;
+        te::MidiClip* source = nullptr;
+        for (const auto& entry : takes)
+            for (auto* clip : entry.second)
+            {
+                auto* midi = dynamic_cast<te::MidiClip*>(clip);
+                if (!midi || midi->isLinked() || midi->isGrouped())
+                    return nullptr;
+                if (takeMuted(*midi))
+                    continue;
+                if (!midi->hasValidSequence() || (source && (source->getMidiChannel() != midi->getMidiChannel()
+                    || source->getMPEMode() != midi->getMPEMode())))
+                    return nullptr;
+                if (!source)
+                    source = midi;
+            }
+        auto* track = source ? dynamic_cast<te::AudioTrack*>(source->getTrack()) : nullptr;
+        return destinationAvailable(track, 1) && !drumMaster::isLane(*track) ? source : nullptr;
+    }
+
+    void mergeMidiTakes()
+    {
+        auto* member = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
+        if (!member || !midiTake(*member) || !visibleTake(*member) || !canSelectTake() || !editingStopped())
+            return;
+        const auto takes = alternativesFor(member);
+        if (auto* source = mergeSource(takes))
+        {
+            std::vector<te::Clip*> members;
+            for (const auto& entry : takes)
+                members.insert(members.end(), entry.second.begin(), entry.second.end());
+            replaceWithGlue(std::move(members), source);
+            updateControls();
+        }
+    }
+
+    void glueClips(const std::vector<te::Clip*>& clips)
+    {
+        if (canGlue(clips))
+            replaceWithGlue(clips, nullptr);
+    }
+
+    void replaceWithGlue(std::vector<te::Clip*> clips, te::MidiClip* mergeMember)
     {
         std::stable_sort(clips.begin(), clips.end(), [](auto* a, auto* b) {
             return a->getPosition().getStart() < b->getPosition().getStart();
@@ -117,11 +162,16 @@
 
         ju::File file;
         te::MidiList events;
-        auto* midi = dynamic_cast<te::MidiClip*>(clips.front());
+        auto* midi = mergeMember ? mergeMember : dynamic_cast<te::MidiClip*>(clips.front());
         if (midi)
         {
+            const auto firstBeat = static_cast<te::MidiClip*>(clips.front())->getStartBeat();
             for (auto* clip : clips)
-                appendGlueMidi(events, *static_cast<te::MidiClip*>(clip), midi->getStartBeat());
+            {
+                const bool muted = mergeMember ? takeMuted(*clip) : clip->isMuted();
+                if (!muted)
+                    appendGlueMidi(events, *static_cast<te::MidiClip*>(clip), firstBeat);
+            }
         }
         else
         {
@@ -154,11 +204,19 @@
         }
 
         auto& undo = edit->getUndoManager();
-        undo.beginNewTransaction("Glue clips");
+        undo.beginNewTransaction(mergeMember ? "Merge MIDI takes" : "Glue clips");
         te::Clip* replacement = nullptr;
         if (midi)
         {
-            if (auto joined = te::insertMIDIClip(track, "Glue", range))
+            ju::String name = "Glue";
+            if (mergeMember)
+            {
+                name = midi->getName();
+                const auto suffix = " (" + takeLabel(takeNumber(*midi), overdubTake(*midi)) + ")";
+                if (takeNumber(*midi) && name.endsWith(suffix))
+                    name = name.dropLastCharacters(suffix.length());
+            }
+            if (auto joined = te::insertMIDIClip(track, name, range))
             {
                 joined->setMidiChannel(midi->getMidiChannel());
                 setDrumClipChannel(*joined);
@@ -190,5 +248,7 @@
             clip->removeFromParent();
         actionSelection.setClips({ replacement->itemID });
         undo.beginNewTransaction();
+        if (mergeMember)
+            edit->markAsChanged();
         edit->restartPlayback();
     }

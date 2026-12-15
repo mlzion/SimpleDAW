@@ -114,3 +114,102 @@
         auto* restored = reopened ? dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*reopened, id)) : nullptr;
         return restored && restored->getOriginalFile() == file && source.existsAsFile() && file.existsAsFile();
     }
+
+    static bool testTakeMerge(te::Engine& engine, const ju::File& dir)
+    {
+        const auto project = dir.getChildFile("merge.tracktionedit");
+        MainGui gui(engine, dir.getChildFile("merge.settings"));
+        gui.setProject(te::createEmptyEdit(engine, project), project);
+        gui.addTrack(true);
+        auto* track = gui.actionTrack();
+        if (!track)
+            return false;
+        const auto at = te::TimePosition::fromSeconds<double>;
+        const te::TimeRange window { at(1), at(4) };
+        auto original = te::insertMIDIClip(*track, "Original", window);
+        auto pass = te::insertMIDIClip(*track, "Keys (D1)", { at(2), at(3) });
+        auto other = te::insertMIDIClip(*track, "Outside", { at(5), at(6) });
+        if (!original || !pass || !other)
+            return false;
+        for (auto* clip : { original.get(), pass.get() })
+        {
+            const bool recorded = clip == pass.get();
+            clip->state.setProperty("simpleDawTakeGroup", "test", nullptr);
+            clip->state.setProperty("simpleDawTakeAlternative", recorded ? "pass" : "original", nullptr);
+            clip->state.setProperty("simpleDawTakeNumber", recorded ? 1 : 0, nullptr);
+            clip->state.setProperty("simpleDawTakeActive", recorded, nullptr);
+            clip->state.setProperty("simpleDawTakeOverdub", true, nullptr);
+            clip->setMidiChannel(te::MidiChannel(1));
+        }
+        original->getSequence().addControllerEvent({}, 1, 8192, nullptr);
+        pass->getSequence().addNote(62, {}, te::BeatDuration::fromBeats(0.25), 90, 0, nullptr);
+        const auto offset = pass->getStartBeat() - original->getStartBeat();
+        gui.actionSelection.requestedArea = EditingArea::timeline;
+        gui.actionSelection.setClips({ other->itemID, pass->itemID });
+        gui.updateControls();
+        if (gui.canDispatch(UniversalAction::glue) || gui.canGlue({ other.get(), pass.get() }))
+            return false;
+        gui.dispatchAction(UniversalAction::glue);
+        gui.actionSelection.selectClip(pass->itemID, false);
+        gui.updateControls();
+        if (track->getClips().size() != 3 || gui.canDispatch(UniversalAction::glue)
+            || !gui.mergeTakes.isEnabled() || !gui.muteTake.isVisible() || !gui.soloTake.isVisible())
+            return false;
+        original->setMidiChannel(te::MidiChannel(2));
+        gui.updateControls();
+        if (gui.mergeTakes.isEnabled())
+            return false;
+        original->setMidiChannel(te::MidiChannel(1));
+        original->setMPEMode(true);
+        gui.updateControls();
+        if (gui.mergeTakes.isEnabled())
+            return false;
+        original->setMPEMode(false);
+        original->state.setProperty(clipLock::property, true, nullptr);
+        gui.updateControls();
+        gui.mergeTakes.onClick();
+        if (gui.mergeTakes.isEnabled() || track->getClips().size() != 3)
+            return false;
+        original->state.removeProperty(clipLock::property, nullptr);
+        gui.updateControls();
+        gui.muteTake.onClick();
+        if (!pass->isMuted() || !gui.muteTake.getToggleState() || !gui.selectMidiMember(*original)
+            || gui.muteTake.getToggleState() || !pass->isMuted())
+            return false;
+        gui.muteTake.onClick();
+        if (gui.mergeTakes.isEnabled())
+            return false;
+        gui.soloTake.onClick();
+        if (original->isMuted() || !pass->isMuted() || !gui.soloTake.getToggleState()
+            || gui.mergeTakes.isEnabled() || other->isMuted())
+            return false;
+        gui.soloTake.onClick();
+        if (!original->isMuted() || !pass->isMuted() || !gui.selectMidiMember(*pass))
+            return false;
+        gui.muteTake.onClick();
+        if (!gui.selectMidiMember(*original))
+            return false;
+        gui.soloTake.onClick();
+        const auto originalState = original->state.createCopy();
+        const auto passState = pass->state.createCopy();
+        gui.mergeTakes.onClick();
+        auto* joined = dynamic_cast<te::MidiClip*>(gui.selectedClip());
+        if (!joined || track->getClips().size() != 2 || clipLock::takeMember(*joined)
+            || joined->getName() != "Keys" || joined->getPosition().time != window
+            || joined->getSequence().getNumControllerEvents() != 0 || joined->getSequence().getNumNotes() != 1
+            || joined->getSequence().getNote(0)->getStartBeat() != te::BeatPosition{} + offset
+            || !gui.edit->getUndoManager().undo())
+            return false;
+        auto* restored = te::findClipForID(*gui.edit, original->itemID);
+        auto* sibling = te::findClipForID(*gui.edit, pass->itemID);
+        if (!restored || !sibling || !restored->state.isEquivalentTo(originalState)
+            || !sibling->state.isEquivalentTo(passState))
+            return false;
+        gui.actionSelection.selectClip(restored->itemID, false);
+        gui.updateControls();
+        gui.muteTake.onClick();
+        gui.mergeTakes.onClick();
+        joined = dynamic_cast<te::MidiClip*>(gui.selectedClip());
+        return joined && joined->getSequence().getNumControllerEvents() == 1
+            && joined->getSequence().getNumNotes() == 1 && !other->isMuted();
+    }
