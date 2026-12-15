@@ -25,7 +25,7 @@ Approval refers to design authority. Acceptance applies to the cited version, pl
 
 | F25-A | v0.29.0 Audio loop recording and takes | B1–B4 accepted on Linux and merged via PR #63. Independent punch passes, Original recovery, take audition/selection, delete/keep/explode, group edits, persistence and Undo/Redo. [Closure](v0.29.0-CLOSURE.md) · [Design](v0.29.0-OPTION-C-DESIGN.md) |
 
-| F25-B | v0.30.0 MIDI takes and overdubs | B0–B3 and Z1 owner accepted; integration authorized. Independent punch passes, take selection, Mute/Solo/Merge, Glue protection, persistence and Undo/Redo. [Closure](v0.30.0-CLOSURE.md) |
+| F25-B | v0.30.0 MIDI takes and overdubs | B0–B3 and Z1 accepted; merged via PR #64. Independent punch passes, take selection, Mute/Solo/Merge, Glue protection, persistence and Undo/Redo. [Closure](v0.30.0-CLOSURE.md) |
 
 ## Outstanding approved work and partials
 
