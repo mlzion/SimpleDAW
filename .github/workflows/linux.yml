@@ -28,15 +28,9 @@ jobs:
             echo "Invalid test scope for verification level"
             exit 1
           fi
-      - uses: docker/setup-buildx-action@v3
+      # Use the runner's Docker daemon builder; no separate BuildKit image pull.
       - name: Build pinned Linux packaging container
-        uses: docker/build-push-action@v6
-        with:
-          context: scripts/linux
-          load: true
-          tags: simpledaw-linux
-          cache-from: type=gha,scope=simpledaw-linux-container
-          cache-to: type=gha,mode=max,scope=simpledaw-linux-container
+        run: docker build --tag simpledaw-linux scripts/linux
       - name: Restore pinned input cache
         uses: actions/cache@v4
         with:
