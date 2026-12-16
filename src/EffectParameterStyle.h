@@ -7,6 +7,12 @@ class EffectParameterStyle final : public ju::LookAndFeel_V4
 public:
     explicit EffectParameterStyle(bool filledThumbIn = false) : filledThumb(filledThumbIn) {}
 
+    static ju::Colour automationPulse()
+    {
+        const float phase = static_cast<float>(ju::Time::getMillisecondCounter() % 1200) / 1200.0f;
+        return ju::Colour(0xffffb329).withAlpha(0.68f + 0.32f * std::cos(ju::MathConstants<float>::twoPi * phase));
+    }
+
     static void setAutomationDot(ju::Slider& slider, std::optional<double> value)
     {
         auto& properties = slider.getProperties();
@@ -71,10 +77,7 @@ public:
         const ju::Colour automationColour(0xffffb329);
         auto thumb = ju::Colours::white;
         if (slider.getProperties().contains("automationSelected"))
-        {
-            const float phase = static_cast<float>(ju::Time::getMillisecondCounter() % 1200) / 1200.0f;
-            thumb = automationColour.withAlpha(0.68f + 0.32f * std::cos(ju::MathConstants<float>::twoPi * phase));
-        }
+            thumb = automationPulse();
         g.setColour(thumb.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.45f));
         if (filledThumb)
             g.fillRoundedRectangle(run(handle, 10.0f, 3.0f), 2.0f);

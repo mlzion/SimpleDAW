@@ -64,11 +64,23 @@
             parameters.setMultipleSelectionEnabled(false);
             parameters.setWantsKeyboardFocus(false);
             parameters.setModel(this);
+            addAndMakeVisible(mode);
+            addAndMakeVisible(clearButton);
+            mode.setWantsKeyboardFocus(false);
+            clearButton.setWantsKeyboardFocus(false);
+            mode.setClickingTogglesState(true);
+            mode.setTooltip("DRAW clicks add or delete. SELECT drags a box or sets the paste cursor.");
+            mode.onClick = [this] { mode.setButtonText(mode.getToggleState() ? "SELECT" : "DRAW"); };
+            clearButton.onClick = [this] { confirmClear(); };
         }
 
         void resized() override
         {
-            parameters.setBounds(getLocalBounds().removeFromLeft(ju::jmin(260, getWidth() / 3)));
+            auto list = getLocalBounds().removeFromLeft(ju::jmin(260, getWidth() / 3));
+            auto tools = list.removeFromTop(26);
+            mode.setBounds(tools.removeFromLeft(76));
+            clearButton.setBounds(tools);
+            parameters.setBounds(list);
         }
 
         int getNumRows() override { return static_cast<int>(owner.automationSelection.size()); }
@@ -97,11 +109,14 @@
             if (!ju::isPositiveAndBelow(row, getNumRows()))
                 return;
             owner.displayedAutomation = owner.automationSelection[static_cast<size_t>(row)];
+            syncTarget();
             repaint();
         }
 
         void refresh()
         {
+            syncTarget();
+            clearButton.setEnabled(editable() && owner.mixerAutomationParameter(*target)->hasAutomationPoints());
             const auto& selection = owner.automationSelection;
             const auto current = std::find(selection.begin(), selection.end(), *owner.displayedAutomation);
             const int index = static_cast<int>(current - selection.begin());
@@ -112,16 +127,10 @@
             repaint();
         }
 
-        void paint(ju::Graphics& g) override
+        #include "AutomationNodes.inc"
+
+        void configureScale(MixerStrip::Parameter parameter)
         {
-            g.fillAll(ju::Colour(0xff17191c));
-            if (!owner.displayedAutomation || !owner.validAutomationWindow())
-                return;
-            const auto& destination = *owner.displayedAutomation;
-            auto* control = owner.mixerAutomationParameter(destination);
-            if (!control)
-                return;
-            const auto parameter = std::get<MixerStrip::Parameter>(destination.parameter);
             if (scaleParameter != parameter)
             {
                 scaleParameter = parameter;
@@ -135,11 +144,24 @@
                 else
                     configureSendSlider(scale, audioRouting::buses[parameter - MixerStrip::fx1Send], 40, 20);
             }
+        }
 
-            auto plot = getLocalBounds().withTrimmedLeft(parameters.getWidth()).reduced(10, 14);
-            auto times = plot.removeFromBottom(22);
-            auto labels = plot.removeFromLeft(64);
+        void paint(ju::Graphics& g) override
+        {
+            g.fillAll(ju::Colour(0xff17191c));
+            if (!owner.displayedAutomation || !owner.validAutomationWindow())
+                return;
+            const auto& destination = *owner.displayedAutomation;
+            auto* control = owner.mixerAutomationParameter(destination);
+            if (!control)
+                return;
+            const auto parameter = std::get<MixerStrip::Parameter>(destination.parameter);
+            syncTarget();
+            auto margins = getLocalBounds().withTrimmedLeft(parameters.getWidth()).reduced(10, 14);
+            auto times = margins.removeFromBottom(22);
+            auto labels = margins.removeFromLeft(64);
             times.removeFromLeft(64);
+            const auto plot = graph();
             if (plot.getWidth() < 2 || plot.getHeight() < 2)
                 return;
             const auto window = *owner.timeSelection;
@@ -163,9 +185,7 @@
             auto& curve = control->getCurve();
             const bool populated = control->hasAutomationPoints();
             const auto yFor = [&](float native) {
-                const auto value = ju::jlimit(scale.getMinimum(), scale.getMaximum(),
-                                               mixerDisplayValue(parameter, native));
-                return static_cast<float>(plot.getBottom() - plot.getHeight() * scale.valueToProportionOfLength(value));
+                return static_cast<float>(plot.getBottom() - plot.getHeight() * position(native));
             };
             ju::Path path;
             for (int x = 0; x <= plot.getWidth(); ++x)
@@ -186,12 +206,33 @@
             {
                 const auto time = curve.getPointTime(i);
                 if (time >= window.getStart() && time <= window.getEnd())
+                {
+                    g.setColour(contains(read(curve, i)) ? ju::Colours::white : ju::Colour(0xffffb329));
                     g.fillEllipse(xFor(time) - 4, yFor(curve.getPointValue(i)) - 4, 8, 8);
+                }
+            }
+            g.setColour(ju::Colours::skyblue);
+            if (cursor && inside(snap(*cursor)))
+                g.drawVerticalLine(ju::roundToInt(xFor(te::TimePosition::fromSeconds(snap(*cursor)))),
+                                   static_cast<float>(plot.getY()), static_cast<float>(plot.getBottom()));
+            if (gesture == Gesture::box)
+                g.drawRect(ju::Rectangle<int>(anchor, pointer));
+            for (auto node : preview)
+            {
+                const auto p = point(node);
+                g.fillEllipse(p.x - 5, p.y - 5, 10, 10);
+            }
+            const auto& values = preview.empty() ? selected : preview;
+            if (!values.empty())
+            {
+                const auto value = mixerDisplayValue(parameter, values.front().value);
+                const bool pan = parameter == MixerStrip::balance;
+                g.drawText(ju::String(value, pan ? 0 : 1) + (pan ? "" : " dB"), times, ju::Justification::centred);
             }
             const auto head = owner.edit->getTransport().getPosition();
             if (head >= window.getStart() && head <= window.getEnd())
             {
-                g.setColour(ju::Colours::white);
+                g.setColour(ju::Colours::limegreen);
                 g.drawVerticalLine(ju::roundToInt(xFor(head)), static_cast<float>(plot.getY()),
                                    static_cast<float>(plot.getBottom()));
             }
@@ -206,6 +247,8 @@
     void refreshAutomationWorkspace()
     {
         reconcileAutomation();
+        if (autoSelecting)
+            autoSelectButton.setColour(ju::TextButton::buttonOnColourId, EffectParameterStyle::automationPulse());
         autoSelectButton.setEnabled(validAutomationWindow() && !autoEditing);
         autoSelectButton.setToggleState(autoSelecting, ju::dontSendNotification);
         autoEditButton.setEnabled(!automationSelection.empty());
@@ -216,4 +259,9 @@
         automationEditor.setVisible(autoEditing);
         if (autoEditing)
             automationEditor.refresh();
+        else if (automationEditor.target)
+        {
+            automationEditor.target.reset();
+            automationEditor.resetSelection();
+        }
     }

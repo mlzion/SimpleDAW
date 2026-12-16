@@ -1106,6 +1106,7 @@ public:
     #include "../tests/Mixer.inc"
     #include "../tests/NativeAutomation.inc"
     #include "../tests/AutomationSliders.inc"
+    #include "../tests/AutomationWorkspace.inc"
     #include "../tests/VmiApplication.inc"
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
@@ -5266,6 +5267,12 @@ private:
 
     bool canUseHistory(bool redoAction) const
     {
+        if (autoEditing && automationEditor.editable() && !countInPending())
+        {
+            auto& history = edit->getUndoManager();
+            if ((redoAction ? history.getRedoDescription() : history.getUndoDescription()) == AutomationEditor::transactionName)
+                return true;
+        }
         return editingStopped() && (redoAction ? edit->getUndoManager().canRedo()
                                                : edit->getUndoManager().canUndo());
     }
@@ -5321,6 +5328,14 @@ private:
     {
         if (!canUseHistory(redoAction))
             return;
+        automationEditor.resetSelection();
+        if (autoEditing && edit->getTransport().isPlaying())
+        {
+            if (EffectsEditor::applyHistory(*edit, redoAction))
+                mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition(), true);
+            updateControls();
+            return;
+        }
         const auto* primary = trackAt(selection);
         const auto primaryID = primary ? primary->itemID : te::EditItemID{};
         const auto drumNotes = selectedDrumNoteIDs();
@@ -6916,6 +6931,8 @@ private:
     bool canDispatch(UniversalAction action) const
     {
         using Action = UniversalAction;
+        if (autoEditing)
+            return automationEditor.canApply(action);
         if (!editingStopped())
             return false;
         if (pianoRollHasFocus())
@@ -7021,7 +7038,7 @@ private:
     {
         using Action = UniversalAction;
         ju::String reason;
-        if (canEditTimeline())
+        if (!autoEditing && canEditTimeline())
         {
             if (action == Action::paste)
                 pastePlan(&reason);
@@ -7059,6 +7076,8 @@ private:
     void dispatchAction(UniversalAction action)
     {
         using Action = UniversalAction;
+        if (autoEditing)
+            return automationEditor.apply(action);
         if (!canDispatch(action))
         {
             if (auto reason = incompatiblePlacement(action); reason.isNotEmpty())
@@ -7170,7 +7189,7 @@ private:
 
     bool canClearTimeSelection() const
     {
-        return canEditTimeline() && timeSelection.has_value() && actionSelection.clips.empty();
+        return !autoEditing && canEditTimeline() && timeSelection.has_value() && actionSelection.clips.empty();
     }
 
     void clearTimeSelection()
@@ -7739,6 +7758,8 @@ private:
         trackHeightOverrides.clear();
         finishMixerGesture();
         setAutoSelect(false);
+        automationEditor.clipboard.clear();
+        automationEditor.resetSelection();
         mixerStrips.clear();
         mixerDrumsExpanded = false;
         layoutMixer();
@@ -8057,12 +8078,12 @@ private:
         return std::round(divisions);
     }
 
-    double snapSeconds(double seconds, std::optional<bool> rangeEarlier = {}) const
+    double snapSeconds(double seconds, std::optional<bool> rangeEarlier = {}, bool automation = false) const
     {
         seconds = ju::jlimit(0.0, te::Edit::getMaximumEditEnd().inSeconds(), seconds);
-        if (!edit || timelineSnap() <= 1)
+        if (!edit || (!automation && timelineSnap() <= snapOff))
             return seconds;
-        const double subdivisions = timelineSubdivisions();
+        const double subdivisions = automation && timelineSnap() <= snapOff ? 16.0 : timelineSubdivisions();
         auto& sequence = edit->tempoSequence;
         const auto time = te::TimePosition::fromSeconds(seconds);
         const auto bar = sequence.toBarsAndBeats(time).bars;

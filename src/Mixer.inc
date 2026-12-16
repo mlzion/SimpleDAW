@@ -549,6 +549,7 @@
                 if (auto destination = inspectorDestinationFor(*slider))
                     toggleAutomation(*destination);
             };
+        autoReadButton.setColour(ju::TextButton::buttonOnColourId, ju::Colour(0xff075ba8));
         autoReadButton.setWantsKeyboardFocus(false);
         autoReadButton.setTooltip("Read mixer automation during playback, recording and export");
         autoReadButton.onClick = [this] {
