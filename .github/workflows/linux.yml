@@ -2,6 +2,10 @@ name: Linux owner evaluation
 on:
   workflow_dispatch:
     inputs:
+      registry_check:
+        description: Check alternative registry only (no compilation)
+        type: boolean
+        default: false
       verification:
         description: Verification level
         type: choice
@@ -14,7 +18,19 @@ on:
 permissions:
   contents: read
 jobs:
+  registry-check:
+    if: ${{ inputs.registry_check }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify exact pinned Ubuntu image from Google mirror
+        run: |
+          set -euo pipefail
+          image=mirror.gcr.io/library/ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac30f3e18cdb
+          docker pull --platform linux/amd64 "$image"
+          docker image inspect "$image" --format '{{json .RepoDigests}}'
   appimage:
+    if: ${{ !inputs.registry_check }}
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
