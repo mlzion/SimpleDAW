@@ -1288,6 +1288,7 @@ public:
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
             || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test" || command == "--mx1-b4b-test"
             || command == "--ma1-b1-test"
+            || command == "--ma1-b2-test"
             || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
             || command == "--vmi-application-test" || command == "--tuner-lifecycle-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
@@ -1341,6 +1342,8 @@ public:
                 passed = MainGui::testMx1B4B(*engine);
             else if (command == "--ma1-b1-test")
                 passed = MainGui::testNativeAutomation(*engine);
+            else if (command == "--ma1-b2-test")
+                passed = MainGui::testAutomationSliders(*engine);
             else if (command == "--mixer-b1-test")
                 passed = MainGui::testMixerB1(*engine);
             else if (command == "--mixer-b2-test")

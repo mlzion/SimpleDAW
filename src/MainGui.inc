@@ -600,10 +600,10 @@ public:
                              &inspectorFadeIn, &inspectorFadeOut })
             slider->setTooltip(slider->getName());
         inspectorVolume.setSliderStyle(ju::Slider::LinearHorizontal);
-        inspectorVolume.setRange(simpleDaw::vmi::floorDb, simpleDaw::vmi::ceilingDb, 0.1);
+        mixerAutomation::configureVolume(inspectorVolume);
         inspectorVolume.setTextValueSuffix(" dB");
         inspectorVolume.setDoubleClickReturnValue(true, 0);
-        inspectorPan.setRange(-100, 100, 1);
+        mixerAutomation::configurePan(inspectorPan);
         inspectorPan.setDoubleClickReturnValue(true, 0);
         inspectorPan.textFromValueFunction = [](double value) {
             return value == 0 ? ju::String("Center")
@@ -1105,6 +1105,7 @@ public:
     #include "PianoRollTest.inc"
     #include "../tests/Mixer.inc"
     #include "../tests/NativeAutomation.inc"
+    #include "../tests/AutomationSliders.inc"
     #include "../tests/VmiApplication.inc"
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
@@ -5325,9 +5326,15 @@ private:
         const auto drumNotes = selectedDrumNoteIDs();
         const auto* previous = selectedClip();
         const auto group = previous ? previous->state["simpleDawTakeGroup"].toString() : ju::String{};
-        if (EffectsEditor::applyHistory(*edit, redoAction))
+        // A paused effective property can equal the Undo target, suppressing
+        // the property change used by applyHistory to refresh explicit values.
+        if (paused)
+            mixerAutomation::followTransport(*edit, false, {});
+        const bool applied = EffectsEditor::applyHistory(*edit, redoAction);
+        if (applied || paused)
+            mixerAutomation::followTransport(*edit, paused, edit->getTransport().getPosition(), applied);
+        if (applied)
         {
-            mixerAutomation::followTransport(*edit, paused, edit->getTransport().getPosition(), true);
             if (group.isNotEmpty() && (!selectedClip() || !visibleTake(*selectedClip())))
                 for (auto* track : te::getAudioTracks(*edit))
                     for (auto* clip : track->getClips())
@@ -5872,6 +5879,9 @@ private:
             if (edit)
             {
                 parameterGesture = &slider;
+                envelopeGesture.reset();
+                if (const auto destination = inspectorDestinationFor(slider))
+                    captureEnvelope(*destination, slider);
                 edit->getUndoManager().beginNewTransaction(slider.getName());
             }
         };
@@ -5882,6 +5892,7 @@ private:
     {
         if (edit && parameterGesture == &slider)
         {
+            envelopeGesture.reset();
             parameterGesture = nullptr;
             edit->getUndoManager().beginNewTransaction();
         }
@@ -7734,6 +7745,7 @@ private:
         mixerPreviousFocus = nullptr;
         arrangement.waves.clear();
         parameterGesture = nullptr;
+        envelopeGesture.reset();
         closeTuner();
         {
             const std::scoped_lock lock(vmiInput.mutex);
@@ -10369,6 +10381,10 @@ private:
         recordButton->setToggleState(recordActive(), ju::dontSendNotification);
         inspectorButton->setToggleState(inspectorVisible(), ju::dontSendNotification);
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
+        const bool autoOn = !edit || mixerAutomation::enabled(*edit);
+        autoReadButton.setEnabled(edit && !edit->isRendering());
+        autoReadButton.setToggleState(autoOn, ju::dontSendNotification);
+        autoReadButton.setButtonText(autoOn ? "Auto ON" : "Auto OFF");
         updateTransportAppearance();
         if (edit)
         {
@@ -10522,6 +10538,8 @@ private:
             control->setVisible(volume != nullptr);
             control->setEnabled(liveInspector);
         }
+        refreshAutomationDot(inspectorVolume, inspectorTarget, MixerStrip::gain);
+        refreshAutomationDot(inspectorPan, inspectorTarget, MixerStrip::balance);
         if (volume)
         {
             if (!inspectorVolume.isMouseButtonDown())
@@ -10539,6 +10557,7 @@ private:
         {
             auto& slider = inspectorSends[index];
             const auto level = mixerParameterValue(inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
+            refreshAutomationDot(slider, inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
             slider.setParameterContext(level ? sendTrack->state : ju::ValueTree{});
             slider.setVisible(level.has_value());
             slider.setEnabled(liveInspector && level.has_value());

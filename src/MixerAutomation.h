@@ -5,6 +5,30 @@
 
 namespace mixerAutomation
 {
+inline const ju::Identifier enabledProperty { "simpleDawMixerAutomation" };
+
+inline bool enabled(te::Edit& edit)
+{
+    return static_cast<bool>(edit.state.getProperty(enabledProperty, true));
+}
+
+inline bool reading(te::Edit& edit, bool paused)
+{
+    auto& transport = edit.getTransport();
+    return enabled(edit) && (paused || transport.isPlaying() || transport.isRecording());
+}
+
+inline void configureVolume(ju::Slider& slider)
+{
+    slider.setRange(simpleDaw::vmi::floorDb, simpleDaw::vmi::ceilingDb, 0.1);
+    slider.setSkewFactorFromMidPoint(simpleDaw::vmi::midpointDb);
+}
+
+inline void configurePan(ju::Slider& slider)
+{
+    slider.setRange(-100, 100, 1);
+}
+
 // SimpleDAW keeps the graph running when stopped. Use the native curve bypass
 // for that state, including on disk. A paused transport still reads its head.
 // Setting the global read flag alone would leave the last effective value latched.
@@ -57,6 +81,7 @@ inline void publish(te::AutomatableParameter& parameter, bool reading, te::TimeP
 
 inline void followTransport(te::Edit& edit, bool reading, te::TimePosition head, bool afterHistory = false)
 {
+    reading = reading && enabled(edit);
     const auto refresh = [&](te::AutomatableParameter& parameter)
     {
         if (afterHistory && (parameter.hasAutomationPoints() || parameter.isAutomationActive()

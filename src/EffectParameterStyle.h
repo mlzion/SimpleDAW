@@ -7,6 +7,13 @@ class EffectParameterStyle final : public ju::LookAndFeel_V4
 public:
     explicit EffectParameterStyle(bool filledThumbIn = false) : filledThumb(filledThumbIn) {}
 
+    static void setAutomationDot(ju::Slider& slider, std::optional<double> value)
+    {
+        auto& properties = slider.getProperties();
+        if (value ? properties.set("automationDot", *value) : properties.remove("automationDot"))
+            slider.repaint();
+    }
+
     int getSliderThumbRadius(ju::Slider&) override { return 7; }
 
     ju::Slider::SliderLayout getSliderLayout(ju::Slider& slider) override
@@ -66,6 +73,17 @@ public:
             g.fillRoundedRectangle(run(handle, 10.0f, 3.0f), 2.0f);
         else
             g.drawRect(run(handle, 10.0f, 3.0f), 1.5f);
+
+        if (slider.getProperties().contains("automationDot"))
+        {
+            const double effective = slider.getProperties()["automationDot"];
+            const auto centre = ju::jlimit(low + 6.0f, high - 6.0f, slider.getPositionOfValue(effective));
+            const auto dot = run(centre - 5.0f, 10.0f, 0).withSizeKeepingCentre(10.0f, 10.0f);
+            g.setColour(ju::Colour(0xff161d23));
+            g.fillEllipse(dot);
+            g.setColour(ju::Colour(0xffffb329));
+            g.fillEllipse(dot.reduced(1.5f));
+        }
     }
 
 private:

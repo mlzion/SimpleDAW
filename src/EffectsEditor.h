@@ -235,7 +235,22 @@ public:
                 const auto defaultValue = state.hasProperty(property) ? std::nullopt : parameter->getDefaultValue();
                 if (defaultValue)
                     state.setProperty(property, *defaultValue, nullptr);
-                parameter->updateFromAttachedValue();
+                // With a playback context Tracktion's explicit setter also
+                // writes a sole point through Undo. Make that write a no-op
+                // during history replay so the restored point and Redo survive.
+                auto& curve = parameter->getCurve();
+                const bool mixer = dynamic_cast<te::VolumeAndPanPlugin*>(plugin.get())
+                                || dynamic_cast<te::AuxSendPlugin*>(plugin.get());
+                if (mixer && curve.getNumPoints() == 1)
+                {
+                    auto point = curve.state.getChild(0);
+                    const auto restored = point.getProperty(te::IDs::v);
+                    point.setProperty(te::IDs::v, static_cast<float>(state[property]), nullptr);
+                    parameter->updateFromAttachedValue();
+                    point.setProperty(te::IDs::v, restored, nullptr);
+                }
+                else
+                    parameter->updateFromAttachedValue();
                 if (defaultValue)
                     state.removeProperty(property, nullptr);
             }

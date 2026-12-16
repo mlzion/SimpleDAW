@@ -49,8 +49,6 @@
             bool operator==(const Destination&) const = default;
         };
 
-        static constexpr float floorDb = simpleDaw::vmi::floorDb, ceilingDb = simpleDaw::vmi::ceilingDb;
-
         struct StripSlider final : ju::Slider
         {
             explicit StripSlider(MixerStrip& stripIn) : strip(stripIn) {}
@@ -159,13 +157,12 @@
             addAndMakeVisible(level);
             volume.setName("Track volume");
             volume.setSliderStyle(ju::Slider::LinearVertical);
-            volume.setRange(floorDb, ceilingDb, 0.1);
-            volume.setSkewFactorFromMidPoint(simpleDaw::vmi::midpointDb);
+            mixerAutomation::configureVolume(volume);
             volume.setSliderSnapsToMousePosition(false);
             volume.setTextValueSuffix(" dB");
             pan.setName("Pan");
             pan.setSliderStyle(ju::Slider::LinearHorizontal);
-            pan.setRange(-100.0, 100.0, 1.0);
+            mixerAutomation::configurePan(pan);
             const auto setup = [this](StripSlider& slider, Parameter parameter) {
                 slider.setScrollWheelEnabled(false);
                 slider.setPopupMenuEnabled(false);
@@ -529,7 +526,17 @@
         mixerAutomation.setColour(ju::Label::textColourId, ju::Colours::lightgrey);
         mixerAutomation.setInterceptsMouseClicks(false, false);
         mixerPanel.addAndMakeVisible(mixerAutomation);
-
+        mixerPanel.addAndMakeVisible(autoReadButton);
+        autoReadButton.setWantsKeyboardFocus(false);
+        autoReadButton.setTooltip("Read mixer automation during playback, recording and export");
+        autoReadButton.onClick = [this] {
+            if (!edit || edit->isRendering())
+                return;
+            edit->state.setProperty(mixerAutomation::enabledProperty, !mixerAutomation::enabled(*edit), nullptr);
+            mixerAutomation::followTransport(*edit, mixerAutomation::reading(*edit, paused),
+                                             edit->getTransport().getPosition());
+            updateControls();
+        };
     }
 
     void setMixerOpen(bool open)
@@ -583,7 +590,9 @@
         auto bounds = mixerPanel.getLocalBounds();
         const int timelineHeight = ju::jlimit(32, 76, bounds.getHeight() + markerHeight - 300);
         mixerTimeline.setBounds(bounds.removeFromTop(timelineHeight));
-        mixerAutomation.setBounds(bounds.removeFromTop(24).reduced(1));
+        auto commands = bounds.removeFromTop(24).reduced(1);
+        autoReadButton.setBounds(commands.removeFromLeft(88));
+        mixerAutomation.setBounds(commands);
         bounds.removeFromTop(5);
         mixerViewport.setBounds(bounds);
         mixerTracks.setSize(static_cast<int>(mixerStrips.size()) * MixerStrip::width,
@@ -644,7 +653,7 @@
         if (!parameter)
             return false;
         mutate(parameter->getCurve());
-        mixerAutomation::publish(*parameter, paused || edit->getTransport().isPlaying(), edit->getTransport().getPosition());
+        mixerAutomation::publish(*parameter, mixerAutomation::reading(*edit, paused), edit->getTransport().getPosition());
         return true;
     }
 
@@ -658,6 +667,77 @@
         if (auto* parameter = mixerAutomationParameter(destination))
             return mixerDisplayValue(std::get<MixerStrip::Parameter>(destination.parameter), parameter->getCurrentValue());
         return std::nullopt;
+    }
+
+    void refreshAutomationDot(ju::Slider& slider, const MixerTarget& target, MixerStrip::Parameter parameter) const
+    {
+        std::optional<double> value;
+        if (edit && mixerAutomation::reading(*edit, paused))
+            if (auto* control = mixerAutomationParameter(target, parameter);
+                control && control->hasAutomationPoints() && !control->getCurve().bypass.get())
+                value = mixerDisplayValue(parameter, control->getCurrentValue());
+        EffectParameterStyle::setAutomationDot(slider, value);
+    }
+
+    struct EnvelopeGesture
+    {
+        MixerStrip::Destination destination;
+        double start;
+        std::vector<float> nodes;
+    };
+
+    std::optional<EnvelopeGesture> envelopeGesture;
+
+    void captureEnvelope(const MixerStrip::Destination& destination, const ju::Slider& slider)
+    {
+        envelopeGesture.reset();
+        auto* control = mixerAutomationParameter(destination);
+        if (!control || !control->hasAutomationPoints())
+            return;
+        const auto parameter = std::get<MixerStrip::Parameter>(destination.parameter);
+        // MIDI can leave an explicit value between slider steps. Use the
+        // displayed handle as the origin so returning to it restores the nodes.
+        const auto start = slider.getNormalisableRange().snapToLegalValue(
+            mixerDisplayValue(parameter, control->getCurrentExplicitValue()));
+        auto& snapshot = envelopeGesture.emplace(EnvelopeGesture { destination, start, {} });
+        auto& curve = control->getCurve();
+        for (int i = 0; i < curve.getNumPoints(); ++i)
+            snapshot.nodes.push_back(curve.getPointValue(i));
+    }
+
+    // Only the directly manipulated slider shifts its envelope. Ganged peers
+    // share the bounded static delta, but keep their own absolute automation.
+    void setSliderValue(const MixerStrip::Destination& destination, double requested, const ju::Slider& slider)
+    {
+        const bool discrete = parameterGesture != &slider;
+        if (discrete)
+            captureEnvelope(destination, slider);
+        const auto parameter = std::get<MixerStrip::Parameter>(destination.parameter);
+        setMixerParameter(resolveMixerChannel(destination.channel), parameter, requested);
+        if (envelopeGesture && envelopeGesture->destination == destination)
+        {
+            const auto& snapshot = *envelopeGesture;
+            const auto delta = requested - snapshot.start;
+            editMixerCurve(destination, [&](auto& curve) {
+                if (curve.getNumPoints() != static_cast<int>(snapshot.nodes.size()))
+                    return;
+                for (int i = 0; i < curve.getNumPoints(); ++i)
+                {
+                    const float original = snapshot.nodes[static_cast<size_t>(i)];
+                    const auto shifted = ju::jlimit(slider.getMinimum(), slider.getMaximum(),
+                                                    mixerDisplayValue(parameter, original) + delta);
+                    const float native = parameter == MixerStrip::balance
+                        ? static_cast<float>(shifted / 100.0)
+                        : te::decibelsToVolumeFaderPosition(static_cast<float>(shifted));
+                    curve.setPointValue(i, std::abs(delta) < 0.00001 ? original : native);
+                }
+            });
+        }
+        if (discrete)
+        {
+            envelopeGesture.reset();
+            edit->getUndoManager().beginNewTransaction();
+        }
     }
 
     std::optional<double> mixerParameterValue(const MixerTarget& target, MixerStrip::Parameter parameter) const
@@ -678,14 +758,32 @@
 
     void setMixerParameter(const MixerTarget& target, MixerStrip::Parameter parameter, double value)
     {
-        const auto& [track, fader, plugins, bus] = target;
-        if (!mixerLive())
+        if (!mixerLive() || edit->isRendering())
             return;
-        // The legacy setter can overwrite a sole node or record the playback
-        // value as Undo's starting value. Envelope gestures belong to B2.
-        if (auto* control = mixerAutomationParameter(target, parameter); control && control->hasAutomationPoints())
-            if (control->getCurve().getNumPoints() == 1 || !control->getCurve().bypass.get())
-                return;
+        auto* control = mixerAutomationParameter(target, parameter);
+        if (!control || !control->hasAutomationPoints())
+            return writeStaticMixerParameter(target, parameter, value);
+
+        // The attached property may mirror playback. Start Undo from the
+        // explicit value and keep the temporary bypass out of the audio block.
+        // Curve shifting and iterator construction happen outside this lock.
+        const ju::ScopedLock lock(edit->engine.getDeviceManager().deviceManager.getAudioCallbackLock());
+        auto& curve = control->getCurve();
+        const bool single = curve.getNumPoints() == 1;
+        const float node = single ? curve.getPointValue(0) : 0.0f;
+        mixerAutomation::follow(*control, false, {});
+        writeStaticMixerParameter(target, parameter, value);
+        // Tracktion moves a sole point on explicit writes with a playback
+        // context. Keep static writes independent, including MIDI and peers.
+        if (single && curve.getPointValue(0) != node)
+            curve.setPointValue(0, node);
+        mixerAutomation::follow(*control, mixerAutomation::reading(*edit, paused),
+                                edit->getTransport().getPosition());
+    }
+
+    void writeStaticMixerParameter(const MixerTarget& target, MixerStrip::Parameter parameter, double value)
+    {
+        const auto& [track, fader, plugins, bus] = target;
         if (parameter == MixerStrip::gain || parameter == MixerStrip::balance)
         {
             if (fader)
@@ -719,13 +817,20 @@
     }
 
     double setGroupedMixerParameter(const MixerValues& values, MixerStrip::Parameter parameter,
-                                    double leader, double requested, double minimum, double maximum)
+                                    double leader, double requested, double minimum, double maximum,
+                                    MixerStrip* source = nullptr)
     {
         const auto [low, high] = std::minmax_element(values.begin(), values.end(),
             [](const auto& a, const auto& b) { return a.second < b.second; });
         const auto delta = ju::jlimit(minimum - low->second, maximum - high->second, requested - leader);
         for (const auto& [id, start] : values)
-            setMixerParameter(resolveMixerChannel(id), parameter, ju::jlimit(minimum, maximum, start + delta));
+        {
+            const auto value = ju::jlimit(minimum, maximum, start + delta);
+            if (source && source->id == id)
+                setSliderValue({ id, parameter }, value, source->slider(parameter));
+            else
+                setMixerParameter(resolveMixerChannel(id), parameter, value);
+        }
         return leader + delta;
     }
 
@@ -738,6 +843,7 @@
             selectMixerTrack(strip.id, false);
 
         const auto& slider = strip.slider(parameter);
+        captureEnvelope({ strip.id, parameter }, slider);
         mixerGestureValues = selectedMixerValues(parameter, slider.getMinimum(), slider.getMaximum());
     }
 
@@ -758,11 +864,11 @@
         if (parameterGesture == &slider && leader != mixerGestureValues.end())
         {
             const auto actual = setGroupedMixerParameter(mixerGestureValues, parameter, leader->second, requested,
-                                                         slider.getMinimum(), slider.getMaximum());
+                                                         slider.getMinimum(), slider.getMaximum(), &strip);
             slider.setValue(actual, ju::dontSendNotification);
         }
         else
-            setMixerParameter(target, parameter, requested);
+            setSliderValue({ strip.id, parameter }, requested, slider);
         updateControls();
     }
 
@@ -836,8 +942,7 @@
         if (const auto destination = inspectorDestinationFor(slider))
         {
             beginParameterChange(slider, name);
-            setMixerParameter(resolveMixerChannel(destination->channel),
-                              std::get<MixerStrip::Parameter>(destination->parameter), slider.getValue());
+            setSliderValue(*destination, slider.getValue(), slider);
         }
     }
 
@@ -902,6 +1007,7 @@
         const auto refresh = [&](MixerStrip::Parameter parameter) {
             auto& slider = strip.slider(parameter);
             const auto value = mixerParameterValue(target, parameter);
+            refreshAutomationDot(slider, target, parameter);
             slider.setEnabled(value.has_value() && mixerLive());
             if (value && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*value, ju::dontSendNotification);
@@ -924,6 +1030,7 @@
             auto& slider = strip.sends[index];
             const auto parameter = static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index);
             const auto level = mixerParameterValue(target, parameter);
+            refreshAutomationDot(slider, target, parameter);
             slider.setEnabled(level.has_value() && live);
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);
@@ -1030,6 +1137,7 @@
     MixerViewport mixerViewport;
     MixerOverview mixerTimeline { *this };
     ju::Label mixerAutomation { "Automation lane area", "Automation" };
+    ju::TextButton autoReadButton { "Auto ON" };
     ju::TextButton autoRecButton { "AUTO REC" };
     EffectParameterStyle mixerParameterStyle { true };
     std::vector<std::unique_ptr<MixerStrip>> mixerStrips;
