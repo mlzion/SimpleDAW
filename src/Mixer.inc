@@ -607,21 +607,66 @@
         updateControls();
     }
 
-    std::optional<double> mixerParameterValue(const MixerTarget& target, MixerStrip::Parameter parameter) const
+    // Borrow only for the current message-thread operation. The Edit owns the curve.
+    static te::AutomatableParameter* mixerAutomationParameter(const MixerTarget& target, MixerStrip::Parameter parameter)
     {
-        const auto& [track, fader, plugins, bus] = target;
         if (parameter == MixerStrip::gain || parameter == MixerStrip::balance)
         {
-            if (fader)
-                return parameter == MixerStrip::gain ? fader->getVolumeDb() : fader->getPan() * 100.0;
-            return std::nullopt;
+            if (auto* fader = target.fader.get())
+                return parameter == MixerStrip::gain ? fader->volParam.get() : fader->panParam.get();
         }
-        if (parameter >= MixerStrip::fx1Send)
+        else if ((parameter == MixerStrip::fx1Send || parameter == MixerStrip::fx2Send)
+                 && target.track && !target.fxBus && !audioRouting::isReturn(*target.track)
+                 && !drumMaster::isLane(*target.track))
         {
-            if (track && !bus && !drumMaster::isLane(*track))
-                return audioRouting::sendLevel(*track, audioRouting::buses[parameter - MixerStrip::fx1Send]);
-            return std::nullopt;
+            const auto bus = audioRouting::buses[parameter - MixerStrip::fx1Send];
+            if (auto* send = audioRouting::routingPlugin<te::AuxSendPlugin>(*target.track, audioRouting::busRole(bus)))
+                return send->gain.get();
         }
+        return nullptr;
+    }
+
+    te::AutomatableParameter* mixerAutomationParameter(const MixerStrip::Destination& destination) const
+    {
+        if (const auto* parameter = std::get_if<MixerStrip::Parameter>(&destination.parameter))
+            return mixerAutomationParameter(resolveMixerChannel(destination.channel), *parameter);
+        return nullptr;
+    }
+
+    // Mutate only the owned native curve, in the caller's Undo transaction. Never
+    // retain a curve across calls or run a mutation from the audio callback.
+    template<typename Mutation>
+    bool editMixerCurve(const MixerStrip::Destination& destination, Mutation mutate)
+    {
+        if (!ju::MessageManager::getInstance()->isThisTheMessageThread() || !mixerLive() || edit->isRendering())
+            return false;
+        auto* parameter = mixerAutomationParameter(destination);
+        if (!parameter)
+            return false;
+        mutate(parameter->getCurve());
+        mixerAutomation::publish(*parameter, paused || edit->getTransport().isPlaying(), edit->getTransport().getPosition());
+        return true;
+    }
+
+    static double mixerDisplayValue(MixerStrip::Parameter parameter, float native)
+    {
+        return parameter == MixerStrip::balance ? native * 100.0 : te::volumeFaderPositionToDB(native);
+    }
+
+    std::optional<double> effectiveMixerValue(const MixerStrip::Destination& destination) const
+    {
+        if (auto* parameter = mixerAutomationParameter(destination))
+            return mixerDisplayValue(std::get<MixerStrip::Parameter>(destination.parameter), parameter->getCurrentValue());
+        return std::nullopt;
+    }
+
+    std::optional<double> mixerParameterValue(const MixerTarget& target, MixerStrip::Parameter parameter) const
+    {
+        if (auto* control = mixerAutomationParameter(target, parameter))
+            return mixerDisplayValue(parameter, control->getCurrentExplicitValue());
+        if (parameter < MixerStrip::lowEQ || parameter > MixerStrip::highEQ)
+            return std::nullopt;
+        auto* plugins = target.plugins;
         if (!plugins)
             return std::nullopt;
         const auto band = static_cast<size_t>(parameter - MixerStrip::lowEQ);
@@ -636,6 +681,11 @@
         const auto& [track, fader, plugins, bus] = target;
         if (!mixerLive())
             return;
+        // The legacy setter can overwrite a sole node or record the playback
+        // value as Undo's starting value. Envelope gestures belong to B2.
+        if (auto* control = mixerAutomationParameter(target, parameter); control && control->hasAutomationPoints())
+            if (control->getCurve().getNumPoints() == 1 || !control->getCurve().bypass.get())
+                return;
         if (parameter == MixerStrip::gain || parameter == MixerStrip::balance)
         {
             if (fader)

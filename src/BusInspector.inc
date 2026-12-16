@@ -142,7 +142,8 @@
             return;
         if (!apply)
         {
-            BusSettings settings { {}, volume->getVolumeDb(), volume->getPan() };
+            BusSettings settings { {}, te::volumeFaderPositionToDB(volume->volParam->getCurrentExplicitValue()),
+                                   volume->panParam->getCurrentExplicitValue() };
             for (auto* plugin : *list)
                 if (isBusSettingsPlugin(*plugin))
                     settings.processing.plugins.push_back(copyEffectSettings(*plugin));
@@ -166,8 +167,9 @@
                     return report("Could not apply bus settings");
                 }
             updateInspectorAutomationReferences(item);
-            volume->setVolumeDb(busSettings->volume);
-            volume->setPan(busSettings->pan);
+            const auto target = resolveMixerChannel(inspectorBus);
+            setMixerParameter(target, MixerStrip::gain, busSettings->volume);
+            setMixerParameter(target, MixerStrip::balance, busSettings->pan * 100.0);
             history.beginNewTransaction();
         }
         updateControls();

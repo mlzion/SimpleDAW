@@ -1104,6 +1104,7 @@ public:
 
     #include "PianoRollTest.inc"
     #include "../tests/Mixer.inc"
+    #include "../tests/NativeAutomation.inc"
     #include "../tests/VmiApplication.inc"
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
@@ -5326,6 +5327,7 @@ private:
         const auto group = previous ? previous->state["simpleDawTakeGroup"].toString() : ju::String{};
         if (EffectsEditor::applyHistory(*edit, redoAction))
         {
+            mixerAutomation::followTransport(*edit, paused, edit->getTransport().getPosition(), true);
             if (group.isNotEmpty() && (!selectedClip() || !visibleTake(*selectedClip())))
                 for (auto* track : te::getAudioTracks(*edit))
                     for (auto* clip : track->getClips())
@@ -7794,6 +7796,7 @@ private:
             edit->state.removeProperty("simpleDawPunchLoop", nullptr);
         }
         paused = false;
+        mixerAutomation::followTransport(*edit, false, {});
         firstRow = 0;
         viewStart = 0.0;
         edit->getUndoManager().clearUndoHistory();
@@ -7837,8 +7840,12 @@ private:
             if (!complete)
                 report(status.getText() + " The incomplete folder is at " + directory.getFullPathName());
         } };
+        if (paused)
+            mixerAutomation::followTransport(*edit, false, {});
         edit->flushState();
         auto copy = edit->state.createCopy();
+        if (paused)
+            mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
         copy.setProperty(managedProjectProperty, true, nullptr);
         if (!copyProjectReferences(copy, directory))
             return false;
@@ -8162,7 +8169,10 @@ private:
             transport.setPosition(start);
             closeTuner();
             const bool countIn = !paused && beginCountIn(PendingTransport::playback, start);
+            mixerAutomation::followTransport(*edit, true, transport.getPosition());
             transport.play(false);
+            if (!transport.isPlaying())
+                mixerAutomation::followTransport(*edit, false, {});
             if (countIn)
                 finishCountInPreparation();
             if (transport.isPlaying() && (status.getText() == noPlaybackOutputMessage
@@ -8184,6 +8194,7 @@ private:
             transport.stop(false, false);
             transport.setPosition(head);
             paused = true;
+            mixerAutomation::followTransport(*edit, true, head);
         }
     }
 

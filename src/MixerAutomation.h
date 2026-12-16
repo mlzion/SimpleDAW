@@ -1,0 +1,78 @@
+// SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+#pragma once
+
+namespace mixerAutomation
+{
+// SimpleDAW keeps the graph running when stopped. Use the native curve bypass
+// for that state, including on disk. A paused transport still reads its head.
+// Setting the global read flag alone would leave the last effective value latched.
+inline void follow(te::AutomatableParameter& parameter, bool reading, te::TimePosition head)
+{
+    auto& curve = parameter.getCurve();
+    if (parameter.hasAutomationPoints())
+        curve.bypass = !reading;
+    parameter.updateToFollowCurve(head);
+
+    // Following a curve writes the attached property asynchronously. Synchronise
+    // it before a stopped save or static edit, without creating a history entry.
+    if (!reading || !parameter.hasAutomationPoints())
+    {
+        auto* plugin = parameter.getPlugin();
+        if (auto* volume = dynamic_cast<te::VolumeAndPanPlugin*>(plugin))
+        {
+            auto& value = volume->panParam.get() == &parameter ? volume->pan : volume->volume;
+            value.setValue(parameter.getCurrentExplicitValue(), nullptr);
+        }
+        else if (auto* send = dynamic_cast<te::AuxSendPlugin*>(plugin))
+            send->gainLevel.setValue(parameter.getCurrentExplicitValue(), nullptr);
+    }
+}
+
+inline void publish(te::AutomatableParameter& parameter, bool reading, te::TimePosition head)
+{
+    follow(parameter, reading, head);
+    auto& curve = parameter.getCurve();
+    // The first add happens before Tracktion attaches the curve to its parent.
+    // Publish explicitly. The default 10 ms iterator can collapse to one
+    // sample, which clears the stream. Exclude the device callback during
+    // that transition (native active check and stream read lock separately).
+    if (parameter.isAutomationActive()
+        && (curve.getNumPoints() <= 1 || curve.getLength().inSeconds() < 0.01))
+    {
+        const ju::ScopedLock lock(parameter.getEdit().engine.getDeviceManager().deviceManager.getAudioCallbackLock());
+        parameter.updateStream();
+    }
+    else
+        parameter.updateStream();
+}
+
+inline void followTransport(te::Edit& edit, bool reading, te::TimePosition head, bool afterHistory = false)
+{
+    const auto refresh = [&](te::AutomatableParameter& parameter)
+    {
+        if (afterHistory && (parameter.hasAutomationPoints() || parameter.isAutomationActive()
+                             || parameter.getCurrentValue() != parameter.getCurrentExplicitValue()))
+            publish(parameter, reading, head);
+        else if (parameter.hasAutomationPoints())
+            follow(parameter, reading, head);
+    };
+    const auto fader = [&](te::VolumeAndPanPlugin* volume)
+    {
+        if (volume)
+            for (auto* parameter : { volume->volParam.get(), volume->panParam.get() })
+                refresh(*parameter);
+    };
+    fader(edit.getMasterVolumePlugin().get());
+    for (auto* track : te::getAudioTracks(edit))
+    {
+        fader(audioRouting::fader(*track));
+        if (audioRouting::isReturn(*track) || drumMaster::isLane(*track))
+            continue;
+        for (auto bus : audioRouting::buses)
+            if (auto* send = audioRouting::routingPlugin<te::AuxSendPlugin>(*track, audioRouting::busRole(bus)))
+                refresh(*send->gain);
+    }
+}
+}
