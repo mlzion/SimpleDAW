@@ -26,8 +26,8 @@ Branch: `design-sandbox`
 | IDEA-004 | MIDI Step Sequencer / Arpeggiator | MIDI editing / post-core DAW | PROPOSED | Reuse Drum Pattern Editor concepts; manual and automatic sequencing; capture to MIDI clip. |
 | IDEA-005 | Recent Projects | File menu / pre-release application polish | APPROVED | Six recent projects directly in File; promoted as WF2-RP01. |
 | IDEA-006 | Drum Pattern Library | Master Drum Track / workflow enhancement | APPROVED | Independent reusable pattern files; default-kit audition; GM-based mapping. |
-
 | IDEA-007 | Simplified Mixing and Mastering | Dedicated pre-v1.0 development phase after mixer/routing and automation foundations | APPROVED | Core objective: accessible mixing and mastering for non-engineers; detailed features pending design approval. |
+| IDEA-008 | SoundFont-derived drum buffers | Drum Master V2 | APPROVED | Render selected SF2 percussion into RAM; reuse existing drum engine; no standalone sample files. |
 
 ## Implementation phase index
 
@@ -75,6 +75,12 @@ This index groups sandbox ideas by **recommended** phase for future planning. A 
 | --- | --- | --- | --- |
 | [IDEA-007 — Simplified Mixing and Mastering](#idea-007--simplified-mixing-and-mastering-2026-12-06) | APPROVED | Not promoted | Not authorized; research and detailed design pending |
 
+### Drum Master V2
+
+| Idea | Sandbox status | Canonical spec | Implementation |
+| --- | --- | --- | --- |
+| [IDEA-008 — SoundFont-derived drum buffers](#idea-008--soundfont-derived-drum-buffers-2026-12-16) | APPROVED | Not promoted | Not authorized; engineering review pending |
+
 ### Unscheduled / awaiting phase assignment
 
 No ideas currently assigned.
@@ -93,6 +99,7 @@ Use the same idea ID throughout discussion, specification promotion, implementat
 | IDEA-006 | Not promoted | Not authorized | — | — | Sandbox approved; mapping and preview feasibility pending |
 
 | IDEA-007 | Not promoted | Not authorized | — | — | Sandbox approved objective; detailed scope pending |
+| IDEA-008 | Not promoted | Not authorized | — | — | Sandbox approved for Drum Master V2; feasibility review pending |
 
 When an idea progresses, record the canonical spec document and section, promotion PR/commit, explicit implementation authorization, implementation PR/commit, release version, and acceptance result. Never label an idea implemented solely because its sandbox status is APPROVED. Preserve history after delivery rather than removing completed ideas.
 
@@ -261,6 +268,29 @@ Add an entry for each idea with its ID, date, status, scope, behavior, tradeoffs
 **Open decisions:** Analysis methods, track role identification, automatic versus suggested adjustments, reference workflow, loudness targets, stereo/mono compatibility, mastering signal chain, UI layout, undo/persistence, performance, and acceptance criteria. Qualify algorithms against real songs and listening tests before promising results.
 
 **Authority:** Owner requested documentation of this core objective. Sandbox approval only; detailed features and canonical promotion require review. No implementation authorization or change to the current instrument development sequence.
+
+### IDEA-008 — SoundFont-derived drum buffers (2026-12-16)
+
+**Status:** APPROVED (sandbox design direction)  
+**Target:** Drum Master V2; exact release number not assigned here.
+
+**Objective:** Expand drum sound choices using percussion SoundFonts without replacing the existing sample-based drum engine or distributing extracted WAV sample libraries.
+
+**Design direction:**
+- Retain ordinary WAV sample support and allow SF2 percussion kits as an additional source, including mixing WAV and SF2-derived instruments within a kit.
+- On kit or instrument selection, render individual percussion notes and velocity layers into temporary PCM audio buffers in RAM using SoundFont synthesis. Render on a background worker, not in the real-time audio callback; use prepared buffers for normal drum playback.
+- Reuse the existing drum lane playback, independent volume/pan, EQ, effects, metering and routing. No separate persistent SoundFont synthesizer per lane is required by this design.
+- Do not create standalone WAV sample files or persistent extracted sample libraries. Normal musical recording and mix export remain available.
+- Save source SF2 reference, bank/preset, MIDI note and rendering configuration in project data; regenerate buffers on reopen.
+- Investigate reuse of DSA's existing external FluidSynth rendering utility and SimpleDAW's existing SoundFont engine before selecting implementation. DSA's separated percussion catalogs are candidate sources; direct code reuse has not been audited.
+- Initial candidate: three velocity layers (soft/medium/hard), with intermediate gain scaling. Exact velocities and layer transition behavior remain open.
+- Consider reuse for default-kit audition in IDEA-006, without modifying the current project.
+
+**Licensing rationale:** Owner recalls that the selected SoundFonts permit use, modification and redistribution; the earlier unresolved concern was redistribution of individual extracted WAV samples. RAM-only rendering for musical playback avoids distributing those extracted files. Retain source notices and verify exact applicable license terms and bundled assets before release; this is not a definitive legal determination.
+
+**Engineering review:** Validate rendering fidelity, velocity response, decay and release tails, hi-hat choking, sample rate handling, memory/load time, safe buffer replacement, missing source recovery, project persistence, and existing drum engine compatibility. Establish whether native rendering can reuse existing dependencies. Test independent lane processing and normal mix export. No performance figures or direct reuse are yet verified.
+
+**Authority:** Approved for future Drum Master V2 specification promotion only. No implementation authorization, canonical spec changes or changes to active development branches.
 
 ## Promotion log
 
