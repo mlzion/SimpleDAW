@@ -66,6 +66,34 @@
                    "R05/R07 channel identity, order and Drum Master match MD0"))
             return false;
 
+        auto& expand = gui.mixerStrips.front()->expandDrums;
+        const auto lanes = drumMaster::lanes(*drum);
+        const auto arrangementBeforeExpansion = gui.visibleTracks();
+        if (!check(expand.isVisible() && expand.getButtonText() == ">>" && !lanes.isEmpty(),
+                   "Drum Master starts collapsed"))
+            return false;
+        expand.onClick();
+        gui.pollMeters();
+        if (!check(expand.getButtonText() == "<<" && gui.visibleTracks() == arrangementBeforeExpansion
+                   && gui.mixerStrips.size() == static_cast<size_t>(maxTracks + lanes.size()),
+                   "Mixer expansion leaves arrangement visibility unchanged"))
+            return false;
+        size_t laneIndex = 1;
+        for (auto* lane : lanes)
+        {
+            const auto& strip = *gui.mixerStrips[laneIndex++];
+            if (!check(strip.id == lane->itemID && strip.getWidth() == MixerStrip::width
+                       && strip.volume.isEnabled() && strip.pan.isEnabled()
+                       && strip.controls[MixerStrip::mute].isEnabled() && strip.controls[MixerStrip::solo].isEnabled()
+                       && std::all_of(strip.eq.begin(), strip.eq.end(), [](const auto& band) { return band.isEnabled(); })
+                       && !strip.masterSendButton.isEnabled() && !strip.sends[0].isEnabled() && !strip.sends[1].isEnabled()
+                       && gui.meters.contains(strip.id), "ordered drum lanes expose local mixing and meters only"))
+                return false;
+        }
+        expand.onClick();
+        if (!check(matchesArrangement() && expand.getButtonText() == ">>", "collapse restores Mixer order"))
+            return false;
+
         const auto firstStrip = std::find_if(gui.mixerStrips.begin(), gui.mixerStrips.end(),
             [firstID](const auto& strip) { return strip->id == firstID; });
         if (!check(firstStrip != gui.mixerStrips.end(), "overview uses the same ordered tracks as the Mixer"))
@@ -203,8 +231,11 @@
                    && gui.edit->getTransport().getPosition() == gui.editCursor, "R09 transport can seek with Mixer open"))
             return false;
         gui.selectTrack(gui.visibleTracks().indexOf(firstTrack));
+        const auto gainDestination = gui.mixerStrips[1]->destinationFor(gui.mixerStrips[1]->volume);
         gui.dispatchAction(UniversalAction::down);
-        if (!check(matchesArrangement() && gui.mixerStrips[1]->id == secondID && gui.mixerStrips[2]->id == firstID,
+        if (!check(matchesArrangement() && gui.mixerStrips[1]->id == secondID && gui.mixerStrips[2]->id == firstID
+                   && gainDestination && gui.mixerStrips[2]->destinationFor(gui.mixerStrips[2]->volume) == gainDestination
+                   && gui.mixerValue(*gainDestination).has_value(),
                    "R06 reorder updates visible strips"))
             return false;
 
@@ -216,6 +247,7 @@
         gui.edit->deleteTrack(gui.trackForID(added));
         gui.updateControls();
         if (!check(gui.mixerStrips.size() == maxTracks && matchesArrangement()
+                   && !gui.mixerValue({ added, MixerStrip::gain })
                    && std::none_of(gui.mixerStrips.begin(), gui.mixerStrips.end(),
                                    [added](const auto& strip) { return strip->id == added; }),
                    "R06 delete removes the strip"))

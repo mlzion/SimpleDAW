@@ -11,6 +11,7 @@
 #include "VmiMidiPort.h"
 #include "LinuxAudioStartup.h"
 #include <memory>
+#include <variant>
 #include <array>
 #include <cstdio>
 #include <charconv>

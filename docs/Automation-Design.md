@@ -1,5 +1,7 @@
 # SimpleDAW — Mixer Automation Foundation
 
+[DM1-B3 Mixer destination audit and reuse notes for v0.32.0](audits/v0.31.0-DM1-B3-mixer-destinations.md)
+
 Status: owner-approved preliminary functional direction, 2026-12-14. Planned placeholder v0.57.0; promote only when selected under the authoritative roadmap. This supersedes the 2026-12-08 live-recording-first design (retained in Git history). No implementation or build authorization.
 
 ## Objective

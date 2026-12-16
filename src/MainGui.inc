@@ -629,18 +629,10 @@ public:
                              &inspectorVelocity, &inspectorTranspose })
             configureLiveSlider(*slider);
         inspectorVolume.onValueChange = [this] {
-            if (auto plugin = inspectorChannelVolume(); plugin && mixerLive())
-            {
-                beginParameterChange(inspectorVolume, panels.mixerOpen ? "Bus volume" : "Track volume");
-                plugin->setVolumeDb(static_cast<float>(inspectorVolume.getValue()));
-            }
+            changeInspectorParameter(inspectorVolume, panels.mixerOpen ? "Bus volume" : "Track volume");
         };
         inspectorPan.onValueChange = [this] {
-            if (auto plugin = inspectorChannelVolume(); plugin && mixerLive())
-            {
-                beginParameterChange(inspectorPan, panels.mixerOpen ? "Bus pan" : "Track pan");
-                plugin->setPan(static_cast<float>(inspectorPan.getValue() / 100));
-            }
+            changeInspectorParameter(inspectorPan, panels.mixerOpen ? "Bus pan" : "Track pan");
         };
         configureMasterSendButton(inspectorMasterSend);
         inspectorControls.addChildComponent(inspectorMasterSend);
@@ -665,12 +657,7 @@ public:
             configureLiveSlider(slider);
             slider.setLookAndFeel(&inspectorParameterStyle);
             slider.onValueChange = [this, index, bus] {
-                auto& slider = inspectorSends[index];
-                auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-                if (!track || !mixerLive() || !audioRouting::sendLevel(*track, bus))
-                    return;
-                beginParameterChange(slider, bus == audioRouting::Bus::fx1 ? "FX1 send" : "FX2 send");
-                audioRouting::setSendLevel(*track, bus, static_cast<float>(slider.getValue()));
+                changeInspectorParameter(inspectorSends[index], bus == audioRouting::Bus::fx1 ? "FX1 send" : "FX2 send");
                 updateControls();
             };
             inspectorControls.addChildComponent(slider);
@@ -5144,7 +5131,7 @@ private:
         return true;
     }
 
-    ju::Array<te::AudioTrack*> visibleTracks() const
+    ju::Array<te::AudioTrack*> visibleTracks(std::optional<bool> showDrumLanes = std::nullopt) const
     {
         if (!edit)
             return {};
@@ -5161,7 +5148,7 @@ private:
                     tracks.removeFirstMatchingValue(master);
                     tracks.insert(0, master);
                 }
-                if (!static_cast<bool>(master->state[drumMaster::collapsedProperty]))
+                if (showDrumLanes.value_or(!static_cast<bool>(master->state[drumMaster::collapsedProperty])))
                 {
                     int index = tracks.indexOf(master) + 1;
                     for (auto* lane : drumMaster::lanes(*master))
@@ -5170,6 +5157,11 @@ private:
             }
         }
         return tracks;
+    }
+
+    ju::Array<te::AudioTrack*> arrangementAndMixerTracks() const
+    {
+        return panels.mixerOpen && mixerDrumsExpanded ? visibleTracks(true) : visibleTracks();
     }
 
     inline static const ju::Identifier drumOrderProperty { "simpleDawDrumGroupOrdered" };
@@ -7220,12 +7212,7 @@ private:
 
     void setInspectorEQ(size_t band)
     {
-        auto* list = inspectorChannelPlugins();
-        if (!list || !mixerLive())
-            return;
-        auto volume = inspectorChannelVolume();
-        beginParameterChange(inspectorEQ[band], panels.mixerOpen ? "Bus EQ" : "Track EQ");
-        setChannelEQ(*list, volume.get(), band, static_cast<float>(inspectorEQ[band].getValue()));
+        changeInspectorParameter(inspectorEQ[band], panels.mixerOpen ? "Bus EQ" : "Track EQ");
         updateControls();
     }
 
@@ -7739,6 +7726,7 @@ private:
         trackHeightOverrides.clear();
         finishMixerGesture();
         mixerStrips.clear();
+        mixerDrumsExpanded = false;
         layoutMixer();
         mixerViewport.setViewPosition(0, 0);
         mixerPreviousFocus = nullptr;
@@ -8618,7 +8606,8 @@ private:
                 meter->poll(elapsed, track->shouldBePlayed());
             }
         };
-        for (auto* track : visibleTracks())
+        // Poll the union of arrangement and Mixer tracks once per meter.
+        for (auto* track : arrangementAndMixerTracks())
             pollTrack(track);
         if (panels.mixerOpen)
             for (const auto bus : audioRouting::buses)
@@ -10381,7 +10370,7 @@ private:
                     else
                         actionSelection.clips.erase(clip->itemID);
                 }
-            const auto visible = visibleTracks();
+            const auto visible = arrangementAndMixerTracks();
             std::erase_if(actionSelection.tracks, [this, &visible](auto id) {
                 return !visible.contains(trackForID(id));
             });
@@ -10434,6 +10423,7 @@ private:
         auto* channelTrack = inspectorChannelTrack();
         auto* channelList = inspectorChannelPlugins();
         auto volume = inspectorChannelVolume();
+        const MixerTarget inspectorTarget { channelTrack, volume, channelList, busMode ? selectedFxBus() : std::nullopt };
         const auto trackState = channelTrack ? channelTrack->state
             : volume ? volume->state : ju::ValueTree{};
         const auto clipState = inspectorClip ? inspectorClip->state : ju::ValueTree{};
@@ -10524,12 +10514,12 @@ private:
         if (volume)
         {
             if (!inspectorVolume.isMouseButtonDown())
-                inspectorVolume.setValue(volume->getVolumeDb(), ju::dontSendNotification);
+                inspectorVolume.setValue(*mixerParameterValue(inspectorTarget, MixerStrip::gain), ju::dontSendNotification);
             if (!inspectorPan.isMouseButtonDown())
-                inspectorPan.setValue(volume->getPan() * 100, ju::dontSendNotification);
+                inspectorPan.setValue(*mixerParameterValue(inspectorTarget, MixerStrip::balance), ju::dontSendNotification);
         }
         auto* sendTrack = inspectorTrack;
-        const auto masterState = sendTrack ? audioRouting::masterSend(*sendTrack) : std::nullopt;
+        const auto masterState = mixerSwitchValue(inspectorTarget, MixerStrip::masterSend);
         const bool sendLayoutChanged = inspectorMasterSend.isVisible() != masterState.has_value();
         inspectorMasterSend.setVisible(masterState.has_value());
         inspectorMasterSend.setEnabled(liveInspector && masterState.has_value());
@@ -10537,7 +10527,7 @@ private:
         for (size_t index = 0; index < inspectorSends.size(); ++index)
         {
             auto& slider = inspectorSends[index];
-            const auto level = sendTrack ? audioRouting::sendLevel(*sendTrack, audioRouting::buses[index]) : std::nullopt;
+            const auto level = mixerParameterValue(inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
             slider.setParameterContext(level ? sendTrack->state : ju::ValueTree{});
             slider.setVisible(level.has_value());
             slider.setEnabled(liveInspector && level.has_value());
@@ -10602,15 +10592,14 @@ private:
             trackInputButtons[1]->setEnabled(canEditInspector && !isDrum && trackHasEnabledInput(*inspectorTrack));
         }
         const auto* eq = channelEQ(channelList);
-        const std::array<double, 3> gains { eq ? eq->loGainValue.get() : 0.0, eq ? eq->midGainValue1.get() : 0.0,
-                                           eq ? eq->hiGainValue.get() : 0.0 };
         for (size_t index = 0; index < inspectorEQ.size(); ++index)
         {
             auto& slider = inspectorEQ[index];
             slider.setVisible(channelList != nullptr);
             slider.setEnabled(liveInspector);
             if (!slider.isMouseButtonDown())
-                slider.setValue(gains[index], ju::dontSendNotification);
+                slider.setValue(mixerParameterValue(inspectorTarget,
+                    static_cast<MixerStrip::Parameter>(MixerStrip::lowEQ + index)).value_or(0.0), ju::dontSendNotification);
         }
         eqBypass.setVisible(channelList != nullptr);
         eqBypass.setEnabled(liveInspector && eq != nullptr);

@@ -1,15 +1,7 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    struct VmiTarget
-    {
-        te::AudioTrack* track = nullptr;
-        te::VolumeAndPanPlugin::Ptr fader;
-        te::PluginList* plugins = nullptr;
-        std::optional<audioRouting::Bus> fxBus;
-    };
-
-    using VmiTargets = std::array<VmiTarget, simpleDaw::vmi::mixerSlots>;
+    using VmiTargets = std::array<MixerTarget, simpleDaw::vmi::mixerSlots>;
 
     struct VmiInput final : ju::MidiInputCallback
     {
@@ -150,7 +142,7 @@
         VmiTargets targets {};
         const auto assignTrack = [&](int slot, te::AudioTrack& track,
                                      std::optional<audioRouting::Bus> bus = std::nullopt) {
-            targets[slot] = { &track, audioRouting::fader(track), &track.pluginList, bus };
+            targets[slot] = mixerTarget(track, bus);
         };
         int standard = 0;
         for (auto* track : visibleTracks())
@@ -158,7 +150,7 @@
                 assignTrack(standard++, *track);
 
         const auto busStart = standardTracks + drumLanes;
-        targets[busStart] = { nullptr, edit->getMasterVolumePlugin(), &edit->getMasterPluginList(), {} };
+        targets[busStart] = resolveMixerChannel(InspectorBus::master);
         for (size_t index = 0; index < audioRouting::buses.size(); ++index)
             if (auto* track = audioRouting::returnTrack(*edit, audioRouting::buses[index]))
                 assignTrack(busStart + 1 + static_cast<int>(index), *track, audioRouting::buses[index]);
@@ -188,12 +180,12 @@
         return skew;
     }
 
-    static bool vmiTrackCanArm(const VmiTarget& target)
+    static bool vmiTrackCanArm(const MixerTarget& target)
     {
         return target.track && !target.fxBus && !drumMaster::isDrum(*target.track);
     }
 
-    std::optional<int> vmiMixerValue(const VmiTarget& target, simpleDaw::vmi::Control control) const
+    std::optional<int> vmiMixerValue(const MixerTarget& target, simpleDaw::vmi::Control control) const
     {
         using namespace simpleDaw::vmi;
         if (!target.plugins)
@@ -210,17 +202,8 @@
             return std::nullopt;
         }
         if (control == Control::mute || control == Control::solo)
-        {
-            if (control == Control::mute && (!target.track || target.fxBus))
-                return stateValue(busMuteValue(target.track));
-            if (control == Control::solo && target.fxBus)
-                return stateValue(audioRouting::busSoloValue(*edit, *target.fxBus));
-            if (target.track)
-                return stateValue(mixerSwitchValue(*target.track,
-                    control == Control::mute ? MixerStrip::mute : MixerStrip::solo));
-            return std::nullopt;
-        }
-        const auto value = mixerParameterValue(target.track, target.fader.get(), target.plugins, vmiMixerParameter(control));
+            return stateValue(mixerSwitchValue(target, control == Control::mute ? MixerStrip::mute : MixerStrip::solo));
+        const auto value = mixerParameterValue(target, vmiMixerParameter(control));
         if (!value)
             return std::nullopt;
         switch (control)
@@ -234,7 +217,7 @@
         }
     }
 
-    void setVmiMixerParameter(const VmiTarget& target, const simpleDaw::vmi::Command& command)
+    void setVmiMixerParameter(const MixerTarget& target, const simpleDaw::vmi::Command& command)
     {
         using namespace simpleDaw::vmi;
         double minimum = trackEQMin, maximum = trackEQMax;
@@ -271,12 +254,12 @@
                 vmiFeedback.forget(mixerAddress(command.mixerSlot, command.control));
         }
         else
-            setMixerParameter(target.track, target.fader.get(), target.plugins, parameter, requested);
+            setMixerParameter(target, parameter, requested);
         undo.beginNewTransaction();
         updateControls();
     }
 
-    void applyVmiMixerCommand(const simpleDaw::vmi::Command& command, const VmiTarget& target)
+    void applyVmiMixerCommand(const simpleDaw::vmi::Command& command, const MixerTarget& target)
     {
         using namespace simpleDaw::vmi;
         const auto current = vmiMixerValue(target, command.control);
