@@ -563,7 +563,7 @@
         }
         if (parameter >= MixerStrip::fx1Send)
         {
-            if (track)
+            if (track && !drumMaster::isLane(*track))
                 return audioRouting::sendLevel(*track, audioRouting::buses[parameter - MixerStrip::fx1Send]);
             return std::nullopt;
         }
@@ -622,8 +622,8 @@
     MixerValues selectedMixerValues(MixerStrip::Parameter parameter, double minimum, double maximum) const
     {
         MixerValues values;
-        for (auto* track : visibleTracks())
-            if (!drumMaster::isLane(*track) && actionSelection.tracks.contains(track->itemID))
+        for (auto* track : arrangementAndMixerTracks())
+            if (actionSelection.tracks.contains(track->itemID))
                 if (const auto value = mixerParameterValue(*track, parameter);
                     value && *value >= minimum - 0.001 && *value <= maximum + 0.001)
                     values.emplace(track->itemID, ju::jlimit(minimum, maximum, *value));
@@ -681,7 +681,7 @@
     static std::optional<bool> mixerSwitchValue(te::AudioTrack& track, MixerStrip::Control control)
     {
         if (control == MixerStrip::masterSend)
-            return audioRouting::masterSend(track);
+            return drumMaster::isLane(track) ? std::nullopt : audioRouting::masterSend(track);
         return control == MixerStrip::mute ? track.isMuted(false) : track.isSolo(false);
     }
 
@@ -705,15 +705,11 @@
                     track.state.setProperty(mute ? te::IDs::mute : te::IDs::solo, requested, &undo);
             }
         };
-        if (!drumMaster::isLane(leader) && actionSelection.tracks.contains(leader.itemID))
-        {
-            apply(leader);
-            for (auto* track : visibleTracks())
-                if (track != &leader && !drumMaster::isLane(*track) && actionSelection.tracks.contains(track->itemID))
+        apply(leader);
+        if (actionSelection.tracks.contains(leader.itemID))
+            for (auto* track : arrangementAndMixerTracks())
+                if (track != &leader && actionSelection.tracks.contains(track->itemID))
                     apply(*track);
-        }
-        else
-            apply(leader);
         undo.beginNewTransaction();
         updateControls();
     }
@@ -763,16 +759,15 @@
     void refreshMixerSends(MixerStrip& strip)
     {
         auto* track = trackForID(strip.id);
-        if (track && drumMaster::isLane(*track))
-            track = nullptr;
-        const auto state = track ? audioRouting::masterSend(*track) : std::nullopt;
+        const auto state = track ? mixerSwitchValue(*track, MixerStrip::masterSend) : std::nullopt;
         const bool live = mixerLive();
         strip.masterSendButton.setEnabled(state.has_value() && live);
         strip.masterSendButton.setToggleState(state.value_or(false), ju::dontSendNotification);
         for (size_t index = 0; index < strip.sends.size(); ++index)
         {
             auto& slider = strip.sends[index];
-            const auto level = track ? audioRouting::sendLevel(*track, audioRouting::buses[index]) : std::nullopt;
+            const auto parameter = static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index);
+            const auto level = mixerParameterValue(track, nullptr, nullptr, parameter);
             slider.setEnabled(level.has_value() && live);
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);

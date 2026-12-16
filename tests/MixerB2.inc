@@ -271,6 +271,68 @@
         gui.mixerButton->onClick();
         armButton->onClick();
         gui.mixerButton->onClick();
+        // Exercise a lane that is visible only in the Mixer.
+        drum->state.setProperty(drumMaster::collapsedProperty, true, nullptr);
+        drumStrip->expandDrums.onClick();
+        const auto lanes = drumMaster::lanes(*drum);
+        if (!check(!lanes.isEmpty(), "provision drum lanes"))
+            return false;
+        auto* lane = lanes[0];
+        const auto laneID = lane->itemID;
+        auto* child = stripFor(laneID);
+        auto* ordinary = stripFor(tracks[2]->itemID);
+        if (!check(child && ordinary && !gui.visibleTracks().contains(lane), "independent Mixer expansion"))
+            return false;
+        child->mouseDown(mouse(*child, left));
+        child->volume.setValue(-4, ju::sendNotificationSync);
+        ordinary->volume.setValue(-8, ju::sendNotificationSync);
+        ordinary->mouseDown(mouse(*ordinary, right));
+        if (!check(child->selected && ordinary->selected, "mixed strip selection"))
+            return false;
+        history.clearUndoHistory();
+        child->volume.onDragStart();
+        child->volume.setValue(-7, ju::sendNotificationSync);
+        child->volume.onDragEnd();
+        gui.useHistory(false);
+        if (!check(near(child->volume.getValue(), -4) && near(ordinary->volume.getValue(), -8)
+                   && !history.canUndo(), "one undo restores mixed faders"))
+            return false;
+        gui.useHistory(true);
+        if (!check(near(child->volume.getValue(), -7) && near(ordinary->volume.getValue(), -11),
+                   "redo preserves the mixed fader offset"))
+            return false;
+
+        using simpleDaw::vmi::Control;
+        constexpr int slot = simpleDaw::vmi::standardTracks;
+        gui.applyVmiMixerCommand({ Control::pan, 32, slot }, gui.vmiTargets()[slot]);
+        ordinary->eq[0].onDragStart();
+        ordinary->eq[0].setValue(3, ju::sendNotificationSync);
+        ordinary->eq[0].onDragEnd();
+        child->controls[Strip::mute].onClick();
+        ordinary->controls[Strip::solo].onClick();
+        if (!check(near(child->pan.getValue(), -50) && near(ordinary->pan.getValue(), -50)
+                   && near(child->eq[0].getValue(), 3) && lane->isMuted(false) && tracks[2]->isMuted(false)
+                   && lane->isSolo(false) && tracks[2]->isSolo(false), "mixed remote pan, EQ, mute and solo"))
+            return false;
+        child->mouseDown(mouse(*child, right));
+        if (!check(!child->selected && ordinary->selected, "toggle a lane out of the selection"))
+            return false;
+        drumStrip->expandDrums.onClick();
+        if (!check(!stripFor(laneID) && near(audioRouting::fader(*lane)->getVolumeDb(), -7)
+                   && lane->isSolo(false) && lane->isMuted(false), "collapse preserves lane settings"))
+            return false;
+        drum->state.setProperty(drumMaster::collapsedProperty, false, nullptr);
+        gui.selectMixerTrack(laneID, false);
+        gui.mixerButton->onClick();
+        if (!check(near(gui.inspectorPan.getValue(), -50) && near(gui.inspectorEQ[0].getValue(), 3),
+                   "Drum Inspector reads remote and Mixer settings"))
+            return false;
+        gui.inspectorPan.setValue(25, ju::sendNotificationSync);
+        gui.mixerButton->onClick();
+        if (!check(gui.vmiMixerValue(gui.vmiTargets()[slot], Control::pan) == simpleDaw::vmi::panToMidi(0.25),
+                   "remote feedback reads Inspector pan"))
+            return false;
+
         if (!check(gui.save(), "save project through normal application path"))
             return false;
         auto reopened = te::loadEditFromFile(engine, file);
@@ -283,6 +345,14 @@
         const auto* savedTrack = stripFor(firstID);
         const auto* savedPeer = stripFor(secondID);
         const auto* savedDrum = stripFor(drumID);
+        if (!check(savedDrum != nullptr, "restore Drum Master"))
+            return false;
+        savedDrum->expandDrums.onClick();
+        const auto* savedLane = stripFor(laneID);
+        if (!check(savedLane && near(savedLane->volume.getValue(), -7) && near(savedLane->pan.getValue(), 25)
+                   && near(savedLane->eq[0].getValue(), 3) && savedLane->controls[Strip::mute].getToggleState()
+                   && savedLane->controls[Strip::solo].getToggleState(), "reopen individual drum mix"))
+            return false;
         return check(savedTrack && savedPeer && savedDrum
             && near(savedTrack->volume.getValue(), -60) && near(savedTrack->pan.getValue(), 25)
             && savedTrack->controls[Strip::mute].getToggleState()
