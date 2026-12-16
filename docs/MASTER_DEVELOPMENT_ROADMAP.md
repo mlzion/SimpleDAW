@@ -15,6 +15,8 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.28.0 | Advanced Clip Editing and Recoverable Punch | B1–B4 and Z1 accepted; B5 complete; final integration authorized |
 | v0.29.0 | Audio Loop Recording and Takes | Merged; B1–B4 owner accepted; PR #63 |
 | v0.30.0 | MIDI Recording and Takes | B0–B3 and Z1 accepted; merged via PR #64 |
+| v0.31.0 | Drum Mixer Expansion | Owner accepted 33/33; merged via PR #65 (`5bf76b86`) |
+| v0.32.0 | Mixer Automation Foundation | Active MA1; [design](Automation-Design.md), [plan](v0.32.0-MA1-Implementation-Plan.md) |
 
 ## Recording scope split — owner approved 2026-12-13
 
@@ -28,9 +30,8 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.50.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor; audit before implementation |
 | v0.51.0 | SoundFont and drum sample resources |
 | v0.52.0 | Track management and parent/child routing |
-| v0.54.0 | Drum Master V2 — live recording, mixer expansion, evaluate SF2 integration |
+| v0.54.0 | Remaining Drum Master V2 — review live recording and SF2 integration; mixer expansion delivered in v0.31.0 |
 | v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
-| v0.57.0 | Automation Foundation — owner-approved preliminary graphical relative Mixer automation, parameter selection/ganging, loop-window node editing and reusable automation clips; [design](Automation-Design.md) |
 | v0.58.0 | Advanced automation and LFO — deferred extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
 | v0.59.0 | Finished song export |
 | v0.60.0 | Project safety and workflow refinement; Inspector Explode button beside Loop Count; review advanced mixed takes and MIDI editing during playback |
