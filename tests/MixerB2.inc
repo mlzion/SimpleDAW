@@ -283,6 +283,13 @@
         auto* ordinary = stripFor(tracks[2]->itemID);
         if (!check(child && ordinary && !gui.visibleTracks().contains(lane), "independent Mixer expansion"))
             return false;
+        const auto lanePan = child->destinationFor(child->pan);
+        if (!check(lanePan && *lanePan == Strip::Destination { laneID, Strip::balance }
+                   && drumStrip->destinationFor(drumStrip->pan) == Strip::Destination { drumID, Strip::balance }
+                   && child->destinationFor(child->controls[Strip::solo]) == Strip::Destination { laneID, Strip::solo }
+                   && !child->destinationFor(child->sends[0]) && !child->destinationFor(child->masterSendButton)
+                   && !drumStrip->destinationFor(drumStrip->expandDrums), "identify only supported Mixer controls"))
+            return false;
         child->mouseDown(mouse(*child, left));
         child->volume.setValue(-4, ju::sendNotificationSync);
         ordinary->volume.setValue(-8, ju::sendNotificationSync);
@@ -318,13 +325,14 @@
         if (!check(!child->selected && ordinary->selected, "toggle a lane out of the selection"))
             return false;
         drumStrip->expandDrums.onClick();
-        if (!check(!stripFor(laneID) && near(audioRouting::fader(*lane)->getVolumeDb(), -7)
+        if (!check(!stripFor(laneID) && gui.mixerValue(*lanePan) == -50.0 && near(audioRouting::fader(*lane)->getVolumeDb(), -7)
                    && lane->isSolo(false) && lane->isMuted(false), "collapse preserves lane settings"))
             return false;
         drum->state.setProperty(drumMaster::collapsedProperty, false, nullptr);
         gui.selectMixerTrack(laneID, false);
         gui.mixerButton->onClick();
-        if (!check(near(gui.inspectorPan.getValue(), -50) && near(gui.inspectorEQ[0].getValue(), 3),
+        if (!check(gui.inspectorDestinationFor(gui.inspectorPan) == lanePan
+                   && near(gui.inspectorPan.getValue(), -50) && near(gui.inspectorEQ[0].getValue(), 3),
                    "Drum Inspector reads remote and Mixer settings"))
             return false;
         gui.inspectorPan.setValue(25, ju::sendNotificationSync);
@@ -348,7 +356,10 @@
         if (!check(savedDrum != nullptr, "restore Drum Master"))
             return false;
         savedDrum->expandDrums.onClick();
-        const auto* savedLane = stripFor(laneID);
+        auto* savedLane = stripFor(laneID);
+        if (!check(savedLane && savedLane->destinationFor(savedLane->pan) == lanePan
+                   && near(gui.mixerValue(*lanePan).value_or(-100), 25), "resolve original identity in reopened Edit"))
+            return false;
         if (!check(savedLane && near(savedLane->volume.getValue(), -7) && near(savedLane->pan.getValue(), 25)
                    && near(savedLane->eq[0].getValue(), 3) && savedLane->controls[Strip::mute].getToggleState()
                    && savedLane->controls[Strip::solo].getToggleState(), "reopen individual drum mix"))

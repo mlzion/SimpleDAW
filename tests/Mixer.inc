@@ -231,8 +231,11 @@
                    && gui.edit->getTransport().getPosition() == gui.editCursor, "R09 transport can seek with Mixer open"))
             return false;
         gui.selectTrack(gui.visibleTracks().indexOf(firstTrack));
+        const auto gainDestination = gui.mixerStrips[1]->destinationFor(gui.mixerStrips[1]->volume);
         gui.dispatchAction(UniversalAction::down);
-        if (!check(matchesArrangement() && gui.mixerStrips[1]->id == secondID && gui.mixerStrips[2]->id == firstID,
+        if (!check(matchesArrangement() && gui.mixerStrips[1]->id == secondID && gui.mixerStrips[2]->id == firstID
+                   && gainDestination && gui.mixerStrips[2]->destinationFor(gui.mixerStrips[2]->volume) == gainDestination
+                   && gui.mixerValue(*gainDestination).has_value(),
                    "R06 reorder updates visible strips"))
             return false;
 
@@ -244,6 +247,7 @@
         gui.edit->deleteTrack(gui.trackForID(added));
         gui.updateControls();
         if (!check(gui.mixerStrips.size() == maxTracks && matchesArrangement()
+                   && !gui.mixerValue({ added, MixerStrip::gain })
                    && std::none_of(gui.mixerStrips.begin(), gui.mixerStrips.end(),
                                    [added](const auto& strip) { return strip->id == added; }),
                    "R06 delete removes the strip"))

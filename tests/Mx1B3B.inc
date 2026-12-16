@@ -64,9 +64,18 @@
             return false;
 
         const auto beforeSelection = edit.state.createCopy();
+        const auto masterGain = gui.inspectorDestinationFor(gui.inspectorVolume);
         select(1);
+        const auto fx1Gain = gui.inspectorDestinationFor(gui.inspectorVolume);
         select(2);
+        const auto fx2Gain = gui.inspectorDestinationFor(gui.inspectorVolume);
         select(0);
+        if (!check(masterGain == MixerStrip::Destination { InspectorBus::master, MixerStrip::gain }
+                   && fx1Gain == MixerStrip::Destination { InspectorBus::fx1, MixerStrip::gain }
+                   && fx2Gain == MixerStrip::Destination { InspectorBus::fx2, MixerStrip::gain }
+                   && gui.mixerValue(*fx1Gain) && gui.mixerValue(*fx2Gain)
+                   && !gui.inspectorDestinationFor(gui.inspectorSends[0]), "bus identities survive selector changes"))
+            return false;
         if (!check(edit.state.isEquivalentTo(beforeSelection) && gui.actionSelection.singleTrack() == source->itemID,
                    "bus selection changes display only"))
             return false;

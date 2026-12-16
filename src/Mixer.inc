@@ -1,12 +1,54 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+    // Only channel and parameter identities survive a change of view or Edit.
+    using MixerChannel = std::variant<te::EditItemID, InspectorBus>;
+
+    struct MixerTarget
+    {
+        te::AudioTrack* track = nullptr;
+        te::VolumeAndPanPlugin::Ptr fader;
+        te::PluginList* plugins = nullptr;
+        std::optional<audioRouting::Bus> fxBus;
+    };
+
+    static MixerTarget mixerTarget(te::AudioTrack& track, std::optional<audioRouting::Bus> bus = {})
+    {
+        return { &track, audioRouting::fader(track), &track.pluginList, bus };
+    }
+
+    MixerTarget resolveMixerChannel(const MixerChannel& channel) const
+    {
+        if (!edit)
+            return {};
+        if (const auto* id = std::get_if<te::EditItemID>(&channel))
+        {
+            if (auto* track = trackForID(*id))
+                return mixerTarget(*track);
+            return {};
+        }
+        const auto role = std::get<InspectorBus>(channel);
+        if (role == InspectorBus::master)
+            return { nullptr, edit->getMasterVolumePlugin(), &edit->getMasterPluginList(), {} };
+        const auto bus = role == InspectorBus::fx1 ? audioRouting::Bus::fx1 : audioRouting::Bus::fx2;
+        if (auto* track = audioRouting::returnTrack(*edit, bus))
+            return mixerTarget(*track, bus);
+        return {};
+    }
+
     struct MixerStrip final : ju::Component
     {
         static constexpr int width = 156;
 
         enum Control { mute, solo, masterSend };
         enum Parameter { gain, balance, lowEQ, midEQ, highEQ, fx1Send, fx2Send };
+        struct Destination
+        {
+            MixerChannel channel;
+            std::variant<Parameter, Control> parameter;
+            bool operator==(const Destination&) const = default;
+        };
+
         static constexpr float floorDb = simpleDaw::vmi::floorDb, ceilingDb = simpleDaw::vmi::ceilingDb;
 
         struct StripSlider final : ju::Slider
@@ -209,6 +251,19 @@
             return eq[static_cast<size_t>(parameter - lowEQ)];
         }
 
+        std::optional<Destination> destinationFor(const ju::Component& component)
+        {
+            for (auto parameter : { gain, balance, lowEQ, midEQ, highEQ, fx1Send, fx2Send })
+                if (&component == &slider(parameter))
+                    return owner.supportedDestination({ id, parameter });
+            for (auto control : { mute, solo })
+                if (&component == &controls[control])
+                    return owner.supportedDestination({ id, control });
+            if (&component == &masterSendButton)
+                return owner.supportedDestination({ id, masterSend });
+            return std::nullopt;
+        }
+
         void mouseDown(const ju::MouseEvent& event) override
         {
             if (event.mods.isLeftButtonDown() || event.mods.isRightButtonDown())
@@ -255,7 +310,7 @@
         void paint(ju::Graphics& g) override
         {
             const bool drum = detail == "Drum Master" || detail == "Drum Lane";
-            g.fillAll(drum ? ju::Colour(0xff493729) : selected ? ju::Colour(0xff273e50) : ju::Colour(0xff25282c));
+            g.fillAll(selected ? ju::Colour(0xff273e50) : drum ? ju::Colour(0xff493729) : ju::Colour(0xff25282c));
             g.setColour(ju::Colour(0xff101113));
             g.fillRect(getWidth() - 1, 0, 1, getHeight());
             g.setColour(colour);
@@ -552,9 +607,9 @@
         updateControls();
     }
 
-    std::optional<double> mixerParameterValue(te::AudioTrack* track, te::VolumeAndPanPlugin* fader,
-                                              te::PluginList* plugins, MixerStrip::Parameter parameter) const
+    std::optional<double> mixerParameterValue(const MixerTarget& target, MixerStrip::Parameter parameter) const
     {
+        const auto& [track, fader, plugins, bus] = target;
         if (parameter == MixerStrip::gain || parameter == MixerStrip::balance)
         {
             if (fader)
@@ -563,7 +618,7 @@
         }
         if (parameter >= MixerStrip::fx1Send)
         {
-            if (track && !drumMaster::isLane(*track))
+            if (track && !bus && !drumMaster::isLane(*track))
                 return audioRouting::sendLevel(*track, audioRouting::buses[parameter - MixerStrip::fx1Send]);
             return std::nullopt;
         }
@@ -576,21 +631,9 @@
         return 0.0;
     }
 
-    std::optional<double> mixerParameterValue(te::AudioTrack& track, MixerStrip::Parameter parameter) const
+    void setMixerParameter(const MixerTarget& target, MixerStrip::Parameter parameter, double value)
     {
-        return mixerParameterValue(&track, audioRouting::fader(track), &track.pluginList, parameter);
-    }
-
-    std::optional<double> mixerParameterValue(const MixerStrip& strip, MixerStrip::Parameter parameter) const
-    {
-        if (auto* track = trackForID(strip.id))
-            return mixerParameterValue(*track, parameter);
-        return std::nullopt;
-    }
-
-    void setMixerParameter(te::AudioTrack* track, te::VolumeAndPanPlugin* fader, te::PluginList* plugins,
-                           MixerStrip::Parameter parameter, double value)
-    {
+        const auto& [track, fader, plugins, bus] = target;
         if (!mixerLive())
             return;
         if (parameter == MixerStrip::gain || parameter == MixerStrip::balance)
@@ -605,16 +648,11 @@
         }
         else if (parameter >= MixerStrip::fx1Send)
         {
-            if (track)
+            if (track && !bus && !drumMaster::isLane(*track))
                 audioRouting::setSendLevel(*track, audioRouting::buses[parameter - MixerStrip::fx1Send], static_cast<float>(value));
         }
         else if (plugins)
-            setChannelEQ(*plugins, fader, static_cast<size_t>(parameter - MixerStrip::lowEQ), static_cast<float>(value));
-    }
-
-    void setMixerParameter(te::AudioTrack& track, MixerStrip::Parameter parameter, double value)
-    {
-        setMixerParameter(&track, audioRouting::fader(track), &track.pluginList, parameter, value);
+            setChannelEQ(*plugins, fader.get(), static_cast<size_t>(parameter - MixerStrip::lowEQ), static_cast<float>(value));
     }
 
     using MixerValues = std::map<te::EditItemID, double>;
@@ -624,7 +662,7 @@
         MixerValues values;
         for (auto* track : arrangementAndMixerTracks())
             if (actionSelection.tracks.contains(track->itemID))
-                if (const auto value = mixerParameterValue(*track, parameter);
+                if (const auto value = mixerParameterValue(mixerTarget(*track), parameter);
                     value && *value >= minimum - 0.001 && *value <= maximum + 0.001)
                     values.emplace(track->itemID, ju::jlimit(minimum, maximum, *value));
         return values;
@@ -637,8 +675,7 @@
             [](const auto& a, const auto& b) { return a.second < b.second; });
         const auto delta = ju::jlimit(minimum - low->second, maximum - high->second, requested - leader);
         for (const auto& [id, start] : values)
-            if (auto* track = trackForID(id))
-                setMixerParameter(*track, parameter, ju::jlimit(minimum, maximum, start + delta));
+            setMixerParameter(resolveMixerChannel(id), parameter, ju::jlimit(minimum, maximum, start + delta));
         return leader + delta;
     }
 
@@ -656,7 +693,8 @@
 
     void changeMixerParameter(MixerStrip& strip, MixerStrip::Parameter parameter)
     {
-        if (!mixerLive() || !mixerParameterValue(strip, parameter))
+        const auto target = resolveMixerChannel(strip.id);
+        if (!mixerLive() || !mixerParameterValue(target, parameter))
             return;
         auto& slider = strip.slider(parameter);
         const char* name = parameter == MixerStrip::gain ? "Track volume"
@@ -673,8 +711,8 @@
                                                          slider.getMinimum(), slider.getMaximum());
             slider.setValue(actual, ju::dontSendNotification);
         }
-        else if (auto* track = trackForID(strip.id))
-            setMixerParameter(*track, parameter, requested);
+        else
+            setMixerParameter(target, parameter, requested);
         updateControls();
     }
 
@@ -683,6 +721,74 @@
         if (control == MixerStrip::masterSend)
             return drumMaster::isLane(track) ? std::nullopt : audioRouting::masterSend(track);
         return control == MixerStrip::mute ? track.isMuted(false) : track.isSolo(false);
+    }
+
+    std::optional<bool> mixerSwitchValue(const MixerTarget& target, MixerStrip::Control control) const
+    {
+        if (!target.plugins)
+            return std::nullopt;
+        if (target.track && !target.fxBus)
+            return mixerSwitchValue(*target.track, control);
+        if (control == MixerStrip::mute)
+            return busMuteValue(target.track);
+        if (control == MixerStrip::solo && target.fxBus)
+            return audioRouting::busSoloValue(*edit, *target.fxBus);
+        return std::nullopt;
+    }
+
+    std::optional<double> mixerValue(const MixerStrip::Destination& destination) const
+    {
+        const auto target = resolveMixerChannel(destination.channel);
+        if (const auto* parameter = std::get_if<MixerStrip::Parameter>(&destination.parameter))
+            return mixerParameterValue(target, *parameter);
+        return mixerSwitchValue(target, std::get<MixerStrip::Control>(destination.parameter));
+    }
+
+    std::optional<MixerStrip::Destination> supportedDestination(MixerStrip::Destination destination) const
+    {
+        if (mixerValue(destination))
+            return destination;
+        return std::nullopt;
+    }
+
+    std::optional<MixerStrip::Destination> inspectorDestinationFor(const ju::Component& component) const
+    {
+        MixerChannel channel = inspectorBus;
+        if (!panels.mixerOpen)
+        {
+            auto* track = inspectorChannelTrack();
+            if (!track)
+                return std::nullopt;
+            channel = track->itemID;
+        }
+        if (&component == &inspectorVolume)
+            return supportedDestination({ channel, MixerStrip::gain });
+        if (&component == &inspectorPan)
+            return supportedDestination({ channel, MixerStrip::balance });
+        for (size_t i = 0; i < inspectorEQ.size(); ++i)
+            if (&component == &inspectorEQ[i])
+                return supportedDestination({ channel, static_cast<MixerStrip::Parameter>(MixerStrip::lowEQ + i) });
+        for (size_t i = 0; i < inspectorSends.size(); ++i)
+            if (&component == &inspectorSends[i])
+                return supportedDestination({ channel, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + i) });
+        if (&component == &inspectorMasterSend)
+            return supportedDestination({ channel, MixerStrip::masterSend });
+        for (auto control : { MixerStrip::mute, MixerStrip::solo })
+            if (&component == trackInspectorToggles[control])
+                return supportedDestination({ channel, control });
+        return std::nullopt;
+    }
+
+    void changeInspectorParameter(ju::Slider& slider, const char* name)
+    {
+        if (!mixerLive())
+            return;
+        if (const auto destination = inspectorDestinationFor(slider))
+        {
+            beginParameterChange(slider, name);
+            setMixerParameter(resolveMixerChannel(destination->channel),
+                              std::get<MixerStrip::Parameter>(destination->parameter), slider.getValue());
+        }
     }
 
     void setMixerSwitch(te::AudioTrack& leader, MixerStrip::Control control, bool requested)
@@ -742,9 +848,10 @@
 
     void refreshMixerStrip(MixerStrip& strip)
     {
+        const auto target = resolveMixerChannel(strip.id);
         const auto refresh = [&](MixerStrip::Parameter parameter) {
             auto& slider = strip.slider(parameter);
-            const auto value = mixerParameterValue(strip, parameter);
+            const auto value = mixerParameterValue(target, parameter);
             slider.setEnabled(value.has_value() && mixerLive());
             if (value && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*value, ju::dontSendNotification);
@@ -753,13 +860,12 @@
         refresh(MixerStrip::balance);
         for (const auto band : { MixerStrip::lowEQ, MixerStrip::midEQ, MixerStrip::highEQ })
             refresh(band);
-        refreshMixerSends(strip);
+        refreshMixerSends(strip, target);
     }
 
-    void refreshMixerSends(MixerStrip& strip)
+    void refreshMixerSends(MixerStrip& strip, const MixerTarget& target)
     {
-        auto* track = trackForID(strip.id);
-        const auto state = track ? mixerSwitchValue(*track, MixerStrip::masterSend) : std::nullopt;
+        const auto state = mixerSwitchValue(target, MixerStrip::masterSend);
         const bool live = mixerLive();
         strip.masterSendButton.setEnabled(state.has_value() && live);
         strip.masterSendButton.setToggleState(state.value_or(false), ju::dontSendNotification);
@@ -767,7 +873,7 @@
         {
             auto& slider = strip.sends[index];
             const auto parameter = static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index);
-            const auto level = mixerParameterValue(track, nullptr, nullptr, parameter);
+            const auto level = mixerParameterValue(target, parameter);
             slider.setEnabled(level.has_value() && live);
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);
@@ -789,7 +895,7 @@
         if (!panels.mixerOpen)
         {
             for (const auto& strip : mixerStrips)
-                refreshMixerSends(*strip);
+                refreshMixerSends(*strip, resolveMixerChannel(strip->id));
             return;
         }
 
