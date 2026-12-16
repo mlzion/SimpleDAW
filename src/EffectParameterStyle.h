@@ -79,7 +79,7 @@ public:
         if (slider.getProperties().contains("automationSelected"))
             thumb = automationPulse();
         g.setColour(thumb.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.45f));
-        if (filledThumb)
+        if (filledThumb || slider.getProperties().contains("solidMixerThumb"))
             g.fillRoundedRectangle(run(handle, 10.0f, 3.0f), 2.0f);
         else
             g.drawRect(run(handle, 10.0f, 3.0f), 1.5f);

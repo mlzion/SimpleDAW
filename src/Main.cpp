@@ -47,6 +47,19 @@ bool runWf5c6b1RatTest(te::Engine&);
 
 namespace
 {
+// Keep native clip names intact for editing and Tracktion's recording numbering.
+ju::String clipDisplayName(const ju::String& name)
+{
+    const ju::String prefix("Recording ");
+    const auto start = name.lastIndexOf(prefix);
+    if (start < 0 || (start > 0 && name[start - 1] != ' '))
+        return name;
+    const auto suffix = name.substring(start + prefix.length());
+    if (suffix.isEmpty() || !ju::CharacterFunctions::isDigit(suffix[0]))
+        return name;
+    return name.substring(0, start) + "Rec " + suffix;
+}
+
 #include "PianoRoll.h"
 #include "DrumPattern.h"
 

@@ -471,7 +471,12 @@
         void mouseWheelMove(const ju::MouseEvent&, const ju::MouseWheelDetails& wheel) override
         {
             owner.scrollTimelineWheel(wheel.deltaX);
-            const int next = ju::jlimit(0, maxScroll(), scrollY - owner.timelineWheelPixels(wheel.deltaY));
+            scrollPixels(-owner.timelineWheelPixels(wheel.deltaY));
+        }
+
+        void scrollPixels(int delta)
+        {
+            const int next = ju::jlimit(0, maxScroll(), scrollY + delta);
             if (next != scrollY)
             {
                 scrollY = next;
@@ -699,12 +704,19 @@
     void refreshAutomationDot(Slider& slider, const MixerTarget& target, MixerStrip::Parameter parameter) const
     {
         std::optional<double> value;
-        if (edit && mixerAutomation::reading(*edit, paused))
-            if (auto* control = mixerAutomationParameter(target, parameter);
-                control && control->hasAutomationPoints() && !control->getCurve().bypass.get())
-                value = mixerDisplayValue(parameter, control->getCurrentValue());
+        auto* control = mixerAutomationParameter(target, parameter);
+        if (control && edit && mixerAutomation::enabled(*edit))
+        {
+            // Stopped audio bypasses the curve, but the cursor still previews it.
+            auto& transport = edit->getTransport();
+            const auto head = paused || transport.isPlaying() || transport.isRecording()
+                ? transport.getPosition() : editCursor;
+            value = control->hasAutomationPoints()
+                ? mixerDisplayValue(parameter, control->getCurve().getValueAt(head))
+                : slider.getValue();
+        }
         EffectParameterStyle::setAutomationDot(slider, value);
-        const bool picking = autoSelecting && !autoEditing && mixerAutomationParameter(target, parameter);
+        const bool picking = autoSelecting && !autoEditing && control;
         bool selected = false;
         if (picking)
         {
@@ -1043,10 +1055,10 @@
         const auto refresh = [&](MixerStrip::Parameter parameter) {
             auto& slider = strip.slider(parameter);
             const auto value = mixerParameterValue(target, parameter);
-            refreshAutomationDot(slider, target, parameter);
             slider.setEnabled(value.has_value() && mixerLive());
             if (value && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*value, ju::dontSendNotification);
+            refreshAutomationDot(slider, target, parameter);
         };
         refresh(MixerStrip::gain);
         refresh(MixerStrip::balance);
@@ -1066,10 +1078,10 @@
             auto& slider = strip.sends[index];
             const auto parameter = static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index);
             const auto level = mixerParameterValue(target, parameter);
-            refreshAutomationDot(slider, target, parameter);
             slider.setEnabled(level.has_value() && live);
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);
+            refreshAutomationDot(slider, target, parameter);
         }
     }
 

@@ -337,7 +337,7 @@ public:
         active = focused;
         if (!isVisible())
             return;
-        name.setText(clip ? clip->getName() : "Double-click a MIDI clip to edit it", ju::dontSendNotification);
+        name.setText(clip ? clipDisplayName(clip->getName()) : "Double-click a MIDI clip to edit it", ju::dontSendNotification);
         for (auto* child : std::array<ju::Component*, 4> {
                 &mode, &snap, &horizontal, &vertical })
             child->setEnabled(clip != nullptr);

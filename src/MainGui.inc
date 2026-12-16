@@ -443,16 +443,28 @@ public:
         mixerButton = &button(inspectorToggle, "ARRANGE", [this] { setMixerOpen(!panels.mixerOpen); }, 0xff693c96);
         mixerButton->setWantsKeyboardFocus(false);
 
-        auto configureZoom = [](ju::Button& control) {
+        auto configureNavigation = [](ju::Button& control) {
             control.setWantsKeyboardFocus(false);
             control.setRepeatSpeed(330, 110, 65);
         };
         auto& zoomOut = button(navigation, "ZOOM OUT", [this] { navigateZoom(0.8); }, 0xff193c57);
         zoomOut.setTooltip("Zoom out in the active workspace");
-        configureZoom(zoomOut);
+        configureNavigation(zoomOut);
+        const auto arrow = [&](int symbol, const char* hint, std::function<void()> action) {
+            auto& control = button(navigation, ju::String::charToString(symbol), std::move(action), 0xff193c57);
+            control.setTooltip(hint);
+            control.setTitle(hint);
+            configureNavigation(control);
+        };
+        arrow(0x21d0, "Scroll left one page", [this] { navigateTime(-1, true); });
+        arrow(0x2190, "Scroll left one bar", [this] { navigateTime(-1, false); });
+        arrow(0x2191, "Scroll up one row", [this] { navigateRows(-1); });
+        arrow(0x2193, "Scroll down one row", [this] { navigateRows(1); });
+        arrow(0x2192, "Scroll right one bar", [this] { navigateTime(1, false); });
+        arrow(0x21d2, "Scroll right one page", [this] { navigateTime(1, true); });
         auto& zoomIn = button(navigation, "ZOOM IN", [this] { navigateZoom(1.25); }, 0xff193c57);
         zoomIn.setTooltip("Zoom into the active workspace");
-        configureZoom(zoomIn);
+        configureNavigation(zoomIn);
         drumKitButton = std::make_unique<ju::TextButton>("DRUM LANES");
         inspectorControls.addChildComponent(*drumKitButton);
         drumKitButton->onClick = [this] { showDrumLanes(); };
@@ -537,6 +549,13 @@ public:
         for (auto* label : { &clipGainLabel, &fadeInLabel, &fadeOutLabel })
             inspectorControls.addChildComponent(*label);
         inspectorName.onEditorShow = [this] {
+            if (inspectorContext == EditingArea::timeline)
+                if (auto* clip = selectedClip(); clip && clipDisplayName(clip->getName()) != clip->getName())
+                    if (auto* editor = inspectorName.getCurrentTextEditor())
+                    {
+                        editor->setText(clip->getName(), false);
+                        editor->selectAll();
+                    }
             actionSelection.requestedArea = EditingArea::inspector;
             updateControls();
         };
@@ -584,6 +603,8 @@ public:
         configureStatusButton(solo, soloColour);
         inspectorControls.addChildComponent(mute);
         inspectorControls.addChildComponent(solo);
+        for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorEQ[0], &inspectorEQ[1], &inspectorEQ[2] })
+            slider->getProperties().set("solidMixerThumb", true);
         for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain,
                              &inspectorFadeIn, &inspectorFadeOut })
         {
@@ -656,6 +677,7 @@ public:
             configureSendSlider(slider, bus, 76, 26, true);
             configureLiveSlider(slider);
             slider.setLookAndFeel(&inspectorParameterStyle);
+            slider.getProperties().set("solidMixerThumb", true);
             slider.onValueChange = [this, index, bus] {
                 changeInspectorParameter(inspectorSends[index], bus == audioRouting::Bus::fx1 ? "FX1 send" : "FX2 send");
                 updateControls();
@@ -722,6 +744,8 @@ public:
         inspectorFadeOut.onValueChange = [this] { setInspectorFade(false); };
         clipLoop.onClick = [this] { changeClipLoop(inspectorContext == EditingArea::timeline ? selectedClip() : nullptr, true); };
         inspectorControls.addChildComponent(clipLoop);
+        inspectorControls.addChildComponent(explodeLoop);
+        explodeLoop.onClick = [this] { explodeClipLoops(); };
         inspectorControls.addChildComponent(inspectorLoopCount);
         inspectorLoopCount.setEditable(true);
         inspectorLoopCount.setName("Loop count");
@@ -1024,9 +1048,7 @@ public:
             layoutRow({ &inCurveLabel, &fadeInCurve }, controls.removeFromTop(36));
             layoutAudioSlider(fadeOutLabel, inspectorFadeOut);
             layoutRow({ &outCurveLabel, &fadeOutCurve }, controls.removeFromTop(36));
-            auto loopRow = controls.removeFromTop(36);
-            clipLoop.setBounds(loopRow.removeFromLeft(loopRow.getWidth() / 2).reduced(2));
-            inspectorLoopCount.setBounds(loopRow.reduced(2));
+            layoutRow({ &clipLoop, &inspectorLoopCount, &explodeLoop }, controls.removeFromTop(36), { 4, 2, 4 });
             layoutAudioSlider(pitchLabel, itemPitch);
             layoutAudioSlider(stretchLabel, itemStretch);
             layoutAudioSlider(slipLabel, itemSlip);
@@ -4819,7 +4841,20 @@ private:
         mixerButton->setBounds(bounds.removeFromLeft(headerWidth));
         mixerButton->setButtonText(panels.mixerOpen ? "MIXER" : "ARRANGE");
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
-        layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(220, bounds.getWidth()), bounds.getHeight()));
+        layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(520, bounds.getWidth()), bounds.getHeight()),
+                  { 2, 1, 1, 1, 1, 1, 1, 2 });
+    }
+
+    void navigateRows(int direction)
+    {
+        if (pianoRollHasFocus() && pianoRoll.clip)
+            pianoRoll.scrollPitch(direction);
+        else if (drumGridHasFocus())
+            scrollDrumRows(direction);
+        else if (panels.mixerOpen)
+            mixerTimeline.scrollPixels(direction * MixerOverview::rowHeight);
+        else
+            scrollRows(direction);
     }
 
     void navigateTime(int direction, bool byScreen)
@@ -4827,7 +4862,17 @@ private:
         if (pianoRollHasFocus() && pianoRoll.clip)
             pianoRoll.scrollTime(direction * (byScreen ? pianoRoll.visibleBeats() : pianoRoll.beatsPerBar()));
         else if (drumGridHasFocus())
-            scrollDrumTime(direction * (byScreen ? 1.0 : 0.5));
+        {
+            if (byScreen)
+                return scrollDrumTime(direction);
+            auto& tempo = edit->tempoSequence;
+            const auto bar = tempo.toBarsAndBeats(te::TimePosition::fromSeconds(drumViewStart)).bars;
+            if (bar == 0 && direction < 0)
+                return fitDrumViewport(0.0);
+            const auto quarters = DrumPattern::quarterAtTime(tempo, barTime(bar + direction))
+                                - DrumPattern::quarterAtTime(tempo, barTime(bar));
+            fitDrumViewport(DrumPattern::timeAtQuarter(tempo, std::max(0.0, drumLeftQuarter + quarters)).inSeconds());
+        }
         else if (byScreen)
             scrollTime(direction * visibleSeconds());
         else
@@ -9229,7 +9274,7 @@ private:
         }
         g.setFont(ju::FontOptions(13.0f, ju::Font::bold));
         g.setColour(ju::Colours::white);
-        auto name = clip.getName();
+        auto name = clipDisplayName(clip.getName());
         if (missing)
         {
             const auto filename = missing->getOriginalFile().getFileName();
@@ -10497,7 +10542,7 @@ private:
         }
         else if (inspectorClip)
         {
-            description = takeName(*inspectorClip, inspectorClip->getName());
+            description = takeName(*inspectorClip, clipDisplayName(inspectorClip->getName()));
             const auto position = inspectorClip->getPosition();
             inspectorDetails += dynamic_cast<te::MidiClip*>(inspectorClip) ? "\nMIDI" : "\nAudio";
             if (auto* track = inspectorClip->getTrack())
@@ -10561,8 +10606,6 @@ private:
             control->setVisible(volume != nullptr);
             control->setEnabled(liveInspector);
         }
-        refreshAutomationDot(inspectorVolume, inspectorTarget, MixerStrip::gain);
-        refreshAutomationDot(inspectorPan, inspectorTarget, MixerStrip::balance);
         if (volume)
         {
             if (!inspectorVolume.isMouseButtonDown())
@@ -10570,6 +10613,8 @@ private:
             if (!inspectorPan.isMouseButtonDown())
                 inspectorPan.setValue(*mixerParameterValue(inspectorTarget, MixerStrip::balance), ju::dontSendNotification);
         }
+        refreshAutomationDot(inspectorVolume, inspectorTarget, MixerStrip::gain);
+        refreshAutomationDot(inspectorPan, inspectorTarget, MixerStrip::balance);
         auto* sendTrack = inspectorTrack;
         const auto masterState = mixerSwitchValue(inspectorTarget, MixerStrip::masterSend);
         const bool sendLayoutChanged = inspectorMasterSend.isVisible() != masterState.has_value();
@@ -10580,12 +10625,12 @@ private:
         {
             auto& slider = inspectorSends[index];
             const auto level = mixerParameterValue(inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
-            refreshAutomationDot(slider, inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
             slider.setParameterContext(level ? sendTrack->state : ju::ValueTree{});
             slider.setVisible(level.has_value());
             slider.setEnabled(liveInspector && level.has_value());
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);
+            refreshAutomationDot(slider, inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
         }
         if (sendLayoutChanged && !panels.mixerOpen && panels.inspectorOpen)
             resized();
@@ -10690,6 +10735,8 @@ private:
         const bool loopingClip = canLoop && inspectorClip->isLooping();
         clipLoop.setToggleState(loopingClip, ju::dontSendNotification);
         clipLoop.setButtonText(loopingClip ? "LOOP ON" : "LOOP OFF");
+        explodeLoop.setVisible(canLoop);
+        explodeLoop.setEnabled(canLoop && explodableLoop() == inspectorClip);
         inspectorLoopCount.setVisible(canLoop);
         inspectorLoopCount.setEnabled(canEditInspector);
         if (canLoop && !inspectorLoopCount.isBeingEdited())
@@ -10961,7 +11008,7 @@ private:
     ju::ComboBox instrumentChoice;
     ju::TextButton instrumentEdit { "Edit" };
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
-    ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
+    ju::TextButton explodeLoop { "Explode" }, clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;
     EffectParameterStyle inspectorParameterStyle;
     std::array<ParameterSlider, 3> inspectorEQ;

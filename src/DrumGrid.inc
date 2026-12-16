@@ -818,7 +818,7 @@
             return;
         g.setColour(ju::Colours::white);
         g.setFont(ju::FontOptions(16.0f, ju::Font::bold));
-        g.drawFittedText("Drum Pattern Editor / " + clip->getName(),
+        g.drawFittedText("Drum Pattern Editor / " + clipDisplayName(clip->getName()),
             { 8, 0, drumEditor.getWidth() / 2 - 10, 32 }, ju::Justification::centredLeft, 1);
         auto editor = makeDrumEditor(*clip);
         const DrumPattern pattern(*clip, editor);

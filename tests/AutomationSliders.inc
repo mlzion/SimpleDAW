@@ -91,12 +91,19 @@
             return fail("clearing selection preserves native data");
         gui.selectMixerTrack(id, false);
         gui.selectMixerTrack(peer, true);
-        if (dot(strip.volume) != -999)
-            return fail("stopped dot");
+        gui.updateControls();
+        if (!near(dot(strip.volume), -59) || !near(dot(strip.pan), strip.pan.getValue())
+            || !near(dot(gui.inspectorPan), 75) || !near(value(gain), -12))
+            return fail("stopped preview, static fallback and independent handle");
+        gui.seek(2.0, false);
+        const auto preview = gui.mixerAutomationParameter(gain)->getCurve().getValueAt(seconds(2));
+        if (!near(dot(strip.volume), mixerDisplayValue(Strip::gain, preview)) || !near(dot(strip.sends[0]), -99))
+            return fail("stopped cursor preview and single-point hold");
+        gui.seek(0.0, false);
         gui.paused = true;
         mixerAutomation::followTransport(*gui.edit, true, {});
         gui.updateControls();
-        if (!near(dot(strip.volume), -59) || !near(dot(gui.inspectorPan), 75) || dot(strip.pan) != -999)
+        if (!near(dot(strip.volume), -59) || !near(dot(gui.inspectorPan), 75) || !near(dot(strip.pan), strip.pan.getValue()))
             return fail("paused effective dots and empty envelope");
         auto& history = gui.edit->getUndoManager();
         history.clearUndoHistory();
