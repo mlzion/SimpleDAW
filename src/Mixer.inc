@@ -49,7 +49,7 @@
             bool operator==(const Destination&) const = default;
         };
 
-        struct StripSlider final : ju::Slider
+        struct StripSlider final : SelectableSlider
         {
             explicit StripSlider(MixerStrip& stripIn) : strip(stripIn) {}
 
@@ -175,6 +175,7 @@
                 if (parameter < fx1Send)
                     slider.setTooltip(slider.getName());
                 addAndMakeVisible(slider);
+                slider.picker.toggle = [this, parameter] { owner.toggleAutomation({ id, parameter }); };
                 owner.configureLiveSlider(slider);
                 const auto begin = slider.onDragStart;
                 const auto end = slider.onDragEnd;
@@ -511,6 +512,8 @@
         bool flashing = false;
     };
 
+    #include "AutomationWorkspace.inc"
+
     void initializeMixer()
     {
         addChildComponent(mixerPanel);
@@ -527,6 +530,25 @@
         mixerAutomation.setInterceptsMouseClicks(false, false);
         mixerPanel.addAndMakeVisible(mixerAutomation);
         mixerPanel.addAndMakeVisible(autoReadButton);
+        mixerPanel.addAndMakeVisible(autoSelectButton);
+        mixerPanel.addAndMakeVisible(autoEditButton);
+        mixerPanel.addChildComponent(automationEditor);
+        autoSelectButton.setWantsKeyboardFocus(false);
+        autoEditButton.setWantsKeyboardFocus(false);
+        autoSelectButton.setTooltip("Select a time window, then click volume, pan or send sliders");
+        autoSelectButton.onClick = [this] {
+            setAutoSelect(!autoSelecting);
+            updateControls();
+        };
+        autoEditButton.onClick = [this] {
+            autoEditing = !autoEditing && autoSelecting && !automationSelection.empty() && validAutomationWindow();
+            updateControls();
+        };
+        for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorSends[0], &inspectorSends[1] })
+            slider->picker.toggle = [this, slider] {
+                if (auto destination = inspectorDestinationFor(*slider))
+                    toggleAutomation(*destination);
+            };
         autoReadButton.setWantsKeyboardFocus(false);
         autoReadButton.setTooltip("Read mixer automation during playback, recording and export");
         autoReadButton.onClick = [this] {
@@ -592,9 +614,12 @@
         mixerTimeline.setBounds(bounds.removeFromTop(timelineHeight));
         auto commands = bounds.removeFromTop(24).reduced(1);
         autoReadButton.setBounds(commands.removeFromLeft(88));
+        autoSelectButton.setBounds(commands.removeFromLeft(110));
+        autoEditButton.setBounds(commands.removeFromLeft(100));
         mixerAutomation.setBounds(commands);
         bounds.removeFromTop(5);
         mixerViewport.setBounds(bounds);
+        automationEditor.setBounds(bounds);
         mixerTracks.setSize(static_cast<int>(mixerStrips.size()) * MixerStrip::width,
                             ju::jmax(0, bounds.getHeight() - mixerViewport.getScrollBarThickness()));
         int x = 0;
@@ -669,7 +694,8 @@
         return std::nullopt;
     }
 
-    void refreshAutomationDot(ju::Slider& slider, const MixerTarget& target, MixerStrip::Parameter parameter) const
+    template<typename Slider>
+    void refreshAutomationDot(Slider& slider, const MixerTarget& target, MixerStrip::Parameter parameter) const
     {
         std::optional<double> value;
         if (edit && mixerAutomation::reading(*edit, paused))
@@ -677,6 +703,15 @@
                 control && control->hasAutomationPoints() && !control->getCurve().bypass.get())
                 value = mixerDisplayValue(parameter, control->getCurrentValue());
         EffectParameterStyle::setAutomationDot(slider, value);
+        const bool picking = autoSelecting && !autoEditing && mixerAutomationParameter(target, parameter);
+        bool selected = false;
+        if (picking)
+        {
+            const MixerChannel channel = target.fxBus || !target.track ? MixerChannel(inspectorBus)
+                                                                        : MixerChannel(target.track->itemID);
+            selected = automationContains({ channel, parameter });
+        }
+        slider.setPicker(picking, selected);
     }
 
     struct EnvelopeGesture
@@ -1136,7 +1171,7 @@
     bool mixerDrumsExpanded = false;
     MixerViewport mixerViewport;
     MixerOverview mixerTimeline { *this };
-    ju::Label mixerAutomation { "Automation lane area", "Automation" };
+    ju::Label mixerAutomation { "Automation selection", "" };
     ju::TextButton autoReadButton { "Auto ON" };
     ju::TextButton autoRecButton { "AUTO REC" };
     EffectParameterStyle mixerParameterStyle { true };

@@ -7738,6 +7738,7 @@ private:
         markerRow.cancel();
         trackHeightOverrides.clear();
         finishMixerGesture();
+        setAutoSelect(false);
         mixerStrips.clear();
         mixerDrumsExpanded = false;
         layoutMixer();
@@ -10381,6 +10382,7 @@ private:
         recordButton->setToggleState(recordActive(), ju::dontSendNotification);
         inspectorButton->setToggleState(inspectorVisible(), ju::dontSendNotification);
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
+        refreshAutomationWorkspace();
         const bool autoOn = !edit || mixerAutomation::enabled(*edit);
         autoReadButton.setEnabled(edit && !edit->isRendering());
         autoReadButton.setToggleState(autoOn, ju::dontSendNotification);

@@ -68,7 +68,14 @@ public:
         if (high - low < 12.0f)
             return;
         const auto handle = ju::jlimit(low + 1.0f, high - 11.0f, position - 5.0f);
-        g.setColour(ju::Colours::white.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.45f));
+        const ju::Colour automationColour(0xffffb329);
+        auto thumb = ju::Colours::white;
+        if (slider.getProperties().contains("automationSelected"))
+        {
+            const float phase = static_cast<float>(ju::Time::getMillisecondCounter() % 1200) / 1200.0f;
+            thumb = automationColour.withAlpha(0.68f + 0.32f * std::cos(ju::MathConstants<float>::twoPi * phase));
+        }
+        g.setColour(thumb.withMultipliedAlpha(slider.isEnabled() ? 1.0f : 0.45f));
         if (filledThumb)
             g.fillRoundedRectangle(run(handle, 10.0f, 3.0f), 2.0f);
         else
@@ -81,7 +88,7 @@ public:
             const auto dot = run(centre - 5.0f, 10.0f, 0).withSizeKeepingCentre(10.0f, 10.0f);
             g.setColour(ju::Colour(0xff161d23));
             g.fillEllipse(dot);
-            g.setColour(ju::Colour(0xffffb329));
+            g.setColour(automationColour);
             g.fillEllipse(dot.reduced(1.5f));
         }
     }

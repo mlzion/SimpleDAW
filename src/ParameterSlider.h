@@ -2,9 +2,52 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 
+// Cover the entire control (including editable labels) so a selection click
+// never starts a slider gesture or reaches the double-click reset handler.
+class SelectableSlider : public ju::Slider
+{
+public:
+    void setPicker(bool active, bool selected)
+    {
+        if (active && !picker.isVisible())
+        {
+            addAndMakeVisible(picker);
+            picker.setBounds(getLocalBounds());
+            picker.toFront(false);
+        }
+        else if (!active)
+            picker.setVisible(false);
+        if (selected)
+        {
+            getProperties().set("automationSelected", true);
+            repaint();
+        }
+        else if (getProperties().remove("automationSelected"))
+        {
+            repaint();
+        }
+    }
+
+    struct Picker final : ju::Component
+    {
+        Picker() { setMouseClickGrabsKeyboardFocus(false); }
+        void parentSizeChanged() override
+        {
+            if (auto* parent = getParentComponent())
+                setBounds(parent->getLocalBounds());
+        }
+        std::function<void()> toggle;
+        void mouseDown(const ju::MouseEvent& event) override
+        {
+            if (isEnabled() && event.mods.isLeftButtonDown() && toggle)
+                toggle();
+        }
+    } picker;
+};
+
 // Track clicks must wait for double-click arbitration. A drag still starts as
 // soon as the pointer crosses the movement threshold.
-class ParameterSlider final : public ju::Slider, private ju::Timer
+class ParameterSlider final : public SelectableSlider, private ju::Timer
 {
 public:
     ParameterSlider() { setScrollWheelEnabled(false); }
@@ -20,6 +63,13 @@ public:
             return true;
         }
         return ju::Slider::keyPressed(key);
+    }
+
+    void setPicker(bool active, bool selected)
+    {
+        if (active)
+            cancelClick();
+        SelectableSlider::setPicker(active, selected);
     }
 
     enum class Scale { linear, logarithmic, bipolar };

@@ -64,7 +64,31 @@
         const auto dot = [](ju::Slider& slider) {
             return static_cast<double>(slider.getProperties().getWithDefault("automationDot", -999.0));
         };
+        gui.timeSelection.reset();
+        gui.setAutoSelect(true);
+        if (gui.autoSelecting)
+            return fail("automation selection requires a window");
         gui.timeSelection = te::TimeRange(seconds(2), seconds(4));
+        gui.setAutoSelect(true);
+        const Strip::Destination empty { id, Strip::balance };
+        const Strip::Destination missing { te::EditItemID{}, Strip::gain };
+        gui.toggleAutomation(empty);
+        gui.toggleAutomation(pan);
+        gui.toggleAutomation({ id, Strip::lowEQ });
+        gui.toggleAutomation({ InspectorBus::master, Strip::fx1Send });
+        gui.toggleAutomation(missing);
+        if (gui.automationSelection.size() != 2 || !gui.automationContains(empty)
+            || !gui.automationContains(pan) || gui.mixerAutomationParameter(empty)->hasAutomationPoints())
+            return fail("temporary track and bus filter excludes unsupported destinations");
+        gui.toggleAutomation(empty);
+        gui.automationSelection.push_back(missing);
+        gui.displayedAutomation = missing;
+        gui.reconcileAutomation();
+        if (gui.automationSelection.size() != 1 || gui.displayedAutomation != pan)
+            return fail("toggle and recover from unavailable destination");
+        gui.setAutoSelect(false);
+        if (!gui.automationSelection.empty() || gui.displayedAutomation || !near(point(pan, 0), 75))
+            return fail("clearing selection preserves native data");
         gui.selectMixerTrack(id, false);
         gui.selectMixerTrack(peer, true);
         if (dot(strip.volume) != -999)
