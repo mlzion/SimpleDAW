@@ -12,7 +12,14 @@ inline void follow(te::AutomatableParameter& parameter, bool reading, te::TimePo
 {
     auto& curve = parameter.getCurve();
     if (parameter.hasAutomationPoints())
+    {
+        // Tracktion opts default track faders into beat remapping. Mixer
+        // envelopes stay at absolute seconds, including on reopened tracks.
+        auto& remap = parameter.automatableEditElement.remapOnTempoChange;
+        if (remap.get())
+            remap.setValue(false, nullptr);
         curve.bypass = !reading;
+    }
     parameter.updateToFollowCurve(head);
 
     // Following a curve writes the attached property asynchronously. Synchronise
