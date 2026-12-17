@@ -145,7 +145,8 @@
 
     double scanDiagnosticStart = 0, soundFontDiagnosticStart = 0, nextEngineSample = 0;
     int lastXruns = -1;
-    DiagnosticRecorder diagnostics;
+    // Read-only project queries can emit timings through the synchronized recorder.
+    mutable DiagnosticRecorder diagnostics;
     std::unique_ptr<DiagnosticsWindow> diagnosticsWindow;
 
 public:
