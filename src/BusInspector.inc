@@ -74,7 +74,8 @@
         if (isBusEffectsEditor())
             closeEffectsEditor();
         inspectorBus = bus;
-        inspectorEffectID = {};
+        actionSelection.requestedArea = EditingArea::inspector;
+        actionSelection.effects.clear();
         resized();
         updateControls();
     }

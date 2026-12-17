@@ -97,7 +97,7 @@
                    "Master EQ and effects precede the protected mute gate"))
             return false;
 
-        gui.inspectorEffectID = masterEffects.front()->itemID;
+        gui.actionSelection.effects = { masterEffects.front()->itemID };
         gui.editInspectorEffect(2);
         if (!check(!masterEffects.front()->isEnabled(), "Master insert bypass uses the native effect state"))
             return false;
