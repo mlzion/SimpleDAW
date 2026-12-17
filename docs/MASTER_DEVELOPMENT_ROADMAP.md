@@ -17,6 +17,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.30.0 | MIDI Recording and Takes | B0–B3 and Z1 accepted; merged via PR #64 |
 | v0.31.0 | Drum Mixer Expansion | Owner accepted 33/33; merged via PR #65 (`5bf76b86`) |
 | v0.32.0 | Mixer Automation Foundation | Merged via PR #66 (`f3bf8063`); B5 owner 18/18 PASS, Level 2 4/4 PASS; [acceptance](acceptance/v0.32.0-MA1.md), [design](Automation-Design.md), [plan](v0.32.0-MA1-Implementation-Plan.md) |
+| v0.33.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor | Selected; technical audit before implementation |
 
 ## Recording scope split — owner approved 2026-12-13
 
@@ -29,10 +30,8 @@ Outstanding cleanup: [Z register](Z-register.md). Z-010 icon refinement and Z-01
 
 | Placeholder | Scope |
 | --- | --- |
-| v0.50.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor; audit before implementation |
-| v0.51.0 | SoundFont and drum sample resources |
+| v0.51.0 | SoundFont and drum sample resources; remaining Drum Master V2 — review live recording and SF2 integration; mixer expansion delivered in v0.31.0; combines former v0.51.0 and v0.54.0 |
 | v0.52.0 | Track management and parent/child routing |
-| v0.54.0 | Remaining Drum Master V2 — review live recording and SF2 integration; mixer expansion delivered in v0.31.0 |
 | v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
 | v0.58.0 | Advanced automation and LFO — deferred UAT integration and copy/paste qualification, other extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
 | v0.59.0 | Finished song export |
