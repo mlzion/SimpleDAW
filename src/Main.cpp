@@ -619,26 +619,43 @@ private:
         return true;
     }
 
-    ju::ValueTree comparableProjectState() const
+    static ju::ValueTree projectProperties(const ju::ValueTree& state)
     {
-        auto state = edit->state.createCopy();
-        const auto transport = state.getChildWithName(te::IDs::TRANSPORT);
-        if (transport.isValid())
-            state.removeChild(transport, nullptr);
+        ju::ValueTree properties(state.getType());
+        properties.copyPropertiesFrom(state, nullptr);
         for (const auto& property : { te::IDs::lastSignificantChange, te::IDs::modifiedBy, te::IDs::appVersion })
-            state.removeProperty(property, nullptr);
-        return state;
+            properties.removeProperty(property, nullptr);
+        return properties;
+    }
+
+    bool differsFromCheckpoint() const
+    {
+        // Compare live subtrees in place. Only the save checkpoint needs a deep copy.
+        const auto& live = edit->state;
+        if (!savedProjectState.isValid() || !projectProperties(live).isEquivalentTo(projectProperties(savedProjectState)))
+            return true;
+        int index = 0;
+        for (auto child : live)
+        {
+            if (child.hasType(te::IDs::TRANSPORT))
+                continue;
+            if (index >= savedProjectState.getNumChildren() || !child.isEquivalentTo(savedProjectState.getChild(index++)))
+                return true;
+        }
+        return index != savedProjectState.getNumChildren();
     }
 
     bool hasProjectChanges()
     {
         edit->getUndoManager().dispatchPendingMessages();
-        return !comparableProjectState().isEquivalentTo(savedProjectState);
+        return differsFromCheckpoint();
     }
 
     void setSavedProjectCheckpoint()
     {
-        savedProjectState = comparableProjectState();
+        savedProjectState = edit->state.createCopy();
+        if (const auto transport = savedProjectState.getChildWithName(te::IDs::TRANSPORT); transport.isValid())
+            savedProjectState.removeChild(transport, nullptr);
         projectTitleRevision = {};
         updateProjectTitle(true);
     }
@@ -648,11 +665,12 @@ private:
         auto* window = findParentComponentOfClass<ju::DocumentWindow>();
         if (!edit || !window)
             return;
-        edit->getUndoManager().dispatchPendingMessages();
+        if (force)
+            edit->getUndoManager().dispatchPendingMessages();
         const auto revision = edit->getTimeOfLastChange();
         if (!force && revision == projectTitleRevision)
             return;
-        const auto dirty = hasProjectChanges();
+        const auto dirty = differsFromCheckpoint();
         projectTitleRevision = edit->getTimeOfLastChange();
         const auto title = ju::String(applicationTitle) + " - " + projectFile.getFileName() + (dirty ? "*" : "");
         if (window->getName() != title)

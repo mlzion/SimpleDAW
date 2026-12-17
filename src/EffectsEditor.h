@@ -176,7 +176,7 @@ public:
         return true;
     }
 
-    static bool applyHistory(te::Edit& project, bool redo)
+    static bool applyHistory(te::Edit& project, bool redo, bool* pluginListChanged = nullptr)
     {
         struct ChangedProperties final : ju::ValueTree::Listener
         {
@@ -186,6 +186,16 @@ public:
                     changes.emplace_back(tree, property);
             }
 
+            void valueTreeChildAdded(ju::ValueTree&, ju::ValueTree& child) override
+            {
+                changedList |= child.hasType(te::IDs::PLUGIN);
+            }
+            void valueTreeChildRemoved(ju::ValueTree&, ju::ValueTree& child, int) override
+            {
+                changedList |= child.hasType(te::IDs::PLUGIN);
+            }
+
+            bool changedList = false;
             std::vector<std::pair<ju::ValueTree, ju::Identifier>> changes;
         } observed;
 
@@ -199,9 +209,13 @@ public:
 
         // Tracktion restores the attached ValueTree property on undo. Its parameter listener
         // deliberately leaves the explicit value alone because normal changes may be from automation.
+        if (pluginListChanged)
+            *pluginListChanged = observed.changedList;
+        te::Plugin::Ptr plugin;
         for (auto& [state, property] : observed.changes)
         {
-            auto plugin = te::findPluginForState(project, state);
+            if (!plugin || plugin->state != state)
+                plugin = te::findPluginForState(project, state);
             const auto* definitions = plugin ? parameterDefinitions(*plugin) : nullptr;
             ju::String parameterID;
             if (definitions)

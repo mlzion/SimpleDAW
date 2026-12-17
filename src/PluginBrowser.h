@@ -64,24 +64,35 @@ inline int saveInventory(ju::PropertySet& settings, const ju::KnownPluginList& f
 inline void appendInventory(std::vector<Entry>& entries, const ju::PropertySet& settings,
                             const ju::KnownPluginList& fallback, const ju::File& root)
 {
-    ju::KnownPluginList saved;
-    auto xml = settings.getXmlValue("pluginInventory");
-    if (xml)
-        saved.recreateFromXml(*xml);
     std::set<ju::String> seen;
-    for (auto d : (xml ? saved : fallback).getTypes())
+    const auto append = [&](ju::PluginDescription d)
     {
         // JUCE's moduleinfo.json fast path leaves both counts unknown.
         const bool known = d.numInputChannels || d.numOutputChannels;
         if (d.pluginFormatName != "VST3" || (known && (d.numOutputChannels <= 0
             || (!d.isInstrument && d.numInputChannels <= 0))))
-            continue;
+            return;
         if (!ju::File::isAbsolutePath(d.fileOrIdentifier))
             d.fileOrIdentifier = root.getChildFile(d.fileOrIdentifier).getFullPathName();
         const auto key = identity(d);
         if (seen.insert(key).second)
             entries.push_back({key, d.name, d.category.isEmpty() ? "Uncategorized" : d.category, 0, d.isInstrument, d});
+    };
+
+    // The snapshot has already been deduplicated. Rebuilding a temporary
+    // KnownPluginList would compare each new entry against every earlier one.
+    if (auto xml = settings.getXmlValue("pluginInventory"))
+    {
+        for (auto* element : xml->getChildIterator())
+        {
+            ju::PluginDescription d;
+            if (d.loadFromXml(*element))
+                append(d);
+        }
     }
+    else
+        for (const auto& d : fallback.getTypes())
+            append(d);
 }
 
 // Tracktion owns the persisted KnownPluginList and installs its child-process scanner.
@@ -179,6 +190,7 @@ public:
     Browser(te::PluginManager& manager, ju::PropertiesFile& properties)
         : plugins(manager), settings(properties)
     {
+        setOpaque(true);
         for (ju::Component* child : std::initializer_list<ju::Component*> {
                 &title, &close, &search, &format, &category, &favourites, &hidden, &rows,
                 &apply, &star, &hide, &assignment, &assign, &scan, &paths, &status, &empty })
@@ -228,6 +240,14 @@ public:
         resized();
     }
 
+    void visibilityChanged() override
+    {
+        // All workspace exits (including editor switches) cancel discovery.
+        // Let the timer reap the worker once Tracktion finishes the current request.
+        if (!isVisible() && worker && !cancelled)
+            cancelScan();
+    }
+
     void destination(ju::String name, bool available)
     {
         title.setText(ju::String(mode == Mode::effects ? "Effects" : mode == Mode::instrument
@@ -272,7 +292,27 @@ private:
         rows.deselectAllRows();
         visible.clear();
         entries = builtins;
-        appendInventory(entries, settings, plugins.knownPluginList, root());
+        const auto directory = root();
+        if (inventoryRoot != directory)
+        {
+            inventory.clear();
+            appendInventory(inventory, settings, plugins.knownPluginList, directory);
+            // Register relocated bundles once, outside the insertion path. Tracktion
+            // resolves the plugin state against its list by class and filename.
+            std::set<std::pair<int, ju::String>> registered;
+            for (const auto& d : plugins.knownPluginList.getTypes())
+                if (d.pluginFormatName == "VST3")
+                    registered.emplace(d.uniqueId, d.fileOrIdentifier);
+            for (const auto& item : inventory)
+            {
+                const auto& d = item.description;
+                if (!registered.contains({ d.uniqueId, d.fileOrIdentifier })
+                    && ju::File(d.fileOrIdentifier).isAChildOf(directory))
+                    plugins.knownPluginList.addType(d);
+            }
+            inventoryRoot = directory;
+        }
+        entries.insert(entries.end(), inventory.begin(), inventory.end());
         const auto previous = category.getText();
         ju::StringArray groups;
         for (auto& item : entries)
@@ -292,9 +332,11 @@ private:
     {
         rows.deselectAllRows();
         visible.clear();
+        const auto type = format.getText();
+        const auto group = category.getSelectedId() == 1 ? ju::String() : category.getText();
+        const auto query = search.getText().trim();
         for (auto& item : entries)
-            if (item.matches(mode, format.getText(), category.getSelectedId() == 1 ? ju::String() : category.getText(),
-                             search.getText(), favourites.getToggleState(), hidden.getToggleState()))
+            if (item.matches(mode, type, group, query, favourites.getToggleState(), hidden.getToggleState()))
                 visible.push_back(&item);
         empty.setText(format.getSelectedId() >= 4 ? "Hosting unavailable for this format" : "No matching plugins",
                       ju::dontSendNotification);
@@ -384,15 +426,17 @@ private:
                        ju::dontSendNotification);
     }
 
+    void cancelScan()
+    {
+        cancelled = true;
+        worker->cancel();
+        scan.setEnabled(false);
+    }
+
     void scanPlugins()
     {
         if (worker)
-        {
-            cancelled = true;
-            worker->cancel();
-            scan.setEnabled(false);
-            return;
-        }
+            return cancelScan();
         ju::FileSearchPath locations(settings.getValue("extraVST3"));
         scanRoot = root();
         locations.add(scanRoot.getChildFile("Plugins/VST3"));
@@ -423,6 +467,7 @@ private:
             result = "Resource root changed. Rescan plugins.";
         else if (!cancelled)
         {
+            inventoryRoot = ju::File{};
             const auto count = saveInventory(settings, worker->found, scanRoot);
             result = ju::String(count) + " found, " + ju::String(worker->failures.size()) + " failed";
             if (!settings.saveIfNeeded())
@@ -442,7 +487,8 @@ private:
     te::PluginManager& plugins;
     ju::PropertiesFile& settings;
     std::unique_ptr<Scan> worker;
-    ju::File scanRoot;
+    ju::File scanRoot, inventoryRoot;
+    std::vector<Entry> inventory;
     bool cancelled = false, ready = false;
     std::vector<Entry> entries;
     std::vector<Entry*> visible;

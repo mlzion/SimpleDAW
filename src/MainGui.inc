@@ -3484,6 +3484,57 @@ public:
         return true;
     }
 
+    static bool testDrumLaneEffects(te::Engine& engine, const ju::File& dir)
+    {
+        const auto file = dir.getChildFile("lane.tracktionedit");
+        MainGui gui(engine, dir.getChildFile("lane.settings"));
+        auto project = te::createEmptyEdit(engine, file);
+        auto* master = drumMaster::provision(*project, true);
+        if (!master)
+            return false;
+        gui.setProject(std::move(project), file);
+        auto* lane = gui.trackAt(1);
+        auto* other = gui.trackAt(2);
+        if (!lane || !other || !drumMaster::isLane(*lane) || !drumMaster::isLane(*other))
+            return false;
+        auto* sampler = drumMaster::sampler(*lane);
+        auto* fader = audioRouting::fader(*lane);
+        gui.selectTrack(2);
+        gui.openBrowser(pluginBrowser::Mode::effects);
+        gui.selectTrack(1);
+        if (!sampler || !fader || gui.inspectorChannelTrack() != lane || !gui.effectButtons.front()->isEnabled()
+            || !gui.browserDestination(false) || gui.browserDestination(true))
+            return false;
+        const auto add = [&](int choice) {
+            for (const auto& item : gui.browser.builtins)
+                if (!item.instrument && item.native == choice)
+                {
+                    gui.applyBrowserEntry(item);
+                    return;
+                }
+        };
+        add(1);
+        add(2);
+        auto effects = audioInserts(lane);
+        if (effects.size() != 2 || !gui.browser.isVisible() || !audioInserts(other).empty()
+            || !audioInserts(master).empty() || lane->pluginList.indexOf(sampler) >= lane->pluginList.indexOf(effects[0])
+            || lane->pluginList.indexOf(effects[1]) >= lane->pluginList.indexOf(fader))
+            return false;
+        const auto first = effects[0]->itemID, second = effects[1]->itemID;
+        gui.actionSelection.requestedArea = EditingArea::inspector;
+        gui.actionSelection.effects = { first, second };
+        gui.dispatchAction(UniversalAction::remove);
+        if (!audioInserts(lane).empty() || drumMaster::sampler(*lane) != sampler || audioRouting::fader(*lane) != fader)
+            return false;
+        gui.useHistory(false);
+        effects = audioInserts(lane);
+        if (effects.size() != 2 || effects[0]->itemID != first || effects[1]->itemID != second)
+            return false;
+        gui.useHistory(true);
+        return audioInserts(lane).empty() && drumMaster::sampler(*lane) == sampler
+            && audioRouting::fader(*lane) == fader && gui.browser.isVisible();
+    }
+
     static bool testInspectorEffects(te::Engine& engine)
     {
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -3491,6 +3542,8 @@ public:
         if (dir.createDirectory().failed())
             return false;
         const ju::ScopeGuard cleanup { [&] { dir.deleteRecursively(); } };
+        if (!testDrumLaneEffects(engine, dir))
+            return false;
         const auto project = dir.getChildFile("effects.tracktionedit");
         MainGui gui(engine, dir.getChildFile("gui.settings"));
         gui.setProject(te::createEmptyEdit(engine, project), project);
@@ -5413,10 +5466,31 @@ private:
         menu.showMenuAsync(ju::PopupMenu::Options().withTargetComponent(&historySummary));
     }
 
+    // Optional message-thread timings. Excludes later graph work and deferred destruction.
+    struct EffectTiming
+    {
+        explicit EffectTiming(const char* operation) : label(operation)
+        {
+            static const bool enabled = ju::SystemStats::getEnvironmentVariable("SIMPLEDAW_EFFECT_TIMING", {}) == "1";
+            if (enabled && label)
+                start = ju::Time::getMillisecondCounterHiRes();
+        }
+
+        ~EffectTiming()
+        {
+            if (start)
+                std::fprintf(stderr, "SimpleDAW %s: %.3f ms\n", label, ju::Time::getMillisecondCounterHiRes() - *start);
+        }
+
+        const char* label;
+        std::optional<double> start;
+    };
+
     void useHistory(bool redoAction)
     {
         if (!canUseHistory(redoAction))
             return;
+        const EffectTiming timing(redoAction ? "Redo" : "Undo");
         automationEditor.resetSelection();
         if (autoEditing && edit->getTransport().isPlaying())
         {
@@ -5434,7 +5508,8 @@ private:
         // the property change used by applyHistory to refresh explicit values.
         if (paused)
             mixerAutomation::followTransport(*edit, false, {});
-        const bool applied = EffectsEditor::applyHistory(*edit, redoAction);
+        bool pluginListChanged = false;
+        const bool applied = EffectsEditor::applyHistory(*edit, redoAction, &pluginListChanged);
         if (applied || paused)
             mixerAutomation::followTransport(*edit, paused, edit->getTransport().getPosition(), applied);
         if (applied)
@@ -5456,7 +5531,9 @@ private:
                 track->soundFontDisplay->controlsChanged.store(false, std::memory_order_release);
             }
 #endif
-            edit->restartPlayback();
+            // Tracktion's Edit tree watcher already requested a restart for insert/remove.
+            if (!pluginListChanged)
+                edit->restartPlayback();
         }
         updateControls();
     }
@@ -7673,7 +7750,6 @@ private:
             }
         history.beginNewTransaction();
         edit->markAsChanged();
-        edit->restartPlayback();
         updateControls();
     }
 
@@ -7799,6 +7875,8 @@ private:
     {
         if (!mixerLive() || (action != 2 && !editingStopped()))
             return;
+        const EffectTiming timing(action == 0 ? (insertChoice == 8 ? "Paste effects" : "Native effect add")
+                                               : action == 1 ? "Effect delete" : nullptr);
         auto* list = inspectorChannelPlugins();
         if (!list)
             return;
@@ -7871,16 +7949,22 @@ private:
             }
             if (action != 1 || !canRemoveEffects(effects) || (track && track->isFrozen(te::Track::anyFreeze)))
                 return;
-            undo.beginNewTransaction("Remove effects");
-            const auto removing = ids;
+            std::vector<te::Plugin::Ptr> removing;
             for (auto* plugin : effects)
-                if (removing.contains(plugin->itemID))
-                    plugin->deleteFromParent();
+                if (ids.contains(plugin->itemID))
+                    removing.emplace_back(plugin);
+            // Capture pending VST state before the removal transaction, so undo
+            // restores it even after Tracktion evicts the detached instance.
+            for (const auto& plugin : removing)
+                if (dynamic_cast<te::ExternalPlugin*>(plugin.get()))
+                    edit->flushPluginStateIfNeeded(*plugin);
+            undo.beginNewTransaction("Remove effects");
+            for (const auto& plugin : removing)
+                plugin->deleteFromParent();
             actionSelection.effects.clear();
         }
         undo.beginNewTransaction();
         edit->markAsChanged();
-        edit->restartPlayback();
         updateControls();
     }
 
@@ -9555,11 +9639,13 @@ private:
             return;
         }
 
-        const auto start = te::TimePosition::fromSeconds(viewStart);
-        const auto end = te::TimePosition::fromSeconds(viewStart + visibleSeconds());
-        const auto firstBar = edit->tempoSequence.toBarsAndBeats(start).bars;
-        const auto lastBar = edit->tempoSequence.toBarsAndBeats(end).bars;
+        const bool timelineVisible = g.clipRegionIntersects(area.withTrimmedLeft(timelineLeft()));
+        if (timelineVisible)
         {
+            const auto start = te::TimePosition::fromSeconds(viewStart);
+            const auto end = te::TimePosition::fromSeconds(viewStart + visibleSeconds());
+            const auto firstBar = edit->tempoSequence.toBarsAndBeats(start).bars;
+            const auto lastBar = edit->tempoSequence.toBarsAndBeats(end).bars;
             const ju::Graphics::ScopedSaveState state(g);
             g.reduceClipRegion(area.withTrimmedLeft(timelineLeft()));
             g.setFont(ju::FontOptions(13.0f));
@@ -9599,6 +9685,12 @@ private:
             auto& track = *tracks[row];
             const auto colour = track.getColour().isTransparent() ? palette(row) : track.getColour();
             paintTrack(g, track, row, y, colour);
+            if (!timelineVisible)
+            {
+                g.setColour(ju::Colour(0xff353535));
+                g.drawHorizontalLine(y + rowHeight(row) - 1, 0, static_cast<float>(width));
+                continue;
+            }
             if (drumMaster::isLane(track))
                 paintDrumLane(g, track, y, rowHeight(row), colour);
             te::Clip* front = nullptr;
@@ -9647,6 +9739,8 @@ private:
             g.setColour(ju::Colour(0xff353535));
             g.drawHorizontalLine(y + rowHeight(row) - 1, 0, static_cast<float>(width));
         }
+        if (!timelineVisible)
+            return;
         const ju::Graphics::ScopedSaveState state(g);
         g.reduceClipRegion(area.withTrimmedLeft(timelineLeft()));
         if (const auto& range = displayedWindow())
@@ -10618,11 +10712,12 @@ private:
         if (!edit)
             return;
         te::EditItemID armed;
+        const auto& inputs = edit->getAllInputDevices();
         for (auto* track : te::getAudioTracks(*edit))
         {
             if (trackType(*track) != TrackType::midi || drumMaster::isDrum(*track))
                 continue;
-            for (auto* input : edit->getAllInputDevices())
+            for (auto* input : inputs)
             {
                 if (isHybridMidiInput(input->getInputDevice()) && isArmed(*input, track->itemID))
                 {
@@ -10645,7 +10740,7 @@ private:
             edit->getTransport().ensureContextAllocated();
     }
 
-    void updateControls()
+    void updateControls(bool periodic = false)
     {
         updateLiveMidiTarget();
         if (effectsEditor.isOpen() && !effectsEditor.refresh())
@@ -10918,18 +11013,26 @@ private:
         EffectsEditor::updateBypassIndicator(eqBypass, eq && !eq->isEnabled());
         inspectorEffects.setVisible(channelList != nullptr);
         for (auto* button : effectButtons)
-        {
             button->setVisible(channelList != nullptr);
-            button->setEnabled(canEditInspector);
+        size_t effectCount = 0;
+        if (!channelList)
+        {
+            if (!inspectorEffectsModel.rows.empty())
+            {
+                inspectorEffectsModel.rows.clear();
+                inspectorEffects.updateContent();
+            }
         }
-        if (channelList)
+        else
         {
             const auto effects = inspectorEffectsList();
+            effectCount = effects.size();
             auto& ids = actionSelection.effects;
             std::erase_if(ids, [&](auto id) {
                 return std::none_of(effects.begin(), effects.end(), [id](auto* p) { return p->itemID == id; });
             });
-            inspectorEffects.updateContent();
+            if (inspectorEffectsModel.rows.size() != effects.size())
+                inspectorEffects.updateContent();
             inspectorEffectsModel.syncAppearance(effects);
             ju::SparseSet<int> rows;
             te::Plugin* selected = nullptr;
@@ -11011,7 +11114,7 @@ private:
             const auto destination = channelTrack ? channelTrack->getName()
                 : ju::String(channelList ? "Master" : "No destination");
             browser.destination(destination, browserDestination(browser.mode == pluginBrowser::Mode::instrument)
-                && (browser.mode != pluginBrowser::Mode::effects || inspectorEffectsList().size() < 8));
+                && (browser.mode != pluginBrowser::Mode::effects || effectCount < 8));
         }
         inspectorButtons[0]->setEnabled(editingStopped() && channelList);
         inspectorButtons[1]->setEnabled(editingStopped() && (busMode ? channelList && busSettings.has_value()
@@ -11030,7 +11133,10 @@ private:
             }
         }
 
-        updateProjectTitle();
+        // Let grouped edits and pending undo notifications settle before comparing
+        // against the checkpoint. Save and close still check synchronously.
+        if (periodic)
+            updateProjectTitle();
         historySummary.setButtonText(edit && edit->getUndoManager().canUndo()
                 ? historyDescription(edit->getUndoManager().getUndoDescription()) : ju::String("Nothing to undo"));
         undoButton->setEnabled(canUseHistory(false));
@@ -11065,17 +11171,37 @@ private:
                 + "." + ju::String(static_cast<int>(bars.getFractionalBeats().inBeats() * 100)).paddedLeft('0', 2)
                 + "   |   " + elapsed(point.inSeconds(), true), ju::dontSendNotification);
             if (!tempo.hasKeyboardFocus(true))
-                tempo.setText("BPM " + ju::String(edit->tempoSequence.getTempoAt(editCursor).getBpm(), 1), false);
+            {
+                auto text = "BPM " + ju::String(edit->tempoSequence.getTempoAt(editCursor).getBpm(), 1);
+                if (tempo.getText() != text)
+                    tempo.setText(text, false);
+            }
             signature.setText(edit->tempoSequence.getTimeSigAt(editCursor).getStringTimeSig(), ju::dontSendNotification);
         }
         else
         {
             position.setText("1.1.00   |   0:00.000", ju::dontSendNotification);
-            tempo.setText("BPM", false);
+            if (tempo.getText() != "BPM")
+                tempo.setText("BPM", false);
             signature.setText("4/4", ju::dontSendNotification);
         }
-        refreshMixer();
-        arrangement.repaint();
+        if (!periodic || panels.mixerOpen)
+            refreshMixer();
+
+        // Keep meters and track pulses live without walking every waveform on
+        // idle ticks. Thumbnail changes repaint directly. Periodically recheck
+        // external media even if the project itself hasn't changed.
+        const auto now = ju::Time::getMillisecondCounterHiRes();
+        if (!periodic || (edit && (playing || paused || countInPending() || dragPreview
+            || !actionSelection.clips.empty() || edit->getTimeOfLastChange() != paintedRevision
+            || now - lastMediaRefresh >= 1000.0)))
+        {
+            lastMediaRefresh = now;
+            paintedRevision = edit ? edit->getTimeOfLastChange() : ju::Time{};
+            arrangement.repaint();
+        }
+        else if (edit && !panels.mixerOpen)
+            arrangement.repaint(0, rulerHeight, headerWidth, arrangement.getHeight());
     }
 
     void timerCallback() override
@@ -11108,20 +11234,26 @@ private:
             if (transport.isPlaying() && !countInPending())
                 reveal(transport.getPosition());
             pollMeters();
-            std::erase_if(arrangement.waves, [this](const auto& entry) {
-                return !te::findClipForID(*edit, entry.first);
-            });
+            const auto revision = edit->getTimeOfLastChange();
+            if (revision != waveformRevision)
+            {
+                waveformRevision = revision;
+                std::erase_if(arrangement.waves, [this](const auto& entry) {
+                    return !te::findClipForID(*edit, entry.first);
+                });
+            }
         }
         serviceVmi();
         updateTuner();
-        updateControls();
+        updateControls(true);
     }
 
     te::Engine& engine;
     std::unique_ptr<te::Edit> edit;
     ju::File projectFile;
     ju::ValueTree savedProjectState;
-    ju::Time projectTitleRevision;
+    ju::Time projectTitleRevision, paintedRevision, waveformRevision;
+    double lastMediaRefresh = 0;
     ju::PropertiesFile settings;
     PanelState panels;
     ju::Component::SafePointer<ju::Component> shortcutHost;

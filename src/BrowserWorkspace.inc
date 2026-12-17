@@ -68,7 +68,7 @@
         if (!editingStopped() || !inspectorChannelPlugins() || !inspectorVisible())
             return false;
         auto* track = inspectorChannelTrack();
-        if (track && (track->isFrozen(te::Track::anyFreeze) || drumMaster::isLane(*track)))
+        if (track && track->isFrozen(te::Track::anyFreeze))
             return false;
         return !instrument || (!panels.mixerOpen && track && !drumMaster::isDrum(*track)
                                && trackType(*track) == TrackType::midi);
@@ -76,6 +76,7 @@
 
     te::Plugin::Ptr loadBrowserPlugin(const ju::PluginDescription& description)
     {
+        const EffectTiming timing("VST3 initialization");
         auto plugin = edit->getPluginCache().createNewPlugin(te::ExternalPlugin::xmlTypeName, description);
         if (plugin && plugin->isSynth() == description.isInstrument)
             if (auto* processor = plugin->getWrappedAudioProcessor(); processor
@@ -100,6 +101,9 @@
         if (item.native)
             return editInspectorEffect(0, item.native);
 
+        const EffectTiming timing("VST3 effect add");
+        if (inspectorEffectsList().size() >= 8)
+            return;
         auto* list = inspectorChannelPlugins();
         auto plugin = loadBrowserPlugin(item.description);
         if (!plugin || !browserDestination(false) || inspectorChannelPlugins() != list
@@ -111,6 +115,5 @@
             return report("Could not insert " + item.name);
         undo.beginNewTransaction();
         edit->markAsChanged();
-        edit->restartPlayback();
         updateControls();
     }
