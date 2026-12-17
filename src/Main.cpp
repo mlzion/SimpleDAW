@@ -24,6 +24,7 @@
 namespace te = tracktion;
 namespace ju = juce;
 #include "WorkMonitor.h"
+#include "DiagnosticRecorder.h"
 #include "DrumMaster.h"
 #include "AudioRouting.h"
 #include "MixerAutomation.h"
@@ -260,7 +261,7 @@ bool smokeTest(te::Engine& engine)
 class DeviceSetup final : public ju::Component
 {
 public:
-    explicit DeviceSetup(ju::AudioDeviceManager& managerIn) : manager(managerIn)
+    explicit DeviceSetup(ju::AudioDeviceManager& managerIn, DiagnosticRecorder* recorder = nullptr) : manager(managerIn), diagnostics(recorder)
     {
         addAndMakeVisible(refresh);
         refresh.onClick = [this] { refreshDevices(); };
@@ -273,14 +274,14 @@ public:
         setSize(540, 600);
     }
 
-    static std::unique_ptr<ju::DialogWindow> createDialog(ju::AudioDeviceManager& manager, ju::Component* owner)
+    static std::unique_ptr<ju::DialogWindow> createDialog(ju::AudioDeviceManager& manager, ju::Component* owner, DiagnosticRecorder* recorder = nullptr)
     {
         ju::DialogWindow::LaunchOptions options;
         options.dialogTitle = "Audio and MIDI devices";
         options.dialogBackgroundColour = ju::Colours::darkgrey;
         options.componentToCentreAround = owner;
         options.useNativeTitleBar = true;
-        options.content.setOwned(new DeviceSetup(manager));
+        options.content.setOwned(new DeviceSetup(manager, recorder));
         return std::unique_ptr<ju::DialogWindow>(options.create());
     }
 
@@ -301,8 +302,11 @@ private:
     void refreshDevices()
     {
         // Scan only. The manager retains its active device and saved setup.
+        const auto start = diagnostics && diagnostics->enabled(DiagnosticRecorder::engine) ? ju::Time::getMillisecondCounterHiRes() : 0;
         for (auto* type : manager.getAvailableDeviceTypes())
             type->scanForDevices();
+        if (start != 0)
+            diagnostics->event(DiagnosticRecorder::engine, "Audio device enumeration", ju::Time::getMillisecondCounterHiRes() - start);
 
         selector.reset();
         selector = std::make_unique<ju::AudioDeviceSelectorComponent>(manager,
@@ -312,6 +316,7 @@ private:
     }
 
     ju::AudioDeviceManager& manager;
+    DiagnosticRecorder* diagnostics;
     ju::TextButton refresh { "Refresh Devices" };
 #if JUCE_WINDOWS && ! JUCE_ASIO
     ju::Label driverHelp;
@@ -505,12 +510,17 @@ class MainGui final : public ju::Component, private ju::Timer, private ju::MenuB
                       private ju::ApplicationCommandTarget, private te::TransportControl::Listener
 {
     #include "MainGui.inc"
+    #include "DiagnosticsWindow.inc"
 
 private:
     using FileAction = std::function<void(const ju::File&)>;
 
     void report(const ju::String& text)
     {
+        if (diagnostics.enabled(DiagnosticRecorder::warnings)
+            && (text.startsWithIgnoreCase("Could not") || text.startsWithIgnoreCase("Error")
+                || text.startsWithIgnoreCase("Failed") || text == noPlaybackOutputMessage))
+            diagnostics.event(DiagnosticRecorder::warnings, text);
         status.setText(text, ju::dontSendNotification);
     }
 
@@ -586,6 +596,7 @@ private:
             report(message);
             return false;
         };
+        const DiagnosticRecorder::Scope timing(diagnostics, DiagnosticRecorder::project, create ? "Create project" : "Open project");
         WorkMonitor::Operation operation(monitor, create ? "Creating project" : "Loading project");
         const auto file = create ? managedProjectFile(choice) : choice;
         if (create && file.getParentDirectory().exists())
@@ -635,7 +646,7 @@ private:
 
     bool differsFromCheckpoint() const
     {
-        const EffectTiming comparison("Dirty-state comparison");
+        const EffectTiming comparison(diagnostics, DiagnosticRecorder::project, "Dirty-state comparison");
         // Compare live subtrees in place. Only the save checkpoint needs a deep copy.
         const auto& live = edit->state;
         if (!savedProjectState.isValid() || !projectProperties(live).isEquivalentTo(projectProperties(savedProjectState)))
@@ -739,7 +750,7 @@ private:
             return;
         }
 
-        deviceSetupDialog = DeviceSetup::createDialog(engine.getDeviceManager().deviceManager, this);
+        deviceSetupDialog = DeviceSetup::createDialog(engine.getDeviceManager().deviceManager, this, &diagnostics);
         deviceSetupDialog->enterModalState(true);
     }
 
@@ -807,7 +818,7 @@ private:
                 if (edit->getTransport().isPlaying() && !isArmed(*input, trackID))
                     return report("Stop playback before assigning a new input");
                 const auto inputName = input->getInputDevice().getName();
-                if (const auto result = toggleInput(*input, *track); result.failed())
+                if (const auto result = toggleInput(*input, *track, &diagnostics); result.failed())
                     return report(result.getErrorMessage());
                 report(inputName + (isArmed(*input, trackID) ? " armed on " : " removed from ") + track->getName());
                 updateControls();
@@ -1075,7 +1086,7 @@ private:
                 mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
         } };
         const bool saved = [&] {
-            const EffectTiming serialization("Project save");
+            const EffectTiming serialization(diagnostics, DiagnosticRecorder::project, "Project save");
             return te::EditFileOperations(*edit).save(false, true, false);
         }();
         if (saved)
@@ -1283,7 +1294,7 @@ public:
             || command == "--ma1-b3-test" || command == "--ma1-b4-test"
             || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
             || command == "--vmi-application-test" || command == "--tuner-lifecycle-test"
-            || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
+            || command == "--diagnostic-recorder-test" || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
         auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
         auto behaviour = std::make_unique<SimpleDawEngineBehaviour>(testing);
 #if JUCE_LINUX
@@ -1352,6 +1363,8 @@ public:
                 passed = runDrumMasterTest(*engine) && MainGui::testDrumUi(*engine) && MainGui::testDrumPlayback(*engine);
             else if (command == "--tuner-lifecycle-test")
                 passed = MainGui::testTunerLifecycle(*engine);
+            else if (command == "--diagnostic-recorder-test")
+                passed = MainGui::testDiagnosticRecorder(*engine);
             else if (command == "--device-setup-test")
                 passed = DeviceSetup::test(*engine) && MainGui::testPlaybackOutput(*engine);
             else if (command == "--audio-overlap-test")

@@ -88,6 +88,15 @@ public:
     }
 
     std::function<bool()> soundFontPending;
+    bool diagnosticRecording = false;
+    void setDiagnosticRecording(bool value)
+    {
+        if (diagnosticRecording != value)
+        {
+            diagnosticRecording = value;
+            repaint();
+        }
+    }
 
     void paint(ju::Graphics& g) override
     {
@@ -98,6 +107,11 @@ public:
         g.setColour(load < 0 ? ju::Colours::white : colour);
         g.drawText(load < 0 ? ju::String("CPU —") : "CPU " + ju::String(load, 1) + "%",
                    cpu.removeFromLeft(90), ju::Justification::centredLeft);
+        if (diagnosticRecording)
+        {
+            g.setColour(ju::Colours::red);
+            g.drawText("REC", area.removeFromRight(32), ju::Justification::centred);
+        }
         auto bar = cpu.reduced(1, 8).toFloat();
         g.setColour(ju::Colour(0xff383838));
         g.fillRect(bar);

@@ -4,7 +4,22 @@
     void configureBrowser()
     {
         editingPanelArea.addChildComponent(browser);
-        browser.scanStatus = [this](const ju::String& text) { monitor.scanning(text); };
+        browser.scanStatus = [this](const ju::String& text) {
+            monitor.scanning(text);
+            if (!diagnostics.enabled(DiagnosticRecorder::background))
+                return;
+            const auto now = ju::Time::getMillisecondCounterHiRes();
+            if (text == "Scanning plugins")
+            {
+                scanDiagnosticStart = now;
+                diagnostics.event(DiagnosticRecorder::background, "Plugin scan started");
+            }
+            else if (text.isEmpty() && scanDiagnosticStart > 0)
+            {
+                diagnostics.event(DiagnosticRecorder::background, "Plugin scan ended", now - scanDiagnosticStart);
+                scanDiagnosticStart = 0;
+            }
+        };
         browser.root = [this] { return resourceRoot(); };
         browser.dismiss = [this] {
             editorAnimator.cancelAnimation(&browser, false);
@@ -78,7 +93,10 @@
     te::Plugin::Ptr loadBrowserPlugin(const ju::PluginDescription& description)
     {
         WorkMonitor::Operation operation(monitor, "Loading VST3");
-        const EffectTiming timing("VST3 initialization");
+        const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, "VST3 initialization");
+        if (diagnostics.enabled(DiagnosticRecorder::effects))
+            timing.detail = " plugin=" + description.name + " [" + description.pluginFormatName + "] destination="
+                + (inspectorChannelTrack() ? inspectorChannelTrack()->getName() : ju::String("Master"));
         auto plugin = edit->getPluginCache().createNewPlugin(te::ExternalPlugin::xmlTypeName, description);
         if (plugin && plugin->isSynth() == description.isInstrument)
             if (auto* processor = plugin->getWrappedAudioProcessor(); processor
@@ -104,7 +122,7 @@
             return editInspectorEffect(0, item.native);
 
         WorkMonitor::Operation operation(monitor, "Adding VST3 effect");
-        const EffectTiming timing("VST3 effect add");
+        const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, "VST3 effect add");
         if (inspectorEffectsList().size() >= 8)
             return;
         auto* list = inspectorChannelPlugins();
@@ -113,7 +131,7 @@
             || inspectorEffectsList().size() >= 8)
             return;
         {
-            const EffectTiming insertion("VST3 insertion");
+            const EffectTiming insertion(diagnostics, DiagnosticRecorder::effects, "VST3 insertion");
             auto& undo = edit->getUndoManager();
             undo.beginNewTransaction("Add " + item.name);
             if (!list->insertPlugin(plugin->state, audioInsertIndex(*list, inspectorChannelVolume().get())))

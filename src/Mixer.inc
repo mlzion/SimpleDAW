@@ -711,6 +711,8 @@
 
     void selectMixerTrack(te::EditItemID id, bool toggle)
     {
+        const DiagnosticRecorder::Scope timing(diagnostics, DiagnosticRecorder::selection, "Mixer selection synchronization completed");
+        recordTrackSelection("Mixer track selection", trackForID(id));
         actionSelection.selectTrack(id, toggle);
         actionSelection.requestedArea = EditingArea::tracks;
         arrangementInspectorArea = EditingArea::tracks;

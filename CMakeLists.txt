@@ -33,6 +33,11 @@ include(cmake/Batch2Effects.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
 
+execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE SIMPLEDAW_DIAGNOSTIC_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(NOT SIMPLEDAW_DIAGNOSTIC_BUILD)
+    set(SIMPLEDAW_DIAGNOSTIC_BUILD "unknown")
+endif()
 set(SIMPLEDAW_RELEASE_VERSION "${PROJECT_VERSION}")
 
 juce_add_gui_app(SimpleDAW PRODUCT_NAME "SimpleDAW" VERSION "${PROJECT_VERSION}")
@@ -83,6 +88,7 @@ target_sources(SimpleDAW PRIVATE src/Main.cpp src/PianoRoll.h src/PianoRollTest.
 target_compile_features(SimpleDAW PRIVATE cxx_std_20)
 target_include_directories(SimpleDAW PRIVATE src)
 target_compile_definitions(SimpleDAW PRIVATE
+    SIMPLEDAW_DIAGNOSTIC_BUILD="${SIMPLEDAW_DIAGNOSTIC_BUILD}"
     SIMPLEDAW_RELEASE_VERSION="${SIMPLEDAW_RELEASE_VERSION}"
     JUCE_PLUGINHOST_VST3=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=1 TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
@@ -184,6 +190,7 @@ if(BUILD_TESTING)
     add_test(NAME wf5c5_modulation COMMAND SimpleDAW --wf5c5-test)
     add_test(NAME wf5c6b1_rat COMMAND SimpleDAW --wf5c6b1-test)
     add_test(NAME drum_grid COMMAND SimpleDAW --drum-grid-test)
+    add_test(NAME diagnostic_recorder COMMAND SimpleDAW --diagnostic-recorder-test)
     add_test(NAME drum_master COMMAND SimpleDAW --drum-master-test)
     add_test(NAME device_setup COMMAND SimpleDAW --device-setup-test)
     add_test(NAME mx1_b1 COMMAND SimpleDAW --mx1-b1-test)
@@ -201,7 +208,7 @@ if(BUILD_TESTING)
     add_test(NAME piano_roll COMMAND SimpleDAW --piano-roll-test)
     set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
         effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
-        inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll ma1_b1 ma1_b2 ma1_b3 ma1_b4
+        inspector_effects audio_overlap device_setup diagnostic_recorder drum_master drum_grid piano_roll ma1_b1 ma1_b2 ma1_b3 ma1_b4
         mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b mx1_b4b
         vmi_application PROPERTIES TIMEOUT 60)
 endif()
