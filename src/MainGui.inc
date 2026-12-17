@@ -356,6 +356,12 @@ public:
             label->setColour(ju::Label::textColourId, ju::Colours::white);
             label->setFont(ju::FontOptions(16.0f, ju::Font::bold));
         }
+        addAndMakeVisible(monitor);
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        monitor.soundFontPending = [this] {
+            return edit && edit->getCurrentPlaybackContext() && soundFontLoadsPending();
+        };
+#endif
         position.setFont(ju::FontOptions(21.0f, ju::Font::bold));
         position.setJustificationType(ju::Justification::centred);
         position.setColour(ju::Label::backgroundColourId, ju::Colour(0xff122844));
@@ -895,6 +901,7 @@ public:
             return;
         trackDragAnchor = {};
         trackDropIndicator.reset();
+        showMixerDrop(-1);
         resetRulerDrag();
         arrangement.repaint();
         commandManager.commandStatusChanged();
@@ -929,7 +936,9 @@ public:
             slot.button->setBounds(toolbar.removeFromLeft(cell).reduced(2));
         }
         area.removeFromTop(4);
-        status.setBounds(area.removeFromBottom(26));
+        auto strip = area.removeFromBottom(26);
+        monitor.setBounds(strip.removeFromRight(WorkMonitor::stripWidth));
+        status.setBounds(strip);
         navigationBounds = area.removeFromBottom(40);
         layoutNavigation(navigationBounds);
 
@@ -5473,15 +5482,24 @@ private:
         {
             static const bool enabled = ju::SystemStats::getEnvironmentVariable("SIMPLEDAW_EFFECT_TIMING", {}) == "1";
             if (enabled && label)
+            {
+                ++depth;
                 start = ju::Time::getMillisecondCounterHiRes();
+            }
         }
 
-        ~EffectTiming()
+        ~EffectTiming() { finish(); }
+
+        void finish()
         {
-            if (start)
-                std::fprintf(stderr, "SimpleDAW %s: %.3f ms\n", label, ju::Time::getMillisecondCounterHiRes() - *start);
+            if (!start)
+                return;
+            --depth;
+            std::fprintf(stderr, "SimpleDAW %s: %.3f ms\n", label, ju::Time::getMillisecondCounterHiRes() - *start);
+            start.reset();
         }
 
+        inline static thread_local int depth = 0;
         const char* label;
         std::optional<double> start;
     };
@@ -5490,6 +5508,7 @@ private:
     {
         if (!canUseHistory(redoAction))
             return;
+        WorkMonitor::Operation operation(monitor, redoAction ? "Restoring redo" : "Restoring undo");
         const EffectTiming timing(redoAction ? "Redo" : "Undo");
         automationEditor.resetSelection();
         if (autoEditing && edit->getTransport().isPlaying())
@@ -5509,7 +5528,10 @@ private:
         if (paused)
             mixerAutomation::followTransport(*edit, false, {});
         bool pluginListChanged = false;
-        const bool applied = EffectsEditor::applyHistory(*edit, redoAction, &pluginListChanged);
+        const bool applied = [&] {
+            const EffectTiming replay("History transaction and parameter restore");
+            return EffectsEditor::applyHistory(*edit, redoAction, &pluginListChanged);
+        }();
         if (applied || paused)
             mixerAutomation::followTransport(*edit, paused, edit->getTransport().getPosition(), applied);
         if (applied)
@@ -6678,7 +6700,7 @@ private:
     te::AudioTrack* actionTrack() const
     {
         auto* track = trackForID(actionSelection.singleTrack());
-        return track && (!drumMaster::isDrum(*track) || visibleTracks().contains(track)) ? track : nullptr;
+        return track && (!drumMaster::isDrum(*track) || arrangementAndMixerTracks().contains(track)) ? track : nullptr;
     }
 
     te::AudioTrack* trackMoveNeighbor(UniversalAction action) const
@@ -6686,7 +6708,9 @@ private:
         auto* track = actionTrack();
         if (!track || drumMaster::isMaster(*track))
             return nullptr;
-        const auto tracks = visibleTracks();
+        const auto tracks = panels.mixerOpen ? visibleTracks(mixerDrumsExpanded) : visibleTracks();
+        if (!tracks.contains(track))
+            return nullptr;
         auto* neighbor = tracks[tracks.indexOf(track) + (action == UniversalAction::up ? -1 : 1)];
         return neighbor && !drumMaster::isMaster(*neighbor)
             && drumMaster::isLane(*neighbor) == drumMaster::isLane(*track)
@@ -7101,6 +7125,8 @@ private:
             return automationEditor.canApply(action);
         if (!editingStopped())
             return false;
+        if (panels.mixerOpen && activeEditingArea() == EditingArea::tracks)
+            return (action == Action::up || action == Action::down) && trackMoveNeighbor(action);
         if (panels.mixerOpen && (!busInspectorOpen || activeEditingArea() != EditingArea::inspector))
             return false;
         if (pianoRollHasFocus())
@@ -7547,6 +7573,7 @@ private:
     {
         if (!edit || instrumentKind(track) != InstrumentKind::soundFont)
             return;
+        WorkMonitor::Operation operation(monitor, "Opening SoundFont");
         if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
             edit->getTransport().ensureContextAllocated();
 
@@ -7569,7 +7596,7 @@ private:
         const auto file = simpleDaw::resolveSoundFontLibrary(libraryRoot, relative, path, expected);
 
         auto editor = std::make_unique<simpleDaw::SoundFontEditor>(
-            libraryRoot, resourceRoot().getChildFile("Presets").getChildFile("SoundFont Player.xml"), file,
+            monitor, libraryRoot, resourceRoot().getChildFile("Presets").getChildFile("SoundFont Player.xml"), file,
             static_cast<int>(track.state.getProperty("simpleDawSoundFontBank", -1)),
             static_cast<int>(track.state.getProperty("simpleDawSoundFontProgram", -1)), values,
             track.soundFontDisplay, path.isNotEmpty() && file == ju::File(),
@@ -7875,6 +7902,7 @@ private:
     {
         if (!mixerLive() || (action != 2 && !editingStopped()))
             return;
+        WorkMonitor::Operation operation(monitor, action == 0 ? "Adding effects" : action == 1 ? "Deleting effects" : "");
         const EffectTiming timing(action == 0 ? (insertChoice == 8 ? "Paste effects" : "Native effect add")
                                                : action == 1 ? "Effect delete" : nullptr);
         auto* list = inspectorChannelPlugins();
@@ -7891,6 +7919,7 @@ private:
             if (insertChoice == 8)
                 return pasteEffects(*list, track, effects.size(), index);
             const auto insert = [&]<typename Effect>(const char* name) {
+                const EffectTiming insertion("Native creation and insertion");
                 undo.beginNewTransaction("Add " + ju::String(name));
                 return insertBuiltIn<Effect>(*list, false, index);
             };
@@ -7957,7 +7986,11 @@ private:
             // restores it even after Tracktion evicts the detached instance.
             for (const auto& plugin : removing)
                 if (dynamic_cast<te::ExternalPlugin*>(plugin.get()))
+                {
+                    const EffectTiming flush("Pending VST3 state flush");
                     edit->flushPluginStateIfNeeded(*plugin);
+                }
+            const EffectTiming removal("Detach effect group");
             undo.beginNewTransaction("Remove effects");
             for (const auto& plugin : removing)
                 plugin->deleteFromParent();
@@ -8079,6 +8112,7 @@ private:
         resetRulerDrag();
         trackDragAnchor = {};
         trackDropIndicator.reset();
+        showMixerDrop(-1);
         hidePianoRoll();
         hideDrumEditor();
         pianoRoll.clearProject();
@@ -8207,6 +8241,7 @@ private:
     {
         if (!ready())
             return false;
+        WorkMonitor::Operation operation(monitor, "Saving project copy");
         const auto file = managedProjectFile(choice);
         const auto directory = file.getParentDirectory();
         if (!reserveProjectFolder(directory))
@@ -10072,7 +10107,7 @@ private:
     {
         juce::ValueTree parent;
         std::vector<juce::ValueTree> order;
-        int indicatorY = 0;
+        int insertionRow = 0;
         bool rootOrder = false;
     };
 
@@ -10081,14 +10116,21 @@ private:
         if (!editingStopped() || point.x < 0 || point.x >= headerWidth
             || point.y < rulerHeight || point.y >= arrangement.getHeight())
             return {};
+        const int row = rowAt(point.y);
+        if (row < 0 || row >= trackCount())
+            return {};
+        return planTrackReorder(visibleTracks(), row, point.y >= rowTop(row) + rowHeight(row) / 2);
+    }
+
+    std::optional<TrackReorder> planTrackReorder(const ju::Array<te::AudioTrack*>& tracks,
+                                                 int targetRow, bool after) const
+    {
         auto* anchor = trackForID(trackDragAnchor);
-        const auto targetRow = rowAt(point.y);
-        auto* target = trackAt(targetRow);
-        if (!anchor || !target)
+        auto* target = tracks[targetRow];
+        if (!editingStopped() || !anchor || !target || !actionSelection.tracks.contains(trackDragAnchor))
             return {};
         const bool lanes = drumMaster::isLane(*anchor);
         const auto parent = anchor->state.getParent();
-        const bool after = point.y >= rowTop(targetRow) + rowHeight(targetRow) / 2;
         // A drop over a visible drum lane can target the lane itself or one
         // boundary of the enclosing group, depending on the source.
         int indicatorRow = targetRow + (after ? 1 : 0);
@@ -10097,7 +10139,6 @@ private:
         if (!target || target->state.getParent() != parent || drumMaster::isLane(*target) != lanes)
             return {};
 
-        const auto tracks = visibleTracks();
         if (!lanes && drumMaster::isMaster(*target))
         {
             indicatorRow = tracks.indexOf(target);
@@ -10130,7 +10171,7 @@ private:
         remaining.insert(at + (after ? 1 : 0), moved.begin(), moved.end());
         if (remaining == current)
             return {};
-        return TrackReorder { parent, std::move(remaining), rowTop(indicatorRow), !lanes };
+        return TrackReorder { parent, std::move(remaining), indicatorRow, !lanes };
     }
 
     void applyTrackReorder(const TrackReorder& plan)
@@ -10142,8 +10183,17 @@ private:
         for (const auto& track : plan.order)
             slots.push_back(parent.indexOf(track));
         std::sort(slots.begin(), slots.end());
+        // Swap only the participating slots. Interleaved lanes and protected
+        // processing tracks keep their positions even for multi-strip moves.
         for (size_t i = 0; i < plan.order.size(); ++i)
-            parent.moveChild(parent.indexOf(plan.order[i]), slots[i], &undo);
+        {
+            const int from = parent.indexOf(plan.order[i]), to = slots[i];
+            if (from == to)
+                continue;
+            parent.moveChild(from, to, &undo);
+            if (from > to + 1)
+                parent.moveChild(to + 1, from, &undo);
+        }
         if (plan.rootOrder)
             if (auto* master = drumMaster::find(*edit); master && master->state.getParent() == parent
                 && std::find(plan.order.begin(), plan.order.end(), master->state) != plan.order.end())
@@ -10515,7 +10565,7 @@ private:
             trackDropIndicator.reset();
             if (event.getDistanceFromDragStart() >= 5)
                 if (const auto target = trackReorderAt(event.getPosition()))
-                    trackDropIndicator = target->indicatorY;
+                    trackDropIndicator = rowTop(target->insertionRow);
             arrangement.repaint();
             return;
         }
@@ -10742,6 +10792,7 @@ private:
 
     void updateControls(bool periodic = false)
     {
+        const EffectTiming refreshTiming(EffectTiming::depth ? "Controls refresh including Mixer" : nullptr);
         updateLiveMidiTarget();
         if (effectsEditor.isOpen() && !effectsEditor.refresh())
         {
@@ -10816,6 +10867,7 @@ private:
                 resized();
         }
 
+        EffectTiming inspectorTiming(EffectTiming::depth ? "Inspector refresh" : nullptr);
         ju::String description;
         ju::String inspectorDetails;
         if (inspectorContext == EditingArea::tracks)
@@ -11120,6 +11172,7 @@ private:
         inspectorButtons[1]->setEnabled(editingStopped() && (busMode ? channelList && busSettings.has_value()
             : inspectorTrack && canApplyInspectorSettings(*inspectorTrack)));
         inspector.setActive(edit && active == EditingArea::inspector);
+        inspectorTiming.finish();
         effectsEditor.setActive(edit && effectsEditor.isVisible() && active == EditingArea::window);
         for (const auto& slot : actionButtons)
         {
@@ -11186,7 +11239,10 @@ private:
             signature.setText("4/4", ju::dontSendNotification);
         }
         if (!periodic || panels.mixerOpen)
+        {
+            const EffectTiming mixerTiming(EffectTiming::depth ? "Mixer refresh" : nullptr);
             refreshMixer();
+        }
 
         // Keep meters and track pulses live without walking every waveform on
         // idle ticks. Thumbnail changes repaint directly. Periodically recheck
@@ -11211,6 +11267,7 @@ private:
             outgoingEditor.setVisible(false);
             resized();
         }
+        monitor.tick();
         serviceCountIn();
         servicePunch();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
@@ -11263,6 +11320,7 @@ private:
     SongMarkerRow markerRow { *this };
     Splitter inspectorDivider { *this };
     ju::Label position, status;
+    WorkMonitor monitor;
     ju::TextButton historySummary;
     AreaLabel inspector;
     struct InspectorEffectsModel final : ju::ListBoxModel

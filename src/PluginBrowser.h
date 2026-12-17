@@ -132,10 +132,16 @@ public:
     }
 
     bool running() const { return isThreadRunning(); }
-    ju::String progress() const
+    struct Progress
+    {
+        ju::String message { "Searching VST3 directories…" };
+        ju::String summary { "Scanning plugins" };
+    };
+
+    Progress progress() const
     {
         const ju::ScopedLock guard(lock);
-        return message;
+        return current;
     }
 
     ju::StringArray failures;
@@ -158,7 +164,8 @@ private:
             const auto file = files[i];
             {
                 const ju::ScopedLock guard(lock);
-                message = ju::String(i + 1) + "/" + ju::String(files.size()) + " " + file;
+                const auto position = ju::String(i + 1) + "/" + ju::String(files.size());
+                current = { position + " " + file, "Scanning plugin " + position };
             }
             ju::OwnedArray<ju::PluginDescription> types;
             const bool blocked = list.getBlacklistedFiles().contains(file);
@@ -181,7 +188,7 @@ private:
     ju::AudioPluginFormat* format = nullptr;
     ju::FileSearchPath locations;
     ju::CriticalSection lock;
-    ju::String message { "Searching VST3 directories…" };
+    Progress current;
 };
 
 class Browser final : public ju::Component, private ju::ListBoxModel, private ju::Timer
@@ -220,6 +227,7 @@ public:
 
     ~Browser() override { stopTimer(); rows.setModel(nullptr); }
 
+    std::function<void(const ju::String&)> scanStatus;
     std::function<void()> dismiss;
     std::function<void(const Entry&)> choose;
     std::function<ju::File()> root;
@@ -428,6 +436,7 @@ private:
 
     void cancelScan()
     {
+        scanStatus("Cancelling scan");
         cancelled = true;
         worker->cancel();
         scan.setEnabled(false);
@@ -437,6 +446,7 @@ private:
     {
         if (worker)
             return cancelScan();
+        scanStatus("Scanning plugins");
         ju::FileSearchPath locations(settings.getValue("extraVST3"));
         scanRoot = root();
         locations.add(scanRoot.getChildFile("Plugins/VST3"));
@@ -445,6 +455,7 @@ private:
         if (!worker->start(locations))
         {
             worker.reset();
+            scanStatus({});
             status.setText("VST3 scanner unavailable", ju::dontSendNotification);
             return;
         }
@@ -458,7 +469,10 @@ private:
     {
         if (worker->running())
         {
-            status.setText(cancelled ? ju::String("Cancelling…") : worker->progress(), ju::dontSendNotification);
+            const auto progress = worker->progress();
+            status.setText(cancelled ? ju::String("Cancelling…") : progress.message, ju::dontSendNotification);
+            if (!cancelled)
+                scanStatus(progress.summary);
             return;
         }
         stopTimer();
@@ -477,6 +491,7 @@ private:
             reload();
         }
         worker.reset();
+        scanStatus({});
         status.setText(result, ju::dontSendNotification);
         status.setTooltip(result);
         scan.setButtonText("Scan Plugins");

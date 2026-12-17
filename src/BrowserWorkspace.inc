@@ -4,6 +4,7 @@
     void configureBrowser()
     {
         editingPanelArea.addChildComponent(browser);
+        browser.scanStatus = [this](const ju::String& text) { monitor.scanning(text); };
         browser.root = [this] { return resourceRoot(); };
         browser.dismiss = [this] {
             editorAnimator.cancelAnimation(&browser, false);
@@ -76,6 +77,7 @@
 
     te::Plugin::Ptr loadBrowserPlugin(const ju::PluginDescription& description)
     {
+        WorkMonitor::Operation operation(monitor, "Loading VST3");
         const EffectTiming timing("VST3 initialization");
         auto plugin = edit->getPluginCache().createNewPlugin(te::ExternalPlugin::xmlTypeName, description);
         if (plugin && plugin->isSynth() == description.isInstrument)
@@ -101,6 +103,7 @@
         if (item.native)
             return editInspectorEffect(0, item.native);
 
+        WorkMonitor::Operation operation(monitor, "Adding VST3 effect");
         const EffectTiming timing("VST3 effect add");
         if (inspectorEffectsList().size() >= 8)
             return;
@@ -109,11 +112,14 @@
         if (!plugin || !browserDestination(false) || inspectorChannelPlugins() != list
             || inspectorEffectsList().size() >= 8)
             return;
-        auto& undo = edit->getUndoManager();
-        undo.beginNewTransaction("Add " + item.name);
-        if (!list->insertPlugin(plugin->state, audioInsertIndex(*list, inspectorChannelVolume().get())))
-            return report("Could not insert " + item.name);
-        undo.beginNewTransaction();
+        {
+            const EffectTiming insertion("VST3 insertion");
+            auto& undo = edit->getUndoManager();
+            undo.beginNewTransaction("Add " + item.name);
+            if (!list->insertPlugin(plugin->state, audioInsertIndex(*list, inspectorChannelVolume().get())))
+                return report("Could not insert " + item.name);
+            undo.beginNewTransaction();
+        }
         edit->markAsChanged();
         updateControls();
     }

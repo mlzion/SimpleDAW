@@ -115,11 +115,11 @@ public:
 
     static constexpr int dockHeight = 410;
 
-    SoundFontEditor(juce::File folder, juce::File settingsFile, juce::File selected, int bank, int program,
+    SoundFontEditor(WorkMonitor& workMonitor, juce::File folder, juce::File settingsFile, juce::File selected, int bank, int program,
                     std::array<double, 7> initial, std::shared_ptr<te::AudioTrack::SoundFontDisplay> telemetry, bool unavailable,
                     Change change, Adjust adjust, Send send, int category, std::function<void(int)> rememberCategory,
                     std::function<void()> closeEditor)
-        : root(std::move(folder)), userSettings(std::move(settingsFile)), onSelect(std::move(change)), onAdjust(std::move(adjust)), sendMidi(std::move(send)),
+        : monitor(workMonitor), root(std::move(folder)), userSettings(std::move(settingsFile)), onSelect(std::move(change)), onAdjust(std::move(adjust)), sendMidi(std::move(send)),
           display(std::move(telemetry)), keyboard(keys, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
         setSize(760, dockHeight);
@@ -443,6 +443,7 @@ private:
         selectedBank = bank;
         selectedProgram = program;
         libraries.setSelectedId(files.indexOf(file) + 1, juce::dontSendNotification);
+        WorkMonitor::Operation operation(monitor, "Reading SoundFont");
         allInstruments = readSoundFontPresets(file);
         categories.clear(juce::dontSendNotification);
         categories.addItem("All instruments", 1);
@@ -626,6 +627,7 @@ private:
         sendMidi(juce::MidiMessage::noteOff(channel, note));
     }
 
+    WorkMonitor& monitor;
     juce::File root, userSettings, currentFile;
     Change onSelect;
     Adjust onAdjust;

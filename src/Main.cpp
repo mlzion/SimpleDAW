@@ -23,6 +23,7 @@
 
 namespace te = tracktion;
 namespace ju = juce;
+#include "WorkMonitor.h"
 #include "DrumMaster.h"
 #include "AudioRouting.h"
 #include "MixerAutomation.h"
@@ -69,11 +70,14 @@ constexpr const char* applicationTitle = "SimpleDAW v" SIMPLEDAW_RELEASE_VERSION
 class SimpleDawUIBehaviour final : public te::UIBehaviour
 {
 public:
+    inline static thread_local WorkMonitor* exportMonitor = nullptr;
+
     void runTaskWithProgressBar(te::ThreadPoolJobWithProgress& job) override
     {
+        auto* render = exportMonitor ? dynamic_cast<te::Renderer::RenderTask*>(&job) : nullptr;
         while (job.runJob() == ju::ThreadPoolJob::jobNeedsRunningAgain)
-        {
-        }
+            if (render)
+                exportMonitor->renderProgress(render->getCurrentTaskProgress());
     }
 };
 
@@ -582,6 +586,7 @@ private:
             report(message);
             return false;
         };
+        WorkMonitor::Operation operation(monitor, create ? "Creating project" : "Loading project");
         const auto file = create ? managedProjectFile(choice) : choice;
         if (create && file.getParentDirectory().exists())
             return fail("Choose a new project folder name");
@@ -630,6 +635,7 @@ private:
 
     bool differsFromCheckpoint() const
     {
+        const EffectTiming comparison("Dirty-state comparison");
         // Compare live subtrees in place. Only the save checkpoint needs a deep copy.
         const auto& live = edit->state;
         if (!savedProjectState.isValid() || !projectProperties(live).isEquivalentTo(projectProperties(savedProjectState)))
@@ -1037,6 +1043,7 @@ private:
     {
         if (!ready())
             return false;
+        WorkMonitor::Operation operation(monitor, "Saving project");
 
         if (managedProject())
         {
@@ -1067,7 +1074,10 @@ private:
             if (paused)
                 mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
         } };
-        const bool saved = te::EditFileOperations(*edit).save(false, true, false);
+        const bool saved = [&] {
+            const EffectTiming serialization("Project save");
+            return te::EditFileOperations(*edit).save(false, true, false);
+        }();
         if (saved)
         {
             setSavedProjectCheckpoint();
@@ -1210,7 +1220,11 @@ private:
                 if (file.withFileExtension("wav").exists())
                     return report("Choose a new WAV filename");
                 if (ready())
+                {
+                    WorkMonitor::Operation operation(monitor, "Exporting WAV");
+                    ju::ScopedValueSetter<WorkMonitor*> progress(SimpleDawUIBehaviour::exportMonitor, &monitor);
                     report(exportWave(*edit, file.withFileExtension("wav"), paused) ? "WAV exported" : "WAV export failed");
+                }
             }, DefaultFolder::exports);
     }
 

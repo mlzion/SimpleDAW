@@ -8,6 +8,11 @@
                 std::fprintf(stderr, "Mixer B1: %s\n", step);
             return passed;
         };
+        if (!check(WorkMonitor::utilisation(0.5, 0.5, 4) == 25.0
+                   && WorkMonitor::utilisation(2.0, 0.5, 4) == 100.0
+                   && WorkMonitor::utilisation(0.0, 0.5, 4) == 0.0,
+                   "process time is normalized to total logical CPU capacity"))
+            return false;
         const ju::TemporaryFile file(".tracktionedit"), preferences(".settings");
         MainGui gui(engine, preferences.getFile());
         gui.setVisible(true); // JUCE hit testing requires a visible root component.
@@ -238,6 +243,32 @@
                    && gainDestination && gui.mixerStrips[2]->destinationFor(gui.mixerStrips[2]->volume) == gainDestination
                    && gui.mixerValue(*gainDestination).has_value(),
                    "R06 reorder updates visible strips"))
+            return false;
+
+        // The first ordinary track is now in slot 2. Drop it before slot 1.
+        gui.mixerViewport.setViewPosition(0, 0);
+        gui.trackDragAnchor = firstID;
+        const auto drop = gui.mixerReorderAt({ MixerStrip::width + 4, 12 });
+        if (!check(drop.has_value(), "Mixer header resolves a horizontal drop"))
+            return false;
+        gui.applyTrackReorder(*drop);
+        gui.trackDragAnchor = {};
+        gui.updateControls();
+        const auto orderRestored = [&] {
+            return matchesArrangement() && gui.mixerStrips[1]->id == firstID
+                && gui.actionSelection.singleTrack() == firstID && gui.vmiTargets()[0].track == firstTrack
+                && gui.mixerStrips[1]->destinationFor(gui.mixerStrips[1]->volume) == gainDestination
+                && gui.audioInserts(firstTrack).size() == effects.size()
+                && gui.audioInserts(firstTrack).front()->itemID == effectID;
+        };
+        if (!check(orderRestored(), "Mixer drop preserves track, effect, control identity and remote order"))
+            return false;
+        gui.useHistory(false);
+        if (!check(matchesArrangement() && gui.mixerStrips[1]->id == secondID && gui.vmiTargets()[0].track == secondTrack,
+                   "Undo restores Mixer and remote order"))
+            return false;
+        gui.useHistory(true);
+        if (!check(orderRestored(), "Redo restores Mixer and remote order"))
             return false;
 
         gui.addTrack(false);

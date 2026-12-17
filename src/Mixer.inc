@@ -264,8 +264,47 @@
 
         void mouseDown(const ju::MouseEvent& event) override
         {
+            if (event.eventComponent == this && event.y < 30 && event.mods.isLeftButtonDown()
+                && !event.mods.isPopupMenu() && owner.editingStopped() && !owner.autoEditing)
+            {
+                owner.trackDragAnchor = id;
+                owner.actionSelection.requestedArea = EditingArea::tracks;
+                owner.arrangementInspectorArea = EditingArea::tracks;
+                owner.commandManager.commandStatusChanged();
+                if (owner.actionSelection.tracks.contains(id))
+                    return; // Keep the group intact until the click or drag is resolved.
+            }
             if (event.mods.isLeftButtonDown() || event.mods.isRightButtonDown())
                 owner.selectMixerTrack(id, event.mods.isPopupMenu());
+        }
+
+        void mouseDrag(const ju::MouseEvent& event) override
+        {
+            if (owner.trackDragAnchor != id || event.getDistanceFromDragStart() < 5)
+                return;
+            const auto view = event.getEventRelativeTo(&owner.mixerViewport);
+            if (owner.mixerViewport.autoScroll(view.x, view.y, 20, 16))
+                beginDragAutoRepeat(60);
+            const auto plan = owner.mixerReorderAt(event.getEventRelativeTo(&owner.mixerTracks).getPosition());
+            owner.showMixerDrop(plan ? plan->insertionRow * width : -1);
+        }
+
+        void mouseUp(const ju::MouseEvent& event) override
+        {
+            if (owner.trackDragAnchor != id)
+                return;
+            owner.showMixerDrop(-1);
+            if (event.getDistanceFromDragStart() < 5)
+            {
+                owner.trackDragAnchor = {};
+                owner.commandManager.commandStatusChanged();
+                return owner.selectMixerTrack(id, false);
+            }
+            if (const auto plan = owner.mixerReorderAt(event.getEventRelativeTo(&owner.mixerTracks).getPosition()))
+                owner.applyTrackReorder(*plan);
+            owner.trackDragAnchor = {};
+            owner.commandManager.commandStatusChanged();
+            owner.updateControls();
         }
 
         void mouseWheelMove(const ju::MouseEvent& event, const ju::MouseWheelDetails& wheel) override
@@ -334,6 +373,15 @@
             {
                 g.setColour(ju::Colour(0xff44bddb));
                 g.drawRect(getLocalBounds().reduced(1), 2);
+            }
+        }
+
+        void paintOverChildren(ju::Graphics& g) override
+        {
+            if (owner.mixerDropX == getX() || owner.mixerDropX == getRight())
+            {
+                g.setColour(ju::Colours::yellow);
+                g.fillRect(owner.mixerDropX == getX() ? 0 : getWidth() - 3, 0, 3, getHeight());
             }
         }
 
@@ -571,6 +619,9 @@
     {
         if (panels.mixerOpen == open)
             return;
+        trackDragAnchor = {};
+        trackDropIndicator.reset();
+        showMixerDrop(-1);
         if (parameterGesture)
             finishParameterGesture(*parameterGesture);
         if (open)
@@ -637,6 +688,26 @@
     }
 
     bool mixerLive() const { return edit && !edit->getTransport().isRecording(); }
+
+    int mixerDropX = -1;
+
+    void showMixerDrop(int x)
+    {
+        if (x != mixerDropX)
+        {
+            mixerDropX = x;
+            mixerTracks.repaint();
+        }
+    }
+
+    std::optional<TrackReorder> mixerReorderAt(ju::Point<int> point) const
+    {
+        if (!panels.mixerOpen || autoEditing || !mixerTracks.getLocalBounds().contains(point)
+            || !mixerViewport.getViewArea().contains(point))
+            return {};
+        const int width = MixerStrip::width;
+        return planTrackReorder(visibleTracks(mixerDrumsExpanded), point.x / width, point.x % width >= width / 2);
+    }
 
     void selectMixerTrack(te::EditItemID id, bool toggle)
     {
