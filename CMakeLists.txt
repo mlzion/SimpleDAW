@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.31.0 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.32.0 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -33,11 +33,7 @@ include(cmake/Batch2Effects.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
 
-# Use major.minor for a zero patch release and keep nonzero patch or tweak numbers.
 set(SIMPLEDAW_RELEASE_VERSION "${PROJECT_VERSION}")
-if(PROJECT_VERSION STREQUAL "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.0")
-    set(SIMPLEDAW_RELEASE_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
-endif()
 
 juce_add_gui_app(SimpleDAW PRODUCT_NAME "SimpleDAW" VERSION "${PROJECT_VERSION}")
 if(WIN32)
@@ -195,12 +191,17 @@ if(BUILD_TESTING)
     add_test(NAME mx1_b3a COMMAND SimpleDAW --mx1-b3a-test)
     add_test(NAME mx1_b3b COMMAND SimpleDAW --mx1-b3b-test)
     add_test(NAME mx1_b4b COMMAND SimpleDAW --mx1-b4b-test)
+    add_test(NAME ma1_b1 COMMAND SimpleDAW --ma1-b1-test)
+    add_test(NAME ma1_b2 COMMAND SimpleDAW --ma1-b2-test)
+    add_test(NAME ma1_b3 COMMAND SimpleDAW --ma1-b3-test)
+    add_test(NAME ma1_b4 COMMAND SimpleDAW --ma1-b4-test)
     add_test(NAME mixer_b1 COMMAND SimpleDAW --mixer-b1-test)
     add_test(NAME mixer_b2 COMMAND SimpleDAW --mixer-b2-test)
     add_test(NAME mixer_b3 COMMAND SimpleDAW --mixer-b3-test)
     add_test(NAME piano_roll COMMAND SimpleDAW --piano-roll-test)
     set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
         effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
-        inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b mx1_b4b
+        inspector_effects audio_overlap device_setup drum_master drum_grid piano_roll ma1_b1 ma1_b2 ma1_b3 ma1_b4
+        mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b mx1_b4b
         vmi_application PROPERTIES TIMEOUT 60)
 endif()

@@ -12,7 +12,8 @@ Universal editor uses shared slider scaling for vertical positioning and real un
 ## Editing and feedback
 Reuse Piano Roll mouse conventions (verify exact existing gestures), drag-box, multi-node selection, group movement within one envelope, copy/paste/delete, Undo/Redo. Paste preserves relative timing; cross-parameter paste via normalized slider positions is the proposed conversion, subject to native mapping verification. Replace existing nodes within pasted span in one Undo transaction. Clear Envelope removes all nodes for displayed parameter across project, confirmation and Undo/Redo.
 Static handle remains editable. Moving slider shifts the entire existing envelope, not merely visible window, clamping nodes independently. No extra runtime relative offset. Preserve gesture-start node values so reversing before release restores shape; commit one Undo transaction. Exact native-unit delta conversion and static ganging interaction require verification. With no envelope slider behaves normally. Static handle and static MIDI feedback remain independent of effective playback; effective MIDI feedback deferred.
-Colored dot indicates actual effective position in Mixer/Inspector during play, record and pause for an existing envelope, even when coincident with handle; hidden stopped, bypassed or no envelope. Global Auto ON/OFF in Mixer command bar, default ON; OFF uses static value, hides dots, preserves curves and allows editing.
+MA1-B5 supersedes transport-dependent visibility. With Auto ON, every supported Mixer and Inspector slider continuously shows a dot. An empty curve follows the static handle. Otherwise sample the native curve at the edit cursor when stopped or at the transport head during play, recording and pause, including endpoint holds. Refresh on cursor, envelope and slider changes. Stopped audio stays static. Mixer Inspector handles use the solid white strip style and retain Auto Select pulsing.
+Global Auto ON/OFF in Mixer command bar, default ON; OFF uses static value, hides dots, preserves curves and allows editing.
 Playback and recording apply existing automation; loop and seek follow transport position, pause holds effective values, stop returns static. Edit while listening; WAV export includes automation when ON.
 
 ## Persistence
@@ -22,3 +23,10 @@ Save native envelopes, independent static values, stable destination IDs and glo
 Reuse [DM1-B3 destination infrastructure](audits/v0.31.0-DM1-B3-mixer-destinations.md). [MA1-A01 historical findings and follow-up](audits/v0.32.0-MA1-A01.md) supersede the earlier relative preflight recommendation. Native AutomationCurve::addToValues supports range-based clamped shifts; verify units and gesture integration. Verify independent static persistence/history, native bypass, single-node behavior, live edits, transport/export, send smoothing, real-time safety and lifecycle. Prefer native mechanisms; no custom engine modifications unless demonstrated necessary. Static setters are not audio-thread APIs. Owner tests visible/audible workflows; targeted internal timing/DSP/persistence tests only.
 Deferred: live/MIDI automation recording, Read/Write/Touch/Latch, EQ/effect/switch automation, linked/group envelopes, multiple editors, permanent lanes, clip ADSR/LFO (separate future sound shaping).
 Carry forward hosted Mixer B3 startup failure, live MIDI remote verification awaiting VMI, individual drum sends; review Z register before merge.
+
+
+## MA1-B5 review
+
+[Integration review](audits/v0.32.0-MA1-B5.md) · [Owner evaluation](acceptance/v0.32.0-MA1.md) · [Z register](Z-register.md)
+
+The owner deferred Universal Actions Toolbar integration, extra automation buttons and copy/paste corrections for practical evaluation. Copy/paste remains unverified by the owner.

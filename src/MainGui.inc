@@ -443,16 +443,28 @@ public:
         mixerButton = &button(inspectorToggle, "ARRANGE", [this] { setMixerOpen(!panels.mixerOpen); }, 0xff693c96);
         mixerButton->setWantsKeyboardFocus(false);
 
-        auto configureZoom = [](ju::Button& control) {
+        auto configureNavigation = [](ju::Button& control) {
             control.setWantsKeyboardFocus(false);
             control.setRepeatSpeed(330, 110, 65);
         };
         auto& zoomOut = button(navigation, "ZOOM OUT", [this] { navigateZoom(0.8); }, 0xff193c57);
         zoomOut.setTooltip("Zoom out in the active workspace");
-        configureZoom(zoomOut);
+        configureNavigation(zoomOut);
+        const auto arrow = [&](int symbol, const char* hint, std::function<void()> action) {
+            auto& control = button(navigation, ju::String::charToString(symbol), std::move(action), 0xff193c57);
+            control.setTooltip(hint);
+            control.setTitle(hint);
+            configureNavigation(control);
+        };
+        arrow(0x21d0, "Scroll left one page", [this] { navigateTime(-1, true); });
+        arrow(0x2190, "Scroll left one bar", [this] { navigateTime(-1, false); });
+        arrow(0x2191, "Scroll up one row", [this] { navigateRows(-1); });
+        arrow(0x2193, "Scroll down one row", [this] { navigateRows(1); });
+        arrow(0x2192, "Scroll right one bar", [this] { navigateTime(1, false); });
+        arrow(0x21d2, "Scroll right one page", [this] { navigateTime(1, true); });
         auto& zoomIn = button(navigation, "ZOOM IN", [this] { navigateZoom(1.25); }, 0xff193c57);
         zoomIn.setTooltip("Zoom into the active workspace");
-        configureZoom(zoomIn);
+        configureNavigation(zoomIn);
         drumKitButton = std::make_unique<ju::TextButton>("DRUM LANES");
         inspectorControls.addChildComponent(*drumKitButton);
         drumKitButton->onClick = [this] { showDrumLanes(); };
@@ -537,6 +549,13 @@ public:
         for (auto* label : { &clipGainLabel, &fadeInLabel, &fadeOutLabel })
             inspectorControls.addChildComponent(*label);
         inspectorName.onEditorShow = [this] {
+            if (inspectorContext == EditingArea::timeline)
+                if (auto* clip = selectedClip(); clip && clipDisplayName(clip->getName()) != clip->getName())
+                    if (auto* editor = inspectorName.getCurrentTextEditor())
+                    {
+                        editor->setText(clip->getName(), false);
+                        editor->selectAll();
+                    }
             actionSelection.requestedArea = EditingArea::inspector;
             updateControls();
         };
@@ -584,6 +603,8 @@ public:
         configureStatusButton(solo, soloColour);
         inspectorControls.addChildComponent(mute);
         inspectorControls.addChildComponent(solo);
+        for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorEQ[0], &inspectorEQ[1], &inspectorEQ[2] })
+            slider->getProperties().set("solidMixerThumb", true);
         for (auto* slider : { &inspectorVolume, &inspectorPan, &inspectorGain,
                              &inspectorFadeIn, &inspectorFadeOut })
         {
@@ -600,10 +621,10 @@ public:
                              &inspectorFadeIn, &inspectorFadeOut })
             slider->setTooltip(slider->getName());
         inspectorVolume.setSliderStyle(ju::Slider::LinearHorizontal);
-        inspectorVolume.setRange(simpleDaw::vmi::floorDb, simpleDaw::vmi::ceilingDb, 0.1);
+        mixerAutomation::configureVolume(inspectorVolume);
         inspectorVolume.setTextValueSuffix(" dB");
         inspectorVolume.setDoubleClickReturnValue(true, 0);
-        inspectorPan.setRange(-100, 100, 1);
+        mixerAutomation::configurePan(inspectorPan);
         inspectorPan.setDoubleClickReturnValue(true, 0);
         inspectorPan.textFromValueFunction = [](double value) {
             return value == 0 ? ju::String("Center")
@@ -656,6 +677,7 @@ public:
             configureSendSlider(slider, bus, 76, 26, true);
             configureLiveSlider(slider);
             slider.setLookAndFeel(&inspectorParameterStyle);
+            slider.getProperties().set("solidMixerThumb", true);
             slider.onValueChange = [this, index, bus] {
                 changeInspectorParameter(inspectorSends[index], bus == audioRouting::Bus::fx1 ? "FX1 send" : "FX2 send");
                 updateControls();
@@ -722,6 +744,8 @@ public:
         inspectorFadeOut.onValueChange = [this] { setInspectorFade(false); };
         clipLoop.onClick = [this] { changeClipLoop(inspectorContext == EditingArea::timeline ? selectedClip() : nullptr, true); };
         inspectorControls.addChildComponent(clipLoop);
+        inspectorControls.addChildComponent(explodeLoop);
+        explodeLoop.onClick = [this] { explodeClipLoops(); };
         inspectorControls.addChildComponent(inspectorLoopCount);
         inspectorLoopCount.setEditable(true);
         inspectorLoopCount.setName("Loop count");
@@ -1024,9 +1048,7 @@ public:
             layoutRow({ &inCurveLabel, &fadeInCurve }, controls.removeFromTop(36));
             layoutAudioSlider(fadeOutLabel, inspectorFadeOut);
             layoutRow({ &outCurveLabel, &fadeOutCurve }, controls.removeFromTop(36));
-            auto loopRow = controls.removeFromTop(36);
-            clipLoop.setBounds(loopRow.removeFromLeft(loopRow.getWidth() / 2).reduced(2));
-            inspectorLoopCount.setBounds(loopRow.reduced(2));
+            layoutRow({ &clipLoop, &inspectorLoopCount, &explodeLoop }, controls.removeFromTop(36), { 4, 2, 4 });
             layoutAudioSlider(pitchLabel, itemPitch);
             layoutAudioSlider(stretchLabel, itemStretch);
             layoutAudioSlider(slipLabel, itemSlip);
@@ -1104,6 +1126,9 @@ public:
 
     #include "PianoRollTest.inc"
     #include "../tests/Mixer.inc"
+    #include "../tests/NativeAutomation.inc"
+    #include "../tests/AutomationSliders.inc"
+    #include "../tests/AutomationWorkspace.inc"
     #include "../tests/VmiApplication.inc"
     #include "../tests/MixerB2.inc"
     #include "../tests/MixerB3.inc"
@@ -4816,7 +4841,20 @@ private:
         mixerButton->setBounds(bounds.removeFromLeft(headerWidth));
         mixerButton->setButtonText(panels.mixerOpen ? "MIXER" : "ARRANGE");
         inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
-        layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(220, bounds.getWidth()), bounds.getHeight()));
+        layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(520, bounds.getWidth()), bounds.getHeight()),
+                  { 2, 1, 1, 1, 1, 1, 1, 2 });
+    }
+
+    void navigateRows(int direction)
+    {
+        if (pianoRollHasFocus() && pianoRoll.clip)
+            pianoRoll.scrollPitch(direction);
+        else if (drumGridHasFocus())
+            scrollDrumRows(direction);
+        else if (panels.mixerOpen)
+            mixerTimeline.scrollPixels(direction * MixerOverview::rowHeight);
+        else
+            scrollRows(direction);
     }
 
     void navigateTime(int direction, bool byScreen)
@@ -4824,7 +4862,17 @@ private:
         if (pianoRollHasFocus() && pianoRoll.clip)
             pianoRoll.scrollTime(direction * (byScreen ? pianoRoll.visibleBeats() : pianoRoll.beatsPerBar()));
         else if (drumGridHasFocus())
-            scrollDrumTime(direction * (byScreen ? 1.0 : 0.5));
+        {
+            if (byScreen)
+                return scrollDrumTime(direction);
+            auto& tempo = edit->tempoSequence;
+            const auto bar = tempo.toBarsAndBeats(te::TimePosition::fromSeconds(drumViewStart)).bars;
+            if (bar == 0 && direction < 0)
+                return fitDrumViewport(0.0);
+            const auto quarters = DrumPattern::quarterAtTime(tempo, barTime(bar + direction))
+                                - DrumPattern::quarterAtTime(tempo, barTime(bar));
+            fitDrumViewport(DrumPattern::timeAtQuarter(tempo, std::max(0.0, drumLeftQuarter + quarters)).inSeconds());
+        }
         else if (byScreen)
             scrollTime(direction * visibleSeconds());
         else
@@ -5264,6 +5312,12 @@ private:
 
     bool canUseHistory(bool redoAction) const
     {
+        if (autoEditing && automationEditor.editable() && !countInPending())
+        {
+            auto& history = edit->getUndoManager();
+            if ((redoAction ? history.getRedoDescription() : history.getUndoDescription()) == AutomationEditor::transactionName)
+                return true;
+        }
         return editingStopped() && (redoAction ? edit->getUndoManager().canRedo()
                                                : edit->getUndoManager().canUndo());
     }
@@ -5319,12 +5373,27 @@ private:
     {
         if (!canUseHistory(redoAction))
             return;
+        automationEditor.resetSelection();
+        if (autoEditing && edit->getTransport().isPlaying())
+        {
+            if (EffectsEditor::applyHistory(*edit, redoAction))
+                mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition(), true);
+            updateControls();
+            return;
+        }
         const auto* primary = trackAt(selection);
         const auto primaryID = primary ? primary->itemID : te::EditItemID{};
         const auto drumNotes = selectedDrumNoteIDs();
         const auto* previous = selectedClip();
         const auto group = previous ? previous->state["simpleDawTakeGroup"].toString() : ju::String{};
-        if (EffectsEditor::applyHistory(*edit, redoAction))
+        // A paused effective property can equal the Undo target, suppressing
+        // the property change used by applyHistory to refresh explicit values.
+        if (paused)
+            mixerAutomation::followTransport(*edit, false, {});
+        const bool applied = EffectsEditor::applyHistory(*edit, redoAction);
+        if (applied || paused)
+            mixerAutomation::followTransport(*edit, paused, edit->getTransport().getPosition(), applied);
+        if (applied)
         {
             if (group.isNotEmpty() && (!selectedClip() || !visibleTake(*selectedClip())))
                 for (auto* track : te::getAudioTracks(*edit))
@@ -5870,6 +5939,9 @@ private:
             if (edit)
             {
                 parameterGesture = &slider;
+                envelopeGesture.reset();
+                if (const auto destination = inspectorDestinationFor(slider))
+                    captureEnvelope(*destination, slider);
                 edit->getUndoManager().beginNewTransaction(slider.getName());
             }
         };
@@ -5880,6 +5952,7 @@ private:
     {
         if (edit && parameterGesture == &slider)
         {
+            envelopeGesture.reset();
             parameterGesture = nullptr;
             edit->getUndoManager().beginNewTransaction();
         }
@@ -6903,6 +6976,8 @@ private:
     bool canDispatch(UniversalAction action) const
     {
         using Action = UniversalAction;
+        if (autoEditing)
+            return automationEditor.canApply(action);
         if (!editingStopped())
             return false;
         if (pianoRollHasFocus())
@@ -7008,7 +7083,7 @@ private:
     {
         using Action = UniversalAction;
         ju::String reason;
-        if (canEditTimeline())
+        if (!autoEditing && canEditTimeline())
         {
             if (action == Action::paste)
                 pastePlan(&reason);
@@ -7046,6 +7121,8 @@ private:
     void dispatchAction(UniversalAction action)
     {
         using Action = UniversalAction;
+        if (autoEditing)
+            return automationEditor.apply(action);
         if (!canDispatch(action))
         {
             if (auto reason = incompatiblePlacement(action); reason.isNotEmpty())
@@ -7157,7 +7234,7 @@ private:
 
     bool canClearTimeSelection() const
     {
-        return canEditTimeline() && timeSelection.has_value() && actionSelection.clips.empty();
+        return !autoEditing && canEditTimeline() && timeSelection.has_value() && actionSelection.clips.empty();
     }
 
     void clearTimeSelection()
@@ -7725,6 +7802,9 @@ private:
         markerRow.cancel();
         trackHeightOverrides.clear();
         finishMixerGesture();
+        setAutoSelect(false);
+        automationEditor.clipboard.clear();
+        automationEditor.resetSelection();
         mixerStrips.clear();
         mixerDrumsExpanded = false;
         layoutMixer();
@@ -7732,6 +7812,7 @@ private:
         mixerPreviousFocus = nullptr;
         arrangement.waves.clear();
         parameterGesture = nullptr;
+        envelopeGesture.reset();
         closeTuner();
         {
             const std::scoped_lock lock(vmiInput.mutex);
@@ -7794,6 +7875,7 @@ private:
             edit->state.removeProperty("simpleDawPunchLoop", nullptr);
         }
         paused = false;
+        mixerAutomation::followTransport(*edit, false, {});
         firstRow = 0;
         viewStart = 0.0;
         edit->getUndoManager().clearUndoHistory();
@@ -7837,8 +7919,12 @@ private:
             if (!complete)
                 report(status.getText() + " The incomplete folder is at " + directory.getFullPathName());
         } };
+        if (paused)
+            mixerAutomation::followTransport(*edit, false, {});
         edit->flushState();
         auto copy = edit->state.createCopy();
+        if (paused)
+            mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
         copy.setProperty(managedProjectProperty, true, nullptr);
         if (!copyProjectReferences(copy, directory))
             return false;
@@ -8037,12 +8123,12 @@ private:
         return std::round(divisions);
     }
 
-    double snapSeconds(double seconds, std::optional<bool> rangeEarlier = {}) const
+    double snapSeconds(double seconds, std::optional<bool> rangeEarlier = {}, bool automation = false) const
     {
         seconds = ju::jlimit(0.0, te::Edit::getMaximumEditEnd().inSeconds(), seconds);
-        if (!edit || timelineSnap() <= 1)
+        if (!edit || (!automation && timelineSnap() <= snapOff))
             return seconds;
-        const double subdivisions = timelineSubdivisions();
+        const double subdivisions = automation && timelineSnap() <= snapOff ? 16.0 : timelineSubdivisions();
         auto& sequence = edit->tempoSequence;
         const auto time = te::TimePosition::fromSeconds(seconds);
         const auto bar = sequence.toBarsAndBeats(time).bars;
@@ -8162,7 +8248,10 @@ private:
             transport.setPosition(start);
             closeTuner();
             const bool countIn = !paused && beginCountIn(PendingTransport::playback, start);
+            mixerAutomation::followTransport(*edit, true, transport.getPosition());
             transport.play(false);
+            if (!transport.isPlaying())
+                mixerAutomation::followTransport(*edit, false, {});
             if (countIn)
                 finishCountInPreparation();
             if (transport.isPlaying() && (status.getText() == noPlaybackOutputMessage
@@ -8184,6 +8273,7 @@ private:
             transport.stop(false, false);
             transport.setPosition(head);
             paused = true;
+            mixerAutomation::followTransport(*edit, true, head);
         }
     }
 
@@ -9184,7 +9274,7 @@ private:
         }
         g.setFont(ju::FontOptions(13.0f, ju::Font::bold));
         g.setColour(ju::Colours::white);
-        auto name = clip.getName();
+        auto name = clipDisplayName(clip.getName());
         if (missing)
         {
             const auto filename = missing->getOriginalFile().getFileName();
@@ -10358,6 +10448,11 @@ private:
         recordButton->setToggleState(recordActive(), ju::dontSendNotification);
         inspectorButton->setToggleState(inspectorVisible(), ju::dontSendNotification);
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
+        refreshAutomationWorkspace();
+        const bool autoOn = !edit || mixerAutomation::enabled(*edit);
+        autoReadButton.setEnabled(edit && !edit->isRendering());
+        autoReadButton.setToggleState(autoOn, ju::dontSendNotification);
+        autoReadButton.setButtonText(autoOn ? "Auto ON" : "Auto OFF");
         updateTransportAppearance();
         if (edit)
         {
@@ -10447,7 +10542,7 @@ private:
         }
         else if (inspectorClip)
         {
-            description = takeName(*inspectorClip, inspectorClip->getName());
+            description = takeName(*inspectorClip, clipDisplayName(inspectorClip->getName()));
             const auto position = inspectorClip->getPosition();
             inspectorDetails += dynamic_cast<te::MidiClip*>(inspectorClip) ? "\nMIDI" : "\nAudio";
             if (auto* track = inspectorClip->getTrack())
@@ -10518,6 +10613,8 @@ private:
             if (!inspectorPan.isMouseButtonDown())
                 inspectorPan.setValue(*mixerParameterValue(inspectorTarget, MixerStrip::balance), ju::dontSendNotification);
         }
+        refreshAutomationDot(inspectorVolume, inspectorTarget, MixerStrip::gain);
+        refreshAutomationDot(inspectorPan, inspectorTarget, MixerStrip::balance);
         auto* sendTrack = inspectorTrack;
         const auto masterState = mixerSwitchValue(inspectorTarget, MixerStrip::masterSend);
         const bool sendLayoutChanged = inspectorMasterSend.isVisible() != masterState.has_value();
@@ -10533,6 +10630,7 @@ private:
             slider.setEnabled(liveInspector && level.has_value());
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);
+            refreshAutomationDot(slider, inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
         }
         if (sendLayoutChanged && !panels.mixerOpen && panels.inspectorOpen)
             resized();
@@ -10637,6 +10735,8 @@ private:
         const bool loopingClip = canLoop && inspectorClip->isLooping();
         clipLoop.setToggleState(loopingClip, ju::dontSendNotification);
         clipLoop.setButtonText(loopingClip ? "LOOP ON" : "LOOP OFF");
+        explodeLoop.setVisible(canLoop);
+        explodeLoop.setEnabled(canLoop && explodableLoop() == inspectorClip);
         inspectorLoopCount.setVisible(canLoop);
         inspectorLoopCount.setEnabled(canEditInspector);
         if (canLoop && !inspectorLoopCount.isBeingEdited())
@@ -10908,7 +11008,7 @@ private:
     ju::ComboBox instrumentChoice;
     ju::TextButton instrumentEdit { "Edit" };
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
-    ju::TextButton clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
+    ju::TextButton explodeLoop { "Explode" }, clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
     ju::Slider* parameterGesture = nullptr;
     EffectParameterStyle inspectorParameterStyle;
     std::array<ParameterSlider, 3> inspectorEQ;

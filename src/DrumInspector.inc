@@ -3,12 +3,12 @@
 
     void setDrumSend(te::AudioTrack& master, audioRouting::Bus bus, const ju::String& name)
     {
-        auto* send = audioRouting::routingPlugin<te::AuxSendPlugin>(master, audioRouting::busRole(bus));
+        const auto send = audioRouting::sendLevel(master, bus);
         if (!send)
             return;
         ju::AlertWindow dialog(name + " send", "Enter a level from -100 dB (off) to +6 dB.",
                                ju::MessageBoxIconType::NoIcon);
-        dialog.addTextEditor("gain", ju::String(send->getGainDb(), 1));
+        dialog.addTextEditor("gain", ju::String(*send, 1));
         dialog.addButton("Apply", 1);
         dialog.addButton("Cancel", 0, ju::KeyPress(ju::KeyPress::escapeKey));
         if (dialog.runModalLoop() != 1)
@@ -18,7 +18,8 @@
             || !std::isfinite(text.getFloatValue()) || text.getFloatValue() < -100.0f || text.getFloatValue() > 6.0f)
             return report("Enter a send level from -100 to +6 dB");
         edit->getUndoManager().beginNewTransaction("Set " + name + " send");
-        audioRouting::setSendLevel(master, bus, text.getFloatValue());
+        setMixerParameter(mixerTarget(master), bus == audioRouting::Bus::fx1 ? MixerStrip::fx1Send : MixerStrip::fx2Send,
+                          text.getFloatValue());
     }
 
     void showDrumMasterControls(te::AudioTrack& master)

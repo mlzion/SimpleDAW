@@ -312,7 +312,7 @@ inline bool isBusSoloed(te::Edit& edit, Bus bus)
 inline std::optional<float> sendLevel(te::AudioTrack& track, Bus bus)
 {
     if (auto* send = routingPlugin<te::AuxSendPlugin>(track, busRole(bus)))
-        return send->getGainDb();
+        return te::volumeFaderPositionToDB(send->gain->getCurrentExplicitValue());
     return std::nullopt;
 }
 

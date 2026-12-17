@@ -25,6 +25,7 @@ namespace te = tracktion;
 namespace ju = juce;
 #include "DrumMaster.h"
 #include "AudioRouting.h"
+#include "MixerAutomation.h"
 #include "TunerWindow.h"
 #include "Batch2Effects.h"
 #include "LibraryEffects.h"
@@ -46,6 +47,19 @@ bool runWf5c6b1RatTest(te::Engine&);
 
 namespace
 {
+// Keep native clip names intact for editing and Tracktion's recording numbering.
+ju::String clipDisplayName(const ju::String& name)
+{
+    const ju::String prefix("Recording ");
+    const auto start = name.lastIndexOf(prefix);
+    if (start < 0 || (start > 0 && name[start - 1] != ' '))
+        return name;
+    const auto suffix = name.substring(start + prefix.length());
+    if (suffix.isEmpty() || !ju::CharacterFunctions::isDigit(suffix[0]))
+        return name;
+    return name.substring(0, start) + "Rec " + suffix;
+}
+
 #include "PianoRoll.h"
 #include "DrumPattern.h"
 
@@ -147,13 +161,17 @@ bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
     return insertBuiltIn<PluginType>(track.pluginList, synth, index);
 }
 
-bool exportWave(te::Edit& edit, const ju::File& destination)
+bool exportWave(te::Edit& edit, const ju::File& destination, bool paused = false)
 {
     if (edit.getLength().inSeconds() <= 0.0)
         return false;
 
     ju::TemporaryFile output(destination);
     ju::WavAudioFormat wave;
+    mixerAutomation::followTransport(edit, true, {});
+    const ju::ScopeGuard restoreMix { [&] {
+        mixerAutomation::followTransport(edit, paused, edit.getTransport().getPosition());
+    } };
     const te::Edit::ScopedRenderStatus rendering(edit, true);
     te::Renderer::Parameters options(edit);
     options.destFile = output.getFile();
@@ -913,7 +931,10 @@ private:
             closeTuner();
             const bool countIn = newStart && beginCountIn(PendingTransport::recording, target);
             edit->setCountInMode(te::Edit::CountIn::none);
+            mixerAutomation::followTransport(*edit, true, transport.getPosition());
             transport.record(false);
+            if (!transport.isPlaying())
+                mixerAutomation::followTransport(*edit, false, {});
             if (countIn)
                 finishCountInPreparation();
             if (!punchDestinations.empty() && !transport.isRecording())
@@ -971,6 +992,7 @@ private:
         cancelCountIn();
         edit->getTransport().setPosition(editCursor);
         paused = false;
+        mixerAutomation::followTransport(*edit, false, {});
         if (cancelled)
             report("Count-in cancelled");
         else if (retained)
@@ -1019,6 +1041,12 @@ private:
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         saveSoundFontFingerprints();
 #endif
+        if (paused)
+            mixerAutomation::followTransport(*edit, false, {});
+        const ju::ScopeGuard resumeMix { [&] {
+            if (paused)
+                mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
+        } };
         const bool saved = te::EditFileOperations(*edit).save(false, true, false);
         if (saved)
         {
@@ -1218,7 +1246,7 @@ private:
                 if (file.withFileExtension("wav").exists())
                     return report("Choose a new WAV filename");
                 if (ready())
-                    report(exportWave(*edit, file.withFileExtension("wav")) ? "WAV exported" : "WAV export failed");
+                    report(exportWave(*edit, file.withFileExtension("wav"), paused) ? "WAV exported" : "WAV export failed");
             }, DefaultFolder::exports);
     }
 
@@ -1272,6 +1300,9 @@ public:
             || command == "--inspector-loop-test" || command == "--inspector-clone-test"
             || command == "--inspector-effects-test" || command == "--audio-overlap-test"
             || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test" || command == "--mx1-b4b-test"
+            || command == "--ma1-b1-test"
+            || command == "--ma1-b2-test"
+            || command == "--ma1-b3-test" || command == "--ma1-b4-test"
             || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
             || command == "--vmi-application-test" || command == "--tuner-lifecycle-test"
             || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
@@ -1323,6 +1354,12 @@ public:
                 passed = MainGui::testMx1B3B(*engine);
             else if (command == "--mx1-b4b-test")
                 passed = MainGui::testMx1B4B(*engine);
+            else if (command == "--ma1-b1-test")
+                passed = MainGui::testNativeAutomation(*engine);
+            else if (command == "--ma1-b2-test")
+                passed = MainGui::testAutomationSliders(*engine);
+            else if (command == "--ma1-b3-test" || command == "--ma1-b4-test")
+                passed = MainGui::testAutomationWorkspace(*engine, command == "--ma1-b4-test");
             else if (command == "--mixer-b1-test")
                 passed = MainGui::testMixerB1(*engine);
             else if (command == "--mixer-b2-test")
