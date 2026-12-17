@@ -333,6 +333,7 @@ public:
         editingPanelArea.setInterceptsMouseClicks(false, true);
         editingPanelArea.addChildComponent(outgoingEditor);
         editingPanelArea.addChildComponent(effectsEditor);
+        configureBrowser();
         outgoingEditor.setInterceptsMouseClicks(false, false);
         effectsEditor.addMouseListener(this, true);
         editingPanelArea.addChildComponent(pianoRoll);
@@ -472,15 +473,7 @@ public:
         inspectorControls.addChildComponent(instrumentLabel);
         inspectorControls.addChildComponent(instrumentChoice);
         inspectorControls.addChildComponent(instrumentEdit);
-        instrumentChoice.addItem("None", int(InstrumentKind::none));
-        instrumentChoice.addItem("Four Oscillator", int(InstrumentKind::fourOsc));
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-        instrumentChoice.addItem("SoundFont Player", int(InstrumentKind::soundFont));
-#endif
-        instrumentChoice.onChange = [this] {
-            if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
-                selectTrackInstrument(*track, static_cast<InstrumentKind>(instrumentChoice.getSelectedId()));
-        };
+        instrumentChoice.onClick = [this] { openBrowser(pluginBrowser::Mode::instrument); };
         instrumentEdit.onClick = [this] {
             if (auto* track = actionTrack(); track && inspectorContext == EditingArea::tracks)
             {
@@ -812,23 +805,7 @@ public:
             updateControls();
         };
         inspectorControls.addChildComponent(eqBypass);
-        button(effectButtons, "ADD EFFECT", [this] {
-            auto* list = inspectorChannelPlugins();
-            if (!list || !editingStopped())
-                return;
-            auto* track = inspectorChannelTrack();
-            auto* project = edit.get();
-            auto menu = track && !panels.mixerOpen
-                ? trackInsertMenu(*track)
-                : effectInsertMenu(inspectorEffectsList().size() < 8, false);
-            const auto choice = menu.show();
-            if (!choice || edit.get() != project || !editingStopped() || inspectorChannelPlugins() != list)
-                return;
-            if (choice == 4)
-                loadVst3();
-            else
-                editInspectorEffect(0, choice);
-        });
+        button(effectButtons, "ADD EFFECT", [this] { openBrowser(pluginBrowser::Mode::effects); });
         button(effectButtons, "ENABLE / DISABLE", [this] { editInspectorEffect(2); });
         for (auto* button : effectButtons)
             inspectorControls.addChildComponent(button);
@@ -841,6 +818,8 @@ public:
         heightButton->setWantsKeyboardFocus(false);
         heightButton->setTooltip("Toggle highlighted track heights, or all tracks when nothing is selected");
         report("Create or open a project to begin");
+        if (preferences == ju::File{})
+            ensureResourceDirectories();
         setSize(1440, 850);
         updateControls();
         loadVmiPorts();
@@ -882,6 +861,7 @@ public:
         hidePianoRoll();
         hideDrumEditor();
         actionSelection.requestedArea = EditingArea::window;
+        browser.setVisible(false);
         effectsEditor.setVisible(true);
         effectsEditor.toFront(false);
         resized();
@@ -939,15 +919,14 @@ public:
         menuBar.setBounds(menuRow);
         layoutTransport(area.removeFromTop(84));
         area.removeFromTop(4);
-        auto toolbar = panels.mixerOpen && !busInspectorOpen ? ju::Rectangle<int>{} : area.removeFromTop(42);
+        auto toolbar = area.removeFromTop(42);
         const int count = static_cast<int>(actionButtons.size());
         const int cell = toolbar.getWidth() / count;
         toolbar.removeFromLeft((toolbar.getWidth() % count) / 2);
         for (const auto& slot : actionButtons)
         {
-            slot.button->setVisible(!panels.mixerOpen || (busInspectorOpen && isEffectAction(slot.action)));
-            if (slot.button->isVisible())
-                slot.button->setBounds(toolbar.removeFromLeft(cell).reduced(2));
+            slot.button->setVisible(true);
+            slot.button->setBounds(toolbar.removeFromLeft(cell).reduced(2));
         }
         area.removeFromTop(4);
         status.setBounds(area.removeFromBottom(26));
@@ -959,7 +938,7 @@ public:
             selector.setVisible(panels.mixerOpen && showInspector);
         inspector.setVisible(showInspector);
         inspectorDivider.setVisible(showInspector);
-        editingPanelArea.setVisible(!panels.mixerOpen || (effectsEditor.isVisible() && isBusEffectsEditor())
+        editingPanelArea.setVisible(browser.isVisible() || !panels.mixerOpen || (effectsEditor.isVisible() && isBusEffectsEditor())
                                    || editorAnimator.isAnimating(&outgoingEditor));
         mixerPanel.setVisible(panels.mixerOpen);
         for (auto* control : trackCreationButtons)
@@ -1073,6 +1052,7 @@ public:
                 editingPanelArea.setBounds(area.removeFromBottom(height));
                 editingPanelArea.toFront(false);
                 effectsEditor.setBounds(editingPanelArea.getLocalBounds());
+                browser.setBounds(editingPanelArea.getLocalBounds());
             }
             return;
         }
@@ -1091,7 +1071,13 @@ public:
         }
         else
 #endif
-        if (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible())
+        if (browser.isVisible())
+        {
+            auto timeline = area.withTrimmedLeft(headerWidth);
+            editingPanelArea.setBounds(timeline.removeFromBottom(ju::roundToInt(0.8 * timeline.getHeight())));
+            browser.setBounds(editingPanelArea.getLocalBounds());
+        }
+        else if (effectsEditor.isVisible() || pianoRoll.isVisible() || drumEditor.isVisible())
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
             ju::Component* editor = drumEditor.isVisible() ? static_cast<ju::Component*>(&drumEditor)
@@ -5075,6 +5061,7 @@ private:
                 addVmiPortMenu(menu, false);
                 menu.addItem("Audio Clip Fades…", [this] { showClipFadeSettings(); });
                 menu.addItem("Metronome & Count-in…", [this] { showMetronomeSettings(); });
+                menu.addItem("Manage Plugins…", [this] { openBrowser(pluginBrowser::Mode::management); });
                 menu.addItem("SimpleDAW Resource Root…", [this] { chooseResourceRoot(); });
                 menu.addItem("Refresh Drum Library", [this] { if (ensureResourceDirectories()) refreshDrumLibrary(); });
                 auto* master = edit ? drumMaster::find(*edit) : nullptr;
@@ -7037,6 +7024,8 @@ private:
             return automationEditor.canApply(action);
         if (!editingStopped())
             return false;
+        if (panels.mixerOpen && (!busInspectorOpen || activeEditingArea() != EditingArea::inspector))
+            return false;
         if (pianoRollHasFocus())
         {
             const auto note = noteAction(action);
@@ -7058,7 +7047,7 @@ private:
             return canRemoveEffects(effects);
         }
         // The bus toolbar must never act on the hidden arrangement.
-        if (panels.mixerOpen && busInspectorOpen && isEffectAction(action))
+        if (panels.mixerOpen)
             return false;
         if (activeEditingArea() == EditingArea::tracks)
         {
@@ -7156,7 +7145,7 @@ private:
     {
         using Action = UniversalAction;
         ju::String reason;
-        if (!autoEditing && canEditTimeline() && !(panels.mixerOpen && busInspectorOpen))
+        if (!autoEditing && canEditTimeline() && !panels.mixerOpen)
         {
             if (action == Action::paste)
                 pastePlan(&reason);
@@ -7412,30 +7401,6 @@ private:
 
     static constexpr int firstLibraryEffectChoice = 9;
 
-    static ju::PopupMenu trackInsertMenu(te::AudioTrack& track)
-    {
-        return effectInsertMenu(audioInserts(&track).size() < 8, canInsertInstrument(track));
-    }
-
-    static ju::PopupMenu effectInsertMenu(bool hasRoom, bool canAddInstrument)
-    {
-        ju::PopupMenu menu;
-        menu.addItem(1, "Reverb", hasRoom);
-        menu.addItem(2, "Compressor", hasRoom);
-        menu.addItem(5, batch2::Equaliser::getPluginName(), hasRoom);
-        menu.addItem(6, batch2::Limiter::getPluginName(), hasRoom);
-        menu.addItem(7, batch2::NoiseGate::getPluginName(), hasRoom);
-        for (size_t i = 0; i < libraryFx::definitions.size(); ++i)
-            menu.addItem(firstLibraryEffectChoice + static_cast<int>(i), libraryFx::definitions[i].name, hasRoom);
-        menu.addItem(firstLibraryEffectChoice + libraryFx::count, "American Clean", hasRoom);
-        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 1, "British Plexi", hasRoom);
-        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 2, americanClean::BritishClassA::getPluginName(), hasRoom);
-        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 3, americanClean::ModernHighGain::getPluginName(), hasRoom);
-        menu.addItem(firstLibraryEffectChoice + libraryFx::count + 4, americanClean::VintageBass::getPluginName(), hasRoom);
-        menu.addItem(4, "Load VST3", hasRoom || canAddInstrument);
-        return menu;
-    }
-
     enum class InstrumentKind { none = 1, fourOsc, soundFont, external };
 
     static te::Plugin* trackSynth(te::AudioTrack& track)
@@ -7455,15 +7420,27 @@ private:
         return InstrumentKind::none;
     }
 
-    void selectTrackInstrument(te::AudioTrack& track, InstrumentKind next)
+    #include "BrowserWorkspace.inc"
+
+    void selectTrackInstrument(te::AudioTrack& track, InstrumentKind next,
+                               const ju::PluginDescription* external = nullptr)
     {
         const auto previous = instrumentKind(track);
-        if (!editingStopped() || previous == next || next == InstrumentKind::external
+        if (!editingStopped() || (previous == next && !external) || (next == InstrumentKind::external && !external)
             || drumMaster::isDrum(track) || trackType(track) != TrackType::midi)
             return;
-        auto* previousSynth = trackSynth(track);
+        te::Plugin::Ptr previousSynth { trackSynth(track) };
+        te::Plugin::Ptr replacement;
+        if (external)
+        {
+            replacement = loadBrowserPlugin(*external);
+            if (!replacement || inspectorChannelTrack() != &track || !browserDestination(true))
+                return;
+        }
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Select track instrument");
+        if (replacement && !track.pluginList.insertPlugin(replacement->state, 0))
+            return report("Could not insert instrument");
         if (next == InstrumentKind::fourOsc && !insertBuiltIn<te::FourOscPlugin>(track, true))
             return;
         closeSoundFontEditor();
@@ -7482,6 +7459,7 @@ private:
             track.soundFontDisplay->request.store(0, std::memory_order_relaxed);
         }
 #endif
+        undo.beginNewTransaction();
         edit->markAsChanged();
         edit->restartPlayback();
         updateControls();
@@ -7938,6 +7916,8 @@ private:
 
     void suspendEffectsEditor()
     {
+        editorAnimator.cancelAnimation(&browser, false);
+        browser.setVisible(false);
         if (!effectsEditor.isVisible())
             return;
         editorAnimator.cancelAnimation(&effectsEditor, false);
@@ -8001,6 +7981,7 @@ private:
 
     void setProject(std::unique_ptr<te::Edit> next, const ju::File& file)
     {
+        browser.setVisible(false);
         ++midiClickGeneration;
         if (!audioRouting::prepare(*next))
         {
@@ -10883,14 +10864,13 @@ private:
         instrumentLabel.setVisible(hasInstrumentSection);
         instrumentChoice.setVisible(hasInstrumentSection);
         instrumentEdit.setVisible(hasInstrumentSection);
-        instrumentChoice.setEnabled(canEditInspector);
+        instrumentChoice.setEnabled(hasInstrumentSection && browserDestination(true));
         if (hasInstrumentSection)
         {
             const auto kind = instrumentKind(*inspectorTrack);
-            if (kind == InstrumentKind::external)
-                instrumentChoice.setText(trackSynth(*inspectorTrack)->getName(), ju::dontSendNotification);
-            else
-                instrumentChoice.setSelectedId(int(kind), ju::dontSendNotification);
+            instrumentChoice.setButtonText(kind == InstrumentKind::external ? trackSynth(*inspectorTrack)->getName()
+                : ju::String(kind == InstrumentKind::fourOsc ? "Four Oscillator"
+                             : kind == InstrumentKind::soundFont ? "SoundFont Player" : "None"));
             instrumentEdit.setEnabled(kind == InstrumentKind::external
 #if SIMPLEDAW_ENABLE_SOUNDFONT
                 || kind == InstrumentKind::soundFont
@@ -10961,7 +10941,7 @@ private:
                 }
             if (inspectorEffects.getSelectedRows() != rows)
                 inspectorEffects.setSelectedRows(rows, ju::dontSendNotification);
-            effectButtons.front()->setEnabled(canEditInspector && (effects.size() < 8 || (inspectorTrack && canInsertInstrument(*inspectorTrack))));
+            effectButtons.front()->setEnabled(canEditInspector && effects.size() < 8 && browserDestination(false));
             auto& disable = *static_cast<ju::TextButton*>(effectButtons[1]);
             disable.setEnabled(liveInspector && ids.size() == 1);
             EffectsEditor::updateBypassIndicator(disable, ids.size() == 1 && selected && !selected->isEnabled());
@@ -11025,6 +11005,13 @@ private:
             };
             syncFade(inspectorFadeIn, audio->getFadeIn(), audio->getFadeOut());
             syncFade(inspectorFadeOut, audio->getFadeOut(), audio->getFadeIn());
+        }
+        if (browser.isVisible())
+        {
+            const auto destination = channelTrack ? channelTrack->getName()
+                : ju::String(channelList ? "Master" : "No destination");
+            browser.destination(destination, browserDestination(browser.mode == pluginBrowser::Mode::instrument)
+                && (browser.mode != pluginBrowser::Mode::effects || inspectorEffectsList().size() < 8));
         }
         inspectorButtons[0]->setEnabled(editingStopped() && channelList);
         inspectorButtons[1]->setEnabled(editingStopped() && (busMode ? channelList && busSettings.has_value()
@@ -11223,7 +11210,7 @@ private:
     ju::Label inspectorName, inspectorLoopCount;
     std::unique_ptr<ju::TextButton> drumKitButton;
     ju::Label instrumentLabel { {}, "Instrument" };
-    ju::ComboBox instrumentChoice;
+    ju::TextButton instrumentChoice;
     ju::TextButton instrumentEdit { "Edit" };
     ju::Label clipGainLabel { {}, "Gain" }, fadeInLabel { {}, "Fade In" }, fadeOutLabel { {}, "Fade Out" };
     ju::TextButton explodeLoop { "Explode" }, clipLoop { "LOOP OFF" }, clipMute { "CLIP MUTE" }, eqBypass { "EQ BYPASS" };
@@ -11250,6 +11237,7 @@ private:
 #endif
     ju::ImageComponent outgoingEditor;
     EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { updateControls(); } };
+    pluginBrowser::Browser browser { engine.getPluginManager(), settings };
     PianoRoll pianoRoll;
     DrumEditorSurface drumEditor { *this };
     te::EditItemID drumPatternID;

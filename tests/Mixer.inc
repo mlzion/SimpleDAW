@@ -152,7 +152,8 @@
 
         gui.setSize(1060, 580);
         if (!check((gui.arrangement.isVisible() && gui.arrangement.getHeight() == rulerHeight) && !gui.heightButton->isVisible()
-                   && gui.inspectorButton->isVisible() && !gui.actionButtons.front().button->isVisible()
+                   && gui.inspectorButton->isVisible() && std::all_of(gui.actionButtons.begin(), gui.actionButtons.end(),
+                       [](const auto& slot) { return slot.button->isVisible(); })
                    && !gui.autoRecButton.isVisible() && gui.mixerButton->getButtonText() == "MIXER"
                    && gui.historySummary.getBottom() <= gui.arrangement.getY()
                    && gui.navigation.front()->getY() >= gui.mixerPanel.getBottom()

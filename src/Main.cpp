@@ -85,6 +85,7 @@ class SimpleDawEngineBehaviour final : public te::EngineBehaviour
 {
 public:
     explicit SimpleDawEngineBehaviour(bool testingIn) : testing(testingIn) {}
+    bool canScanPluginsOutOfProcess() override { return true; }
     bool autoInitialiseDeviceManager() override { return !testing; }
 
     te::EditLimits getEditLimits() override
@@ -494,6 +495,7 @@ static bool testLinuxAlsa(bool duplex)
 #include "EffectParameterStyle.h"
 #include "ParameterPresetStore.h"
 #include "EffectsEditor.h"
+#include "PluginBrowser.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
                       private ju::ApplicationCommandTarget, private te::TransportControl::Listener
@@ -1177,62 +1179,6 @@ private:
                     report(result.wasOk() ? ju::String("MIDI imported") : result.getErrorMessage());
                 }
             }, DefaultFolder::midi);
-    }
-
-    void loadVst3()
-    {
-        auto* track = inspectorChannelTrack();
-        auto* list = inspectorChannelPlugins();
-        if (!editingStopped() || !list)
-            return;
-        auto* project = edit.get();
-
-        chooseFile("Select an installed VST3", "*.vst3",
-            ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles
-                | ju::FileBrowserComponent::canSelectDirectories,
-            [this, project, track, list](const ju::File& file) {
-                const auto stillSelected = [&] {
-                    return edit.get() == project && editingStopped()
-                        && inspectorChannelPlugins() == list;
-                };
-                if (!stillSelected() || !file.hasFileExtension("vst3"))
-                    return;
-
-                auto& manager = engine.getPluginManager();
-                ju::OwnedArray<ju::PluginDescription> descriptions;
-                for (auto* format : manager.pluginFormatManager.getFormats())
-                    if (format->getName() == "VST3")
-                        manager.knownPluginList.scanAndAddFile(file.getFullPathName(), false, descriptions, *format);
-
-                if (descriptions.isEmpty())
-                    return report("No VST3 found at this path");
-
-                ju::PopupMenu menu;
-                for (int i = 0; i < descriptions.size(); ++i)
-                    menu.addItem(i + 1, descriptions[i]->name);
-
-                if (const int choice = menu.show(); choice > 0)
-                {
-                    if (!stillSelected())
-                        return;
-                    if (descriptions[choice - 1]->isInstrument && (!track || panels.mixerOpen || !canInsertInstrument(*track)))
-                        return report("An instrument needs an ordinary MIDI track without a synth");
-                    if (!descriptions[choice - 1]->isInstrument && inspectorEffectsList().size() >= 8)
-                        return report("The track has eight or more audio inserts");
-                    auto plugin = edit->getPluginCache().createNewPlugin(
-                        te::ExternalPlugin::xmlTypeName, *descriptions[choice - 1]);
-                    if (plugin == nullptr || plugin->getWrappedAudioProcessor() == nullptr)
-                        return report("Could not load VST3");
-
-                    edit->getUndoManager().beginNewTransaction("Insert VST3");
-                    const int index = descriptions[choice - 1]->isInstrument ? 0
-                        : track ? audioInsertIndex(*track) : audioInsertIndex(*list, edit->getMasterVolumePlugin().get());
-                    if (!list->insertPlugin(plugin->state, index))
-                        return report("Could not insert VST3");
-                    report("Inserted " + descriptions[choice - 1]->name);
-                    updateControls();
-                }
-            }, DefaultFolder::vst3);
     }
 
     void exportProject()

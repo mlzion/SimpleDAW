@@ -22,7 +22,7 @@
             return false;
         gui.selectTrack(gui.visibleTracks().indexOf(track));
         const auto change = [&](InstrumentKind kind) {
-            gui.instrumentChoice.setSelectedId(int(kind), ju::sendNotificationSync);
+            gui.selectTrackInstrument(*track, kind);
             return instrumentKind(*track) == kind;
         };
         if (!check(gui.instrumentChoice.isVisible() && change(InstrumentKind::fourOsc), "R01 select Four Oscillator"))

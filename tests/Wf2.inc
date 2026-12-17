@@ -81,29 +81,46 @@
                    "global MIN preserves drum visibility, project content, history and transport position"))
             return false;
 
-        const auto choiceEnabled = [](te::AudioTrack& target, int id) {
-            const auto menu = trackInsertMenu(target);
-            for (ju::PopupMenu::MenuItemIterator it(menu); it.next();)
-                if (it.getItem().itemID == id)
-                    return it.getItem().isEnabled;
-            return false;
-        };
         gui.selectTrack(gui.visibleTracks().indexOf(midi));
         gui.editInspectorEffect(0);
         if (!check(gui.instrumentChoice.isVisible() && canInsertInstrument(*midi)
                 && !canInsertInstrument(*audio) && !canInsertInstrument(*master)
-                && !choiceEnabled(*midi, 3) && choiceEnabled(*audio, 4),
-                   "instrument eligibility and retained VST3 access"))
+                && gui.browserDestination(true),
+                   "instrument destination eligibility"))
             return false;
-        gui.instrumentChoice.setSelectedId(int(InstrumentKind::fourOsc), ju::sendNotificationSync);
+        gui.selectTrackInstrument(*midi, InstrumentKind::fourOsc);
         auto* instrument = dynamic_cast<te::FourOscPlugin*>(midi->pluginList[0]);
         const auto pluginCount = midi->pluginList.size();
-        gui.instrumentChoice.setSelectedId(int(InstrumentKind::fourOsc), ju::sendNotificationSync);
+        gui.selectTrackInstrument(*midi, InstrumentKind::fourOsc);
         if (!check(instrument && pluginCount == midi->pluginList.size()
-                && !canInsertInstrument(*midi) && choiceEnabled(*midi, 4)
+                && !canInsertInstrument(*midi) && gui.browserDestination(true)
                 && midi->pluginList.indexOf(audioInserts(midi).front()) > 0,
                    "synth precedes the effect, duplicate is disabled"))
             return false;
+        const auto effectID = audioInserts(midi).front()->itemID;
+        const auto clipState = clip->state.createCopy();
+        auto& history = gui.edit->getUndoManager();
+        const auto intact = [&] {
+            auto inserts = audioInserts(midi);
+            return inserts.size() == 1 && inserts.front()->itemID == effectID
+                && midi->getClips().contains(clip.get()) && clip->state.isEquivalentTo(clipState);
+        };
+        gui.selectTrackInstrument(*midi, InstrumentKind::none);
+        if (!check(instrumentKind(*midi) == InstrumentKind::none && intact()
+                   && history.undo() && instrumentKind(*midi) == InstrumentKind::fourOsc && intact()
+                   && history.redo() && instrumentKind(*midi) == InstrumentKind::none && intact()
+                   && history.undo() && instrumentKind(*midi) == InstrumentKind::fourOsc && intact(),
+                   "instrument removal history preserves clip and downstream effect"))
+            return false;
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        gui.selectTrackInstrument(*midi, InstrumentKind::soundFont);
+        if (!check(instrumentKind(*midi) == InstrumentKind::soundFont && !trackSynth(*midi) && intact()
+                   && history.undo() && instrumentKind(*midi) == InstrumentKind::fourOsc && intact()
+                   && history.redo() && instrumentKind(*midi) == InstrumentKind::soundFont && intact()
+                   && history.undo() && instrumentKind(*midi) == InstrumentKind::fourOsc && intact(),
+                   "instrument replacement history preserves clip and downstream effect"))
+            return false;
+#endif
         if (!check(exportWave(*gui.edit, output.getFile()), "render built-in MIDI Synth"))
             return false;
         ju::WavAudioFormat format;

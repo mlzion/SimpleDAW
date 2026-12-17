@@ -27,6 +27,14 @@
         const auto resourceRoot = root.getChildFile("Resources with spaces");
         if (resourceRoot.createDirectory().failed())
             return false;
+        ju::PluginDescription fixture;
+        fixture.name = "Fixture";
+        fixture.pluginFormatName = "VST3";
+        fixture.category = "EQ";
+        fixture.uniqueId = 123;
+        fixture.numInputChannels = fixture.numOutputChannels = 2;
+        fixture.fileOrIdentifier = resourceRoot.getChildFile("Plugins/VST3/Fixture.vst3").getFullPathName();
+        const auto key = pluginBrowser::identity(fixture);
         const auto sample = resourceRoot.getChildFile("Drum Samples/Shaker_Tight.wav");
         {
             MainGui gui(engine, preferences);
@@ -106,16 +114,46 @@
             if (!check(!gui.openProjectFile(project, false) && *cancelled && gui.projectFile == copy
                     && gui.recentProjects() == last, "cancelling unsaved-project confirmation preserves history"))
                 return false;
+            ju::KnownPluginList inventory;
+            inventory.addType(fixture);
+            auto duplicate = fixture;
+            duplicate.fileOrIdentifier = root.getChildFile("Other/Fixture.vst3").getFullPathName();
+            inventory.addType(duplicate);
+            gui.settings.setValue(key + "_category", "Mix");
+            gui.settings.setValue(key + "_favorite", true);
+            gui.settings.setValue(key + "_hidden", true);
+            if (!check(pluginBrowser::saveInventory(gui.settings, inventory, resourceRoot) == 1,
+                       "one entry per VST3 class across search locations"))
+                return false;
             if (!gui.setResourceRoot(resourceRoot))
                 return false;
         }
         {
             MainGui restarted(engine, preferences);
+            using Mode = pluginBrowser::Mode;
+            ju::KnownPluginList empty;
+            std::vector<pluginBrowser::Entry> entries;
+            pluginBrowser::appendInventory(entries, restarted.settings, empty, second);
+            if (entries.size() != 1)
+                return false;
+            auto& entry = entries.front();
+            entry.restore(restarted.settings);
+            if (!check(entry.description.fileOrIdentifier == second.getChildFile("Plugins/VST3/Fixture.vst3").getFullPathName()
+                       && entry.matches(Mode::effects, "VST3", "Mix", "FIX", true, true)
+                       && !entry.matches(Mode::effects, "All", "Mix", "", false, false)
+                       && !entry.matches(Mode::instrument, "All", "", "", false, true)
+                       && !entry.matches(Mode::management, "LV2", "Mix", "", false, true)
+                       && !entry.matches(Mode::effects, "VST3", "EQ", "", false, true),
+                       "portable inventory and independent organization filters survive restart"))
+                return false;
             if (!check(restarted.recentProjects().getFirst() == copy
                     && restarted.chooserFolder(DefaultFolder::projects) == resourceRoot.getChildFile("Projects")
                     && restarted.chooserFolder(DefaultFolder::audio) == resourceRoot.getChildFile("Projects")
                     && resourceRoot.getChildFile("Drum Patterns").isDirectory()
                     && resourceRoot.getChildFile("Impulse Responses").isDirectory()
+                    && resourceRoot.getChildFile("Plugins/VST3").isDirectory()
+                    && resourceRoot.getChildFile("Plugins/LV2").isDirectory()
+                    && resourceRoot.getChildFile("Plugins/JSFX").isDirectory()
                     && resourceRoot.getChildFile("Presets").isDirectory(),
                        "history and the resource root persist"))
                 return false;

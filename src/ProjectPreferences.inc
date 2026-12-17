@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    enum class DefaultFolder { projects, audio, midi, drums, soundFonts, vst3, exports, resourceRoot };
+    enum class DefaultFolder { projects, audio, midi, drums, soundFonts, exports, resourceRoot };
     static constexpr const char* resourceRootKey = "resourceRoot";
     static constexpr std::array resourceSubdirectories {
-        "Projects", "Drum Samples", "Drum Patterns", "SoundFonts", "Impulse Responses", "Presets"
+        "Projects", "Drum Samples", "Drum Patterns", "SoundFonts", "Impulse Responses", "Presets",
+        "Plugins/VST3", "Plugins/LV2", "Plugins/JSFX"
     };
     static constexpr const char* recentProjectsKey = "recentProjects";
     static constexpr int recentProjectsLimit = 6;
@@ -122,6 +123,8 @@
             report("Could not save the resource root preference");
             return false;
         }
+        if (browser.isVisible())
+            browser.open(browser.mode);
         refreshDrumLibrary();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         closeSoundFontEditor();
@@ -147,18 +150,6 @@
                     return managedProject() ? projectFile.getParentDirectory().getChildFile("Exports")
                                             : projectFile.getParentDirectory();
                 break;
-            case DefaultFolder::vst3:
-            {
-                for (const auto& path : engine.getPluginManager().pluginFormatManager.getFormats())
-                    if (path->getName() == "VST3")
-                    {
-                        const auto directories = path->getDefaultLocationsToSearch();
-                        for (int i = 0; i < directories.getNumPaths(); ++i)
-                            if (auto directory = directories[i]; directory.isDirectory())
-                                return directory;
-                    }
-                return ju::File::getSpecialLocation(ju::File::userDocumentsDirectory);
-            }
             case DefaultFolder::projects:
             case DefaultFolder::audio:
             case DefaultFolder::midi:
@@ -176,7 +167,7 @@
                 start = start.getParentDirectory();
             return start;
         }
-        if (folder != DefaultFolder::vst3 && folder != DefaultFolder::exports && !ensureResourceDirectories())
+        if (folder != DefaultFolder::exports && !ensureResourceDirectories())
             return {};
         if (folder == DefaultFolder::exports && managedProject())
         {
