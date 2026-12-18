@@ -28,6 +28,7 @@ Branch: `design-sandbox`
 | IDEA-006 | Drum Pattern Library | Master Drum Track / workflow enhancement | APPROVED | Independent reusable pattern files; default-kit audition; GM-based mapping. |
 | IDEA-007 | Simplified Mixing and Mastering | Dedicated pre-v1.0 development phase after mixer/routing and automation foundations | APPROVED | Core objective: accessible mixing and mastering for non-engineers; detailed features pending design approval. |
 | IDEA-008 | SoundFont-derived drum buffers | Drum Master V2 | APPROVED | Render selected SF2 percussion into RAM; reuse existing drum engine; no standalone sample files. |
+| IDEA-009 | Advanced Audio Export | v0.59.0 | APPROVED | WAV/MP3, combinable scope filters, processed mix/stems/clips, automatic tails. |
 
 ## Implementation phase index
 
@@ -81,6 +82,12 @@ This index groups sandbox ideas by **recommended** phase for future planning. A 
 | --- | --- | --- | --- |
 | [IDEA-008 — SoundFont-derived drum buffers](#idea-008--soundfont-derived-drum-buffers-2026-12-16) | APPROVED | Not promoted | Not authorized; engineering review pending |
 
+### v0.59.0 — Advanced Audio Export
+
+| Idea | Sandbox status | Canonical spec | Implementation |
+| --- | --- | --- | --- |
+| [IDEA-009 — Advanced Audio Export](#idea-009--advanced-audio-export-2026-12-17) | APPROVED | Not promoted | Not authorized |
+
 ### Unscheduled / awaiting phase assignment
 
 No ideas currently assigned.
@@ -100,6 +107,8 @@ Use the same idea ID throughout discussion, specification promotion, implementat
 
 | IDEA-007 | Not promoted | Not authorized | — | — | Sandbox approved objective; detailed scope pending |
 | IDEA-008 | Not promoted | Not authorized | — | — | Sandbox approved for Drum Master V2; feasibility review pending |
+
+| IDEA-009 | Not promoted | Not authorized | — | — | Sandbox approved; technical audit pending |
 
 When an idea progresses, record the canonical spec document and section, promotion PR/commit, explicit implementation authorization, implementation PR/commit, release version, and acceptance result. Never label an idea implemented solely because its sandbox status is APPROVED. Preserve history after delivery rather than removing completed ideas.
 
@@ -291,6 +300,20 @@ Add an entry for each idea with its ID, date, status, scope, behavior, tradeoffs
 **Engineering review:** Validate rendering fidelity, velocity response, decay and release tails, hi-hat choking, sample rate handling, memory/load time, safe buffer replacement, missing source recovery, project persistence, and existing drum engine compatibility. Establish whether native rendering can reuse existing dependencies. Test independent lane processing and normal mix export. No performance figures or direct reuse are yet verified.
 
 **Authority:** Approved for future Drum Master V2 specification promotion only. No implementation authorization, canonical spec changes or changes to active development branches.
+
+### IDEA-009 — Advanced Audio Export (2026-12-17)
+
+**Status:** APPROVED design direction; implementation not authorized.
+**Target:** v0.59.0 planned placeholder, replacing the Finished Song Export scope.
+
+- Consolidate existing WAV export into File > Export Audio; support WAV and MP3. Reuse existing rendering and selection mechanisms.
+- Independent optional filters: selected tracks, selected clips, time window. Combine by intersection; none means entire project. Disable unavailable filters and report empty intersections.
+- Honor existing mute/solo (including clips, drum lanes and bus audition as applicable); selection never overrides mixer state. Render audio, MIDI instruments and drums to audio with applicable clip, track, automation, FX bus and Master processing. Exclude metronome and live input.
+- Combined mix by default; individual track and individual clip files as additional modes. Preserve relative timing and gaps. Project/track export starts at project beginning; selected clips start at first included clip; explicit window overrides range. Individual track files share a common start for alignment. Exact individual clip naming/range details to be reviewed.
+- Range limits source material, not output duration. Include resulting instrument releases, drum decays and effect tails even beyond an explicit window. Automatic tail detection proposed; threshold, hold time, maximum duration and handling of persistent output require engineering review. Consider pre-roll for correct state at window start without exporting preceding material.
+- Preserve project state; offline render where supported, progress/cancel, safe output file handling. Proposed defaults/options: WAV 16/24/32-bit float (24-bit default), project sample rate with 44.1/48 kHz options, MP3 320 kbps CBR, stereo default with optional mono, clipping warning without automatic gain change, remembered export folder and project/track/clip-derived filenames. These UI/format details remain subject to final design review.
+- Audit existing Tracktion render path and LAME integration, dependency licensing and AppImage packaging. Shared nonlinear bus/Master processing on individually rendered stems may prevent exact reconstruction of the combined mix; document and qualify behavior.
+- Native MIDI file export deferred. Dry export not included in initial scope; normalization, loudness targets and mastering controls deferred. No code changes or build authorization.
 
 ## Promotion log
 
