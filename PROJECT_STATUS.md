@@ -2,7 +2,7 @@
 
 ## v0.33.0 — B2 closed, B3-A01 at owner acceptance
 
-The owner accepted B2 on `v0.33.0-plugins` at `0fba16bced2a95a5037198df5fe3289ef9cd8d7f`. CB4-R1 recorded 5 PASS and 0 FAIL at Level 2 and 10 PASS and 0 FAIL in owner evaluation. B3-A01 implements original VST3 effect and instrument windows and awaits owner evaluation. FA-01 and FA-02 transfer to B3-A02. [B2 closure](docs/acceptance/v0.33.0-B2.md) · [B3-A01 owner checklist](docs/acceptance/v0.33.0-B3-A01.md)
+The owner accepted B2 on `v0.33.0-plugins` at `0fba16bced2a95a5037198df5fe3289ef9cd8d7f`. CB4-R1 recorded 5 PASS and 0 FAIL at Level 2 and 10 PASS and 0 FAIL in owner evaluation. B3-A01 implements original VST3 effect and instrument windows. The initial Level 2 run recorded 4 PASS and 2 FAIL. R1 awaits Level 2 verification and owner evaluation. FA-01 and FA-02 transfer to B3-A02. [B2 closure](docs/acceptance/v0.33.0-B2.md) · [B3-A01 owner checklist](docs/acceptance/v0.33.0-B3-A01.md)
 
 ## v0.28.0 — Owner accepted 2026-12-13
 
