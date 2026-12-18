@@ -363,12 +363,6 @@
                 title.removeFromRight(4);
             }
             g.drawText(name, title, ju::Justification::centredLeft, true);
-            if (detail == "Mixed legacy")
-            {
-                g.setFont(11.0f);
-                g.setColour(ju::Colours::lightgrey);
-                g.drawFittedText(detail, 5, 24, getWidth() - 10, 12, ju::Justification::centredLeft, 1);
-            }
             if (selected)
             {
                 g.setColour(ju::Colour(0xff44bddb));

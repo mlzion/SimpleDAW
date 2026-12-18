@@ -47,6 +47,17 @@ bool runWf5c3AmplifierTest(te::Engine&);
 bool runWf5c5ModulationTest(te::Engine&);
 bool runWf5c6b1RatTest(te::Engine&);
 
+const ju::Identifier trackTypeProperty("simpleDawTrackType");
+
+void ensureTypedAudioTracks(te::Edit& edit, int count)
+{
+    const auto existing = te::getAudioTracks(edit);
+    edit.ensureNumberOfAudioTracks(count);
+    for (auto* track : te::getAudioTracks(edit))
+        if (!existing.contains(track))
+            track->state.setProperty(trackTypeProperty, "Audio", nullptr);
+}
+
 namespace
 {
 // Keep native clip names intact for editing and Tracktion's recording numbering.
@@ -234,7 +245,7 @@ bool smokeTest(te::Engine& engine)
 
     auto path = folder.getChildFile("test.tracktionedit");
     auto edit = te::createEmptyEdit(engine, path);
-    edit->ensureNumberOfAudioTracks(2);
+    ensureTypedAudioTracks(*edit, 2);
     const auto tracks = te::getAudioTracks(*edit);
     if (tracks.size() != 2 || !insertAudio(*tracks[0], input) || !insertAudio(*tracks[1], input)
         || !insertBuiltIn<te::ReverbPlugin>(*tracks[0])
@@ -630,8 +641,10 @@ private:
         if (create)
         {
             next->state.setProperty(managedProjectProperty, true, nullptr);
-            next->ensureNumberOfAudioTracks(1);
+            ensureTypedAudioTracks(*next, 1);
         }
+        if (!validTrackTypes(*next))
+            return fail("Project contains a missing or invalid track type or incompatible clips");
         if (!drumMaster::provision(*next, create))
             return fail("Could not prepare the Master Drum Track");
         if (!audioRouting::prepare(*next))

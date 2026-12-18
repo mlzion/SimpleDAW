@@ -46,12 +46,7 @@ public:
         presetBox.setTextWhenNothingSelected("Presets");
         presetBox.onChange = [this] {
             if (ju::isPositiveAndBelow(presetBox.getSelectedId() - 1, static_cast<int>(presets.size())))
-            {
-                const auto& preset = presets[static_cast<size_t>(presetBox.getSelectedId() - 1)];
-                if (!applyPreset(preset) && retiredComparison::usesB(preset))
-                    ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "WF5C2 preset unavailable",
-                        "This preset requires the archived WF5C2 comparison build. Current settings were kept.", "OK", this);
-            }
+                applyPreset(presets[static_cast<size_t>(presetBox.getSelectedId() - 1)]);
         };
         addAndMakeVisible(savePresetButton);
         savePresetButton.onClick = [this] { promptForPresetName(); };
@@ -81,25 +76,6 @@ public:
             }
         };
         cabinetLoad.onClick = [this] { chooseCabinetFile(); };
-        addChildComponent(retiredNotice);
-        retiredNotice.setText("WF5C2 B unavailable · Dry signal", ju::dontSendNotification);
-        retiredNotice.setMinimumHorizontalScale(.65f);
-        addChildComponent(convertNative);
-        convertNative.onClick = [this, onBypassChanged = std::move(onBypassChanged)] {
-            if (auto* plugin = target ? resolve(*target).second : nullptr; plugin && retiredComparison::usesB(plugin->state)
-                && !plugin->edit.getTransport().isPlaying() && !plugin->edit.getTransport().isRecording())
-            {
-                auto& undo = plugin->edit.getUndoManager();
-                undo.beginNewTransaction("Convert unavailable DSP to native");
-                plugin->state.removeProperty(retiredComparison::variant, &undo);
-                const auto selected = ju::ValueTree::fromXml(plugin->state.getProperty("simpleDawSelectedPreset").toString());
-                if (selected.isValid() && retiredComparison::usesB(selected))
-                    plugin->state.removeProperty("simpleDawSelectedPreset", &undo);
-                undo.beginNewTransaction();
-                refresh();
-                onBypassChanged();
-            }
-        };
         cabinetStatus.setMinimumHorizontalScale(.65f);
         setTitle("Effects Editor");
     }
@@ -327,15 +303,6 @@ public:
                 control->update(*parameter);
             }
         refreshPreset(*plugin);
-        const auto retired = retiredComparison::usesB(plugin->state);
-        savePresetButton.setEnabled(!retired);
-        convertNative.setEnabled(!plugin->edit.getTransport().isPlaying() && !plugin->edit.getTransport().isRecording());
-        if (retired != retiredNotice.isVisible())
-        {
-            retiredNotice.setVisible(retired);
-            convertNative.setVisible(retired);
-            resized();
-        }
         if (auto* amp = selectedAmp())
             refreshCabinet(*amp);
         return true;
@@ -381,12 +348,6 @@ public:
         title.setBounds(header.withRight(presets.getX() - 8));
         savePresetButton.setBounds(presets.removeFromRight(ju::jmin(94, presets.getWidth() / 2)));
         presetBox.setBounds(presets.withTrimmedRight(4));
-        if (retiredNotice.isVisible())
-        {
-            auto row = area.removeFromBottom(28);
-            convertNative.setBounds(row.removeFromRight(210).reduced(2, 1));
-            retiredNotice.setBounds(row);
-        }
         if (cabinetChoice.isVisible())
         {
             auto row = area.removeFromBottom(29);
@@ -810,7 +771,7 @@ private:
             if (i == factoryCount)
                 presetBox.addSectionHeading("User");
             const auto& preset = presets[static_cast<size_t>(i)];
-            presetBox.addItem(preset["name"].toString() + (retiredComparison::usesB(preset) ? " (WF5C2 B unavailable)" : ""), i + 1);
+            presetBox.addItem(preset["name"].toString(), i + 1);
         }
     }
 
@@ -823,10 +784,7 @@ private:
         if (!definitions || !preset.hasType("Preset") || preset["type"].toString() != type)
             return {};
         const auto length = static_cast<int>(definitions->size());
-        const bool legacy = (type == libraryFx::definitions[libraryFx::delay].id || type == libraryFx::definitions[libraryFx::chorus].id)
-            && preset.getNumChildren() == length - 2 && !preset.getChildWithProperty("parameter", "sync").isValid()
-            && !preset.getChildWithProperty("parameter", "division").isValid();
-        if (preset.getNumChildren() != length && !legacy)
+        if (preset.getNumChildren() != length)
             return {};
         ParameterValues result;
         for (const auto& definition : *definitions)
@@ -835,11 +793,9 @@ private:
             auto parameter = plugin.getAutomatableParameterByID(definition.id);
             if (!parameter)
                 return {};
-            const ju::String id(definition.id);
-            const auto oldSync = legacy && (id == "sync" || id == "division");
-            if (!oldSync && (!child.hasType("Value") || !child.hasProperty("number")))
+            if (!child.hasType("Value") || !child.hasProperty("number"))
                 return {};
-            const auto value = oldSync ? (id == "sync" ? 0.f : 6.f) : static_cast<float>(child["number"]);
+            const auto value = static_cast<float>(child["number"]);
             const auto range = parameter->getValueRange();
             if (!std::isfinite(value) || value < range.getStart() || value > range.getEnd())
                 return {};
@@ -853,12 +809,6 @@ private:
         auto* plugin = target ? resolve(*target).second : nullptr;
         if (!plugin)
             return false;
-        if (retiredComparison::usesB(preset))
-        {
-            presetBox.setText({}, ju::dontSendNotification);
-            refreshPreset(*plugin);
-            return false;
-        }
         auto parameters = presetValues(*plugin, preset);
         if (!parameters)
             return false;
@@ -906,7 +856,7 @@ private:
                 || plugin.state.getProperty(cabinetIR::bypass, false) != currentPreset.getProperty(cabinetIR::bypass, false));
         const auto modified = cabinetModified || std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
             [](const auto& entry) { return std::abs(entry.first->getCurrentExplicitValue() - entry.second) > 0.000001f; });
-        const auto name = currentPreset["name"].toString() + (retiredComparison::usesB(currentPreset) ? " (WF5C2 B unavailable)" : "") + (modified ? " *" : "");
+        const auto name = currentPreset["name"].toString() + (modified ? " *" : "");
         if (presetBox.getText() != name)
             presetBox.setText(name, ju::dontSendNotification);
     }
@@ -915,7 +865,7 @@ private:
     {
         auto* plugin = target ? resolve(*target).second : nullptr;
         name = name.trim();
-        if (!plugin || retiredComparison::usesB(plugin->state) || name.isEmpty() || name.length() > 48
+        if (!plugin || name.isEmpty() || name.length() > 48
             || std::any_of(presets.begin(), presets.end(), [&](const auto& preset) {
                    return preset["name"].toString().equalsIgnoreCase(name);
                }))
@@ -1156,8 +1106,6 @@ private:
     ju::ComboBox cabinetChoice;
     ju::Label cabinetCaption { {}, "Cabinet" }, cabinetStatus;
     ju::TextButton cabinetLoad { "LOAD IR" }, cabinetBypass { "CAB BYPASS" };
-    ju::Label retiredNotice;
-    ju::TextButton convertNative { "CONVERT TO NATIVE" };
     ju::String cabinetShownId, cabinetShownName;
     std::unique_ptr<ju::FileChooser> cabinetChooser;
     EffectParameterStyle parameterStyle;

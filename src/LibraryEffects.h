@@ -5,7 +5,6 @@
 #include <span>
 
 #include "RatDSP.h"
-#include "RetiredComparison.h"
 
 namespace libraryFx
 {
@@ -530,19 +529,12 @@ public:
         sampleRate = info.sampleRate;
         maxFrames = std::max(1, info.blockSizeSamples);
         processor.prepare({ sampleRate, static_cast<ju::uint32>(maxFrames), 2 }, playbackValues(readValues(), {}));
-        if constexpr (kind == soft || kind == hard || kind == fuzz)
-        {
-            retired.prepare(ju::roundToInt(getLatencySeconds() * sampleRate));
-            retired.update(state);
-        }
     }
 
     void deinitialise() override {}
     void reset() override
     {
         processor.reset();
-        if constexpr (kind == soft || kind == hard || kind == fuzz)
-            retired.reset();
     }
 
     double getLatencySeconds() override
@@ -556,8 +548,6 @@ public:
     {
         for (size_t i = 0; i < definitions[kind].parameters.size(); ++i)
             parameters[i].setFromValueTree(saved);
-        if constexpr (kind == soft || kind == hard || kind == fuzz)
-            retiredComparison::restore(state, saved, getUndoManager());
     }
 
     void applyToBuffer(const te::PluginRenderContext& context) override
@@ -572,9 +562,6 @@ public:
         {
             auto slice = block.getSubBlock(static_cast<size_t>(context.bufferStartSample + offset),
                 static_cast<size_t>(std::min(maxFrames, context.bufferNumSamples - offset)));
-            if constexpr (kind == soft || kind == hard || kind == fuzz)
-                if (retired.passDry(slice))
-                    continue;
             processor.process(slice, playbackValues(values,
                 context.editTime.getStart() + (context.isPlaying || context.isRendering
                     ? te::TimeDuration::fromSeconds(offset / sampleRate) : te::TimeDuration{})));
@@ -582,13 +569,6 @@ public:
     }
 
 private:
-    void valueTreePropertyChanged(ju::ValueTree& tree, const ju::Identifier& property) override
-    {
-        if (tree == state && property == retiredComparison::variant)
-            retired.update(state);
-        Plugin::valueTreePropertyChanged(tree, property);
-    }
-
     Values playbackValues(Values values, te::TimePosition position)
     {
         if constexpr (hasSync(kind))
@@ -620,7 +600,6 @@ private:
         std::conditional_t<kind == boost, BoostProcessor, std::conditional_t<kind == rat, RatProcessor,
         std::conditional_t<(kind >= flanger), ModulationProcessor<kind>, DriveProcessor<kind>>>>>> processor;
     std::unique_ptr<TempoSnapshot> tempo;
-    retiredComparison::PassThrough retired;
     double sampleRate = 44100;
     int maxFrames = 1;
 };

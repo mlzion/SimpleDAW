@@ -14,7 +14,7 @@
         te::LevelMeasurer masterTap;
         MainGui gui(engine, settingsFile.getFile());
         auto project = te::createEmptyEdit(engine, file.getFile());
-        project->ensureNumberOfAudioTracks(8);
+        ensureTypedAudioTracks(*project, 8);
         auto* source = te::getAudioTracks(*project).getFirst();
         if (!source)
             return false;

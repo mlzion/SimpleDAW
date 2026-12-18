@@ -32,7 +32,7 @@
             return false;
 
         auto project = te::createEmptyEdit(engine, path);
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         gui.setProject(std::move(project), path);
         gui.openTuner();
         if (!check(gui.tunerWindow && !gui.tunerCapture && gui.tunerSources.empty(), "no armed source"))
@@ -48,8 +48,6 @@
             }
         if (!check(input && tracks.size() >= 2, "hosted input setup"))
             return false;
-        tracks[0]->state.setProperty(trackTypeProperty, trackTypeName(TrackType::audio), nullptr);
-        tracks[1]->state.setProperty(trackTypeProperty, trackTypeName(TrackType::audio), nullptr);
         if (!check(toggleInput(*input, *tracks[0]).wasOk(), "arm first track"))
             return false;
         gui.updateTuner();

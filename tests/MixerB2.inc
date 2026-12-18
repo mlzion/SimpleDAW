@@ -32,7 +32,7 @@
         const auto file = directory.getChildFile("mixer.tracktionedit");
         MainGui gui(engine, directory.getChildFile("mixer.settings"));
         auto project = te::createEmptyEdit(engine, file);
-        project->ensureNumberOfAudioTracks(12);
+        ensureTypedAudioTracks(*project, 12);
         auto* drum = drumMaster::provision(*project, true);
         if (!check(drum != nullptr, "create Drum Master"))
             return false;

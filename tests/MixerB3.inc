@@ -98,7 +98,7 @@
         gui.settings.setValue("countInEnabled", false);
         const auto file = directory.getChildFile("mixer.tracktionedit");
         auto project = te::createEmptyEdit(engine, file);
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         const auto ordinary = te::getAudioTracks(*project);
         auto* audio = ordinary[0];
         auto* live = ordinary[1];

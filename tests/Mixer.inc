@@ -17,7 +17,7 @@
         MainGui gui(engine, preferences.getFile());
         gui.setVisible(true); // JUCE hit testing requires a visible root component.
         auto project = te::createEmptyEdit(engine, file.getFile());
-        project->ensureNumberOfAudioTracks(maxTracks - 1);
+        ensureTypedAudioTracks(*project, maxTracks - 1);
         auto* drum = drumMaster::provision(*project, true);
         if (!check(drum != nullptr, "create MD0 fixture"))
             return false;
@@ -31,6 +31,7 @@
         auto* secondTrack = ordinary[1];
         const auto firstID = firstTrack->itemID;
         const auto secondID = secondTrack->itemID;
+        firstTrack->state.setProperty(trackTypeProperty, "MIDI", nullptr);
         firstTrack->setName("B1 MIDI fixture");
         firstTrack->setColour(ju::Colours::cornflowerblue);
 

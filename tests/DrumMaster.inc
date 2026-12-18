@@ -82,7 +82,7 @@ bool runDrumMasterTest(te::Engine& engine)
 
     const ju::TemporaryFile legacyFile(".tracktionedit");
     auto legacy = te::createEmptyEdit(engine, legacyFile.getFile());
-    legacy->ensureNumberOfAudioTracks(1);
+    ensureTypedAudioTracks(*legacy, 1);
     auto* ordinary = te::getAudioTracks(*legacy).getFirst();
     const auto ordinaryID = ordinary->itemID;
     auto* master = provision(*legacy, false);

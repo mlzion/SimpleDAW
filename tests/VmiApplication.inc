@@ -13,7 +13,7 @@
         MainGui gui(engine, preferences.getFile());
         gui.setVisible(true); // JUCE hit testing requires a visible root component.
         auto project = te::createEmptyEdit(engine, file.getFile());
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         gui.setProject(std::move(project), file.getFile());
 
         const auto targets = gui.vmiTargets();

@@ -1156,7 +1156,7 @@ public:
         const ju::TemporaryFile project(".tracktionedit"), preferences(".settings"), wave(".wav");
         MainGui gui(engine, preferences.getFile());
         auto edit = te::createEmptyEdit(engine, project.getFile());
-        edit->ensureNumberOfAudioTracks(1);
+        ensureTypedAudioTracks(*edit, 1);
         if (!writeTestWave(wave.getFile()) || !insertAudio(*te::getAudioTracks(*edit).getFirst(), wave.getFile()))
             return false;
         gui.setProject(std::move(edit), project.getFile());
@@ -1242,7 +1242,7 @@ public:
         const ju::TemporaryFile file(".tracktionedit"), settings(".settings");
         MainGui gui(engine, settings.getFile());
         auto project = te::createEmptyEdit(engine, file.getFile());
-        project->ensureNumberOfAudioTracks(maxTracks - 1);
+        ensureTypedAudioTracks(*project, maxTracks - 1);
         auto* master = drumMaster::provision(*project, true);
         if (!master)
             return fail(__LINE__);
@@ -1445,7 +1445,7 @@ public:
     bool ensureTestArrangementTracks(int count)
     {
         const auto current = audioRouting::arrangementTracks(*edit).size();
-        edit->ensureNumberOfAudioTracks(te::getAudioTracks(*edit).size() + std::max(0, count - current));
+        ensureTypedAudioTracks(*edit, te::getAudioTracks(*edit).size() + std::max(0, count - current));
         return audioRouting::arrangementTracks(*edit).size() >= count && audioRouting::prepare(*edit);
     }
 
@@ -3264,13 +3264,11 @@ public:
         auto* delay = inserts.front();
         if (!editor.open(trackID, delay->itemID))
             return fail("open Delay with Sync preset");
-        auto legacy = editor.presets.front().createCopy();
-        legacy.removeChild(legacy.getChildWithProperty("parameter", "sync"), nullptr);
-        legacy.removeChild(legacy.getChildWithProperty("parameter", "division"), nullptr);
-        if (!editor.applyPreset(legacy) || delay->getAutomatableParameterByID("sync")->getCurrentExplicitValue() != 0
-            || !EffectsEditor::applyHistory(*gui.edit, false)
-            || delay->getAutomatableParameterByID("sync")->getCurrentExplicitValue() != 1)
-            return fail("legacy preset restores Free and Undo restores Sync");
+        auto incomplete = editor.presets.front().createCopy();
+        incomplete.removeChild(incomplete.getChildWithProperty("parameter", "sync"), nullptr);
+        incomplete.removeChild(incomplete.getChildWithProperty("parameter", "division"), nullptr);
+        if (editor.applyPreset(incomplete) || delay->getAutomatableParameterByID("sync")->getCurrentExplicitValue() != 1)
+            return fail("reject incomplete preset without changing Sync");
         editor.close();
         gui.actionSelection.effects = { delay->itemID };
         gui.reorderEffects(2);
@@ -3320,7 +3318,6 @@ public:
         {
             if (!gui.effectsEditor.open(trackID, effects[i]->itemID)
                 || gui.effectsEditor.controls.size() != static_cast<size_t>(controlCounts[i])
-                || gui.effectsEditor.convertNative.isVisible()
                 || !gui.effectsEditor.applyPreset(gui.effectsEditor.presets.front())
                 || !gui.effectsEditor.saveCurrentPreset("Amp preset"))
                 return false;
@@ -3328,32 +3325,20 @@ public:
         auto* plexi = dynamic_cast<americanClean::BritishPlexi*>(effects[1]);
         if (!plexi || plexi->cabinetId() != americanClean::plexiCabinet)
             return false;
-        auto oldPreset = ju::ValueTree::fromXml(plexi->state.getProperty("simpleDawSelectedPreset").toString());
-        oldPreset.setProperty(retiredComparison::variant, true, nullptr);
-        plexi->state.setProperty("simpleDawSelectedPreset", oldPreset.toXmlString(), nullptr);
-        plexi->state.removeProperty(cabinetIR::selection, nullptr);
-        plexi->state.setProperty(retiredComparison::variant, true, nullptr);
         if (!gui.save())
             return false;
         auto restored = te::loadEditFromFile(engine, project);
         if (!restored)
             return false;
         const auto saved = audioInserts(te::findAudioTrackForID(*restored, trackID));
-        if (saved.size() != effects.size() || !retiredComparison::usesB(saved[1]->state))
+        if (saved.size() != effects.size())
             return false;
         gui.setProject(std::move(restored), project);
-        auto* legacy = dynamic_cast<americanClean::BritishPlexi*>(saved[1]);
-        if (!legacy || legacy->cabinetId() != americanClean::legacyPlexiCabinet
-            || !gui.effectsEditor.open(trackID, legacy->itemID) || !gui.effectsEditor.convertNative.isVisible()
-            || gui.effectsEditor.applyPreset(oldPreset))
-            return false;
-        gui.effectsEditor.convertNative.onClick();
-        if (retiredComparison::usesB(legacy->state) || legacy->cabinetId() != americanClean::legacyPlexiCabinet
-            || legacy->state.hasProperty("simpleDawSelectedPreset") || !EffectsEditor::applyHistory(*gui.edit, false)
-            || !retiredComparison::usesB(legacy->state) || !EffectsEditor::applyHistory(*gui.edit, true))
-            return false;
-        return !retiredComparison::usesB(legacy->state) && gui.effectsEditor.applyPreset(gui.effectsEditor.presets.front())
-            && legacy->cabinetId() == americanClean::plexiCabinet;
+        auto* reopened = dynamic_cast<americanClean::BritishPlexi*>(saved[1]);
+        return reopened && reopened->cabinetId() == americanClean::plexiCabinet
+            && reopened->state.hasProperty("simpleDawSelectedPreset")
+            && gui.effectsEditor.open(trackID, reopened->itemID)
+            && gui.effectsEditor.applyPreset(gui.effectsEditor.presets.front());
     }
 
     static bool testWf5cPilot(te::Engine& engine)
@@ -4034,29 +4019,24 @@ public:
             && emptyCopy->getClips().isEmpty(), "UAT Duplicate directly copies an ordinary track"))
             return false;
         gui.useHistory(false);
-        third->state.removeProperty(trackTypeProperty, nullptr);
-        second->state.removeProperty(trackTypeProperty, nullptr);
-        if (!check(gui.save(), "save typed and untyped track fixtures"))
+        if (!check(gui.save(), "save explicitly typed tracks"))
             return false;
         gui.setProject(te::loadEditFromFile(engine, project), project);
         if (!check(gui.trackAt(3)->state[trackTypeProperty].toString() == "MIDI"
                 && gui.trackAt(1)->state[trackTypeProperty].toString() == "MIDI"
                 && gui.trackAt(2)->state[trackTypeProperty].toString() == "Audio",
-                   "reopen preserves explicit typing and infers homogeneous legacy track types"))
+                   "reopen preserves explicit typing"))
             return false;
 
-        auto* mixed = gui.trackAt(2);
-        if (!check(te::insertMIDIClip(*mixed, "Legacy MIDI", { seconds(1), seconds(2) }) != nullptr,
-                   "create unexpected mixed legacy fixture"))
+        auto* destinationTrack = gui.trackAt(2);
+        destinationTrack->state.removeProperty(trackTypeProperty, nullptr);
+        if (!check(!validTrackTypes(*gui.edit) && placementError(TrackType::audio, *destinationTrack).isNotEmpty(),
+                   "missing type rejects placement even with existing audio"))
             return false;
-        mixed->state.removeProperty(trackTypeProperty, nullptr);
-        if (!check(gui.save(), "save mixed legacy fixture"))
-            return false;
-        gui.setProject(te::loadEditFromFile(engine, project), project);
-        return check(gui.trackAt(2)->getClips().size() == 2 && trackType(*gui.trackAt(2)) == TrackType::mixed
-                && gui.status.getText().contains("Mixed legacy tracks")
-                && placementError(TrackType::audio, *gui.trackAt(2)).isNotEmpty(),
-                     "unexpected mixed legacy track is reported and its clips remain intact");
+        destinationTrack->state.setProperty(trackTypeProperty, "Audio", nullptr);
+        return check(validTrackTypes(*gui.edit)
+                && te::insertMIDIClip(*destinationTrack, "Invalid placement", { seconds(1), seconds(2) }) != nullptr
+                && !validTrackTypes(*gui.edit), "reject incompatible clip data");
     }
 
     static bool testCorrections(te::Engine& engine)
@@ -4251,7 +4231,7 @@ private:
         MainGui gui(engine, directory.getChildFile("routes.settings"));
         const auto path = directory.getChildFile("routes.tracktionedit");
         auto project = te::createEmptyEdit(engine, path);
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         gui.setProject(std::move(project), path);
         auto& routeEdit = gui.edit;
         auto& transport = routeEdit->getTransport();
@@ -5713,8 +5693,7 @@ private:
             && (dynamic_cast<te::WaveAudioClip*>(&clip) || dynamic_cast<te::MidiClip*>(&clip));
     }
 
-    enum class TrackType { audio, midi, mixed };
-    static inline const ju::Identifier trackTypeProperty { "simpleDawTrackType" };
+    enum class TrackType { audio, midi, invalid };
 
     static ju::String trackTypeName(TrackType type)
     {
@@ -5722,7 +5701,7 @@ private:
         {
             case TrackType::audio: return "Audio";
             case TrackType::midi: return "MIDI";
-            case TrackType::mixed: return "Mixed legacy";
+            case TrackType::invalid: return {};
         }
         return {};
     }
@@ -5738,17 +5717,23 @@ private:
         const auto saved = track.state[trackTypeProperty].toString();
         if (saved == "Audio") return TrackType::audio;
         if (saved == "MIDI") return TrackType::midi;
-        if (saved == "Mixed legacy") return TrackType::mixed;
+        return TrackType::invalid;
+    }
 
-        bool audio = false, midi = false;
-        for (auto* clip : track.getClips())
+    static bool validTrackTypes(te::Edit& project)
+    {
+        for (auto* track : audioRouting::arrangementTracks(project))
         {
-            audio |= clipType(*clip) == TrackType::audio;
-            midi |= clipType(*clip) == TrackType::midi;
+            if (drumMaster::isDrum(*track))
+                continue;
+            const auto type = trackType(*track);
+            if (type == TrackType::invalid)
+                return false;
+            for (auto* clip : track->getClips())
+                if (clipType(*clip) != type)
+                    return false;
         }
-        if (audio && midi) return TrackType::mixed;
-        if (midi || (!audio && track.getName().startsWithIgnoreCase("MIDI "))) return TrackType::midi;
-        return TrackType::audio;
+        return true;
     }
 
     static ju::String placementError(TrackType type, const te::AudioTrack& destination)
@@ -5756,10 +5741,10 @@ private:
         if (drumMaster::isLane(destination))
             return "Place drum patterns on the Master Drum Track.";
         const auto targetType = trackType(destination);
+        if (targetType == TrackType::invalid)
+            return "Invalid track type.";
         if (targetType == type)
             return {};
-        if (targetType == TrackType::mixed)
-            return "Cannot place clips on a mixed legacy track. Its existing clips are unchanged.";
         return "Cannot place " + trackTypeName(type) + " clips on "
             + (targetType == TrackType::audio ? "an Audio" : "a MIDI") + " track.";
     }
@@ -6908,7 +6893,6 @@ private:
     {
         track.flushStateToValueTree();
         TrackSnapshot snapshot { track.state.createCopy(), trackOutput(track), {} };
-        snapshot.state.setProperty(trackTypeProperty, trackTypeName(trackType(track)), nullptr);
         for (int i = 0; i < snapshot.state.getNumChildren(); ++i)
             clearCloneIdentity(snapshot.state.getChild(i), nullptr);
         for (auto device : edit->state.getChildWithName(te::IDs::INPUTDEVICES))
@@ -6933,8 +6917,8 @@ private:
 
     bool canPasteTrack() const
     {
-        return actionTrack() && !drumMaster::isDrum(*actionTrack()) && trackClipboard && canAddTrack() && outputAvailable(trackClipboard->output)
-            && trackClipboard->state[trackTypeProperty].toString() != "Mixed legacy";
+        return actionTrack() && !drumMaster::isDrum(*actionTrack()) && trackClipboard
+            && canAddTrack() && outputAvailable(trackClipboard->output);
     }
 
     void pasteTrack(te::AudioTrack& anchor, const TrackSnapshot& snapshot)
@@ -7294,10 +7278,10 @@ private:
             {
                 auto* track = actionTrack();
                 return track && (drumMaster::isDrum(*track) ? canDuplicateDrumLane(*track)
-                    : canAddTrack() && trackType(*track) != TrackType::mixed && outputAvailable(trackOutput(*track)));
+                    : canAddTrack() && trackType(*track) != TrackType::invalid && outputAvailable(trackOutput(*track)));
             }
             if (action == Action::copy)
-                return actionTrack() && !drumMaster::isDrum(*actionTrack());
+                return actionTrack() && !drumMaster::isDrum(*actionTrack()) && trackType(*actionTrack()) != TrackType::invalid;
             if (action == Action::remove)
                 return actionTrack() && !drumMaster::isMaster(*actionTrack())
                     && clipLock::unlocked(actionTrack()->getClips());
@@ -8457,16 +8441,11 @@ private:
 #endif
         applyMetronomeSettings();
         edit->playInStopEnabled = true;
-        ju::StringArray mixedTracks;
         for (auto* track : te::getAudioTracks(*edit))
         {
             if (audioRouting::isReturn(*track) || drumMaster::isDrum(*track))
                 continue;
             restoreTakeModes(*track);
-            const auto type = trackType(*track);
-            track->state.setProperty(trackTypeProperty, trackTypeName(type), nullptr);
-            if (type == TrackType::mixed)
-                mixedTracks.add(track->getName());
         }
         hideDrumEditor();
         midiInsertBars = 1;
@@ -8514,16 +8493,6 @@ private:
         if (arrangement.isShowing())
             arrangement.grabKeyboardFocus();
         updateControls();
-        int unavailableEffects = 0;
-        for (auto* track : te::getAudioTracks(*edit))
-            for (auto* plugin : audioInserts(track))
-                if (retiredComparison::usesB(plugin->state))
-                    ++unavailableEffects;
-        if (unavailableEffects != 0)
-            report(ju::String(unavailableEffects) + " WF5C2 B inserts pass dry audio. Open each effect to convert to native DSP.");
-        if (!mixedTracks.isEmpty())
-            warnPlacement("Mixed legacy tracks contain both Audio and MIDI clips. Existing clips are unchanged. "
-                          "New placement is disabled on: " + mixedTracks.joinIntoString(", "));
     }
 
     void saveAs()
@@ -8565,7 +8534,7 @@ private:
             return false;
         }
         auto next = te::loadEditFromFile(engine, file);
-        if (!next)
+        if (!next || !validTrackTypes(*next))
         {
             report("Could not open the project copy.");
             return false;
@@ -9482,8 +9451,6 @@ private:
             return track.getName();
         const auto type = trackType(track);
         const auto number = ju::String(ordinaryTrackNumber(track));
-        if (type == TrackType::mixed)
-            return number + " [Mixed] " + track.getName();
         return number + (type == TrackType::midi ? "M " : "A ") + track.getName();
     }
 
@@ -11728,7 +11695,7 @@ private:
             g.setColour(enabled ? ju::Colours::limegreen : ju::Colours::lightgrey);
             g.fillRect(6, height / 2 - 3, 6, 6);
             g.setColour(ju::Colours::white);
-            g.drawFittedText(plugin->getName() + (retiredComparison::usesB(plugin->state) ? " (WF5C2 B unavailable)" : ""), 18, 0, width - 24, height, ju::Justification::centredLeft, 1);
+            g.drawFittedText(plugin->getName(), 18, 0, width - 24, height, ju::Justification::centredLeft, 1);
             if (selected)
                 g.drawRect(0, 0, width, height, 2);
             if (owner.effectDropSlot == row || owner.effectDropSlot == row + 1)

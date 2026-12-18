@@ -14,7 +14,7 @@
         auto project = te::createEmptyEdit(engine, file.getFile());
         if (!project)
             return fail("create empty edit");
-        project->ensureNumberOfAudioTracks(1);
+        ensureTypedAudioTracks(*project, 1);
         const auto id = te::getAudioTracks(*project)[0]->itemID;
         auto* drum = drumMaster::provision(*project, true);
         if (!drum || drumMaster::lanes(*drum).isEmpty())

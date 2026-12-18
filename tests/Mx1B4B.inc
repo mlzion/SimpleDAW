@@ -44,7 +44,7 @@
         };
 
         auto legacy = te::createEmptyEdit(engine, projectFile.getFile());
-        legacy->ensureNumberOfAudioTracks(1);
+        ensureTypedAudioTracks(*legacy, 1);
         auto* legacySource = te::getAudioTracks(*legacy).getFirst();
         if (!legacySource || !writeTestWave(wave.getFile(), 22050) || !insertAudio(*legacySource, wave.getFile()))
             return false;

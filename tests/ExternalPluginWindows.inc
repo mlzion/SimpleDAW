@@ -44,6 +44,8 @@
         auto secondTrack = edit.insertNewAudioTrack(te::TrackInsertPoint::getEndOfTracks(edit), nullptr);
         if (!check(track && secondTrack, "add tracks"))
             return false;
+        track->state.setProperty(trackTypeProperty, "Audio", nullptr);
+        secondTrack->state.setProperty(trackTypeProperty, "Audio", nullptr);
         track->setName("First");
         auto makeEffect = [&edit](te::PluginList& chain) {
             auto plugin = edit.getPluginCache().createNewPlugin(te::CompressorPlugin::xmlTypeName,

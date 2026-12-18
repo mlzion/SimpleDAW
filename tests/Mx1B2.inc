@@ -18,7 +18,7 @@
         const ju::TemporaryFile file(".tracktionedit"), settingsFile(".settings");
         MainGui gui(engine, settingsFile.getFile());
         auto project = te::createEmptyEdit(engine, file.getFile());
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         const auto ordinary = te::getAudioTracks(*project);
         auto* first = ordinary[0];
         auto* second = ordinary[1];

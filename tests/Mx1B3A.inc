@@ -17,7 +17,7 @@
 
         const ju::TemporaryFile file(".tracktionedit"), preferences(".settings");
         auto project = te::createEmptyEdit(engine, file.getFile());
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         const auto tracks = te::getAudioTracks(*project);
         if (!check(tracks.size() == 2, "create two ordinary tracks"))
             return false;
@@ -37,8 +37,8 @@
                 && copy.getHeight() == apply.getHeight() && copy.getRight() < apply.getX()
                 && std::abs(copy.getWidth() - apply.getWidth()) <= 1;
         };
-        if (!check(ju::String(applicationTitle) == "SimpleDAW v0.26.7"
-                   && ju::String(ProjectInfo::versionString) == "0.26.7", "application v0.26.7 metadata")
+        if (!check(ju::String(applicationTitle) == ju::String("SimpleDAW v") + ProjectInfo::versionString,
+                   "application title matches the build version")
             || !check(buttonsAligned() && gui.inspectorVolume.getHeight() > 36 && gui.inspectorPan.getHeight() > 36
                       && gui.inspectorVolume.getHeight() == gui.inspectorPan.getHeight()
                       && gui.inspectorMeter.getHeight() == LevelMeter::horizontalStereoHeight
