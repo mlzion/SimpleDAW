@@ -104,10 +104,17 @@
         gui.applyVmiTransportCommand({ Control::loop, 127 });
         poll();
         const bool looping = gui.edit->getTransport().looping.get();
-        std::fprintf(stderr, "VMI stopped Punch=%d Loop request=1 actual=%d\n", int(punch), int(looping));
+        valid &= check(looping, "Loop enables while stopped with Punch selected");
         valid &= feedback(6, 4, looping, "Loop during stopped Punch");
         valid &= check(gui.loopButton->getToggleState() == looping, "Loop indicator follows transport");
         valid &= check(gui.edit->recordingPunchInOut, "Loop command preserves Punch selection");
+        valid &= check(!sent.contains({ 6, 5 }) || sent.at({ 6, 5 }) == 127,
+                       "Loop command never reports Punch off");
+
+        gui.vmiFeedback.reset();
+        poll();
+        valid &= feedback(6, 4, true, "Loop on full refresh");
+        valid &= feedback(6, 5, true, "Punch on full refresh");
         poll();
         valid &= check(sent.empty(), "resume idle suppression after commands");
         if (!valid)
