@@ -142,14 +142,30 @@
         };
         const auto waitForPatch = [&] {
             const auto& display = *track->soundFontDisplay;
+            uint32_t observed = 0;
             for (int retry = 0; retry < 1000; ++retry)
             {
                 // The worker prepares the patch and the graph activates it on an
                 // audio block. Dispatch pending device and graph work between blocks.
                 render(1);
                 const auto request = display.request.load(std::memory_order_acquire);
+                if (request != observed)
+                {
+                    observed = request;
+                    const auto editorGeneration = [&] {
+                        const ju::ScopedLock lock(display.requestLock);
+                        return display.editorRequest;
+                    }();
+                    std::fprintf(stderr, "WF3B display=%p request=%u editor=%u preparations=%u reuses=%u\n",
+                                 static_cast<const void*>(&display), request, editorGeneration,
+                                 display.patchPreparations.load(), display.runtimeReuses.load());
+                }
                 if (request != 0 && display.active.load(std::memory_order_acquire) == request)
+                {
+                    std::fprintf(stderr, "WF3B display=%p activated=%u block=%d\n",
+                                 static_cast<const void*>(&display), request, retry + 1);
                     return true;
+                }
                 if (request != 0 && display.failed.load(std::memory_order_acquire) == request)
                     break;
                 pump(2);

@@ -193,8 +193,22 @@
         leader->eq[0].setValue(2, ju::sendNotificationSync);
         peer->eq[0].setValue(5, ju::sendNotificationSync);
         const auto* firstEQ = trackEQ(first);
-        const auto lowGain = [](te::AudioTrack* track) {
-            return trackEQ(track)->getAutomatableParameterByID(eqGainIDs[0])->getCurrentValue();
+        const auto lowGain = [](te::AudioTrack* track, bool explicitValue = false) {
+            if (auto* eq = trackEQ(track))
+                if (auto gain = eq->getAutomatableParameterByID(eqGainIDs[0]))
+                    return double(explicitValue ? gain->getCurrentExplicitValue() : gain->getCurrentValue());
+            return -999.0;
+        };
+        const auto traceEQ = [&](const char* stage) {
+            auto* target = gui.inspectorChannelTrack();
+            std::fprintf(stderr, "Mixer B2 %s mixer=%d expectedID=%llu selected=%llu target=%llu "
+                         "leaderCurrent=%g leaderExplicit=%g peerExplicit=%g targetExplicit=%g displayed=%g "
+                         "sliderDown=%d (-999 missing track EQ)\n", stage, int(gui.panels.mixerOpen),
+                         static_cast<unsigned long long>(firstID.getRawID()),
+                         static_cast<unsigned long long>(gui.actionSelection.singleTrack().getRawID()),
+                         target ? static_cast<unsigned long long>(target->itemID.getRawID()) : 0ULL,
+                         lowGain(first), lowGain(first, true), lowGain(second, true), lowGain(target, true),
+                         gui.inspectorEQ[0].getValue(), int(gui.inspectorEQ[0].isMouseButtonDown()));
         };
         if (!check(firstEQ && trackEQ(second), "Mixer creates the Inspector's tagged track EQ"))
             return false;
@@ -205,6 +219,7 @@
         if (!check(near(lowGain(first), 9) && near(lowGain(second), 12), "grouped EQ respects the shared gain limit"))
             return false;
         gui.useHistory(false);
+        traceEQ("group EQ Undo");
         if (!check(near(lowGain(first), 2) && near(lowGain(second), 5) && !history.canUndo(),
                    "one undo restores both EQ gains"))
             return false;
@@ -220,9 +235,17 @@
                    "undo restores both tracks' switch states"))
             return false;
 
+        traceEQ("switch Undo");
         leader->mouseDown(mouse(*leader, left));
+        traceEQ("leader selected");
         gui.mixerButton->onClick();
-        if (!check(near(gui.inspectorEQ[0].getValue(), 2), "Inspector reads the Mixer EQ gain"))
+        traceEQ("arrangement");
+        if (!check(!gui.panels.mixerOpen && gui.trackForID(firstID) == first && trackEQ(first) == firstEQ,
+                   "workspace transition retains leader and EQ instance")
+            || !check(gui.actionSelection.singleTrack() == firstID, "leader remains selected")
+            || !check(gui.inspectorChannelTrack() == first, "Inspector resolves selected leader")
+            || !check(near(lowGain(first, true), 2), "explicit leader gain restored to 2 dB")
+            || !check(near(gui.inspectorEQ[0].getValue(), 2), "Inspector refresh shows 2 dB"))
             return false;
         gui.inspectorEQ[0].setValue(-4, ju::sendNotificationSync);
         gui.mixerButton->onClick();

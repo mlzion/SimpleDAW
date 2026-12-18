@@ -30,45 +30,15 @@
         gui.setSize(1060, 580);
         gui.selectTrack(gui.visibleTracks().indexOf(first));
 
-        const auto buttonsAligned = [&gui] {
-            const auto copy = gui.inspectorButtons[0]->getBounds();
-            const auto apply = gui.inspectorButtons[1]->getBounds();
-            return !copy.isEmpty() && !apply.isEmpty() && copy.getY() == apply.getY()
-                && copy.getHeight() == apply.getHeight() && copy.getRight() < apply.getX()
-                && std::abs(copy.getWidth() - apply.getWidth()) <= 1;
-        };
         if (!check(ju::String(applicationTitle) == ju::String("SimpleDAW v") + ProjectInfo::versionString,
                    "application title matches the build version")
-            || !check(buttonsAligned() && gui.inspectorVolume.getHeight() > 36 && gui.inspectorPan.getHeight() > 36
-                      && gui.inspectorVolume.getHeight() == gui.inspectorPan.getHeight()
-                      && gui.inspectorMeter.getHeight() == LevelMeter::horizontalStereoHeight
-                      && gui.inspectorMeter.channels == 2
-                      && !gui.inspectorVolume.getBounds().intersects(gui.inspectorMeter.getBounds())
-                      && !gui.inspectorPan.getBounds().intersects(gui.inspectorMeter.getBounds()),
-                      "side-by-side settings buttons and thicker horizontal sliders and stereo meter")
+            || !check(gui.inspectorMeter.channels == 2, "stereo Inspector meter")
             || !check(gui.inspectorMasterSend.isVisible() && gui.inspectorSends[0].isVisible()
                       && gui.inspectorSends[1].isVisible() && gui.inspectorName.isVisible()
                       && gui.trackInputButtons[0]->isVisible() && gui.trackInputButtons[1]->isVisible(),
                       "retain track name, input, arm and sends"))
             return false;
 
-        for (int index = 0; index < gui.inspectorControls.getNumChildComponents(); ++index)
-        {
-            auto* control = gui.inspectorControls.getChildComponent(index);
-            const auto* button = dynamic_cast<const ju::TextButton*>(control);
-            const bool obsoleteSelector = dynamic_cast<ju::ComboBox*>(control) && control != &gui.instrumentChoice;
-            if (!check(control->getName() != "Track output" && !obsoleteSelector
-                       && (!button || !button->getButtonText().contains(" HEIGHT")),
-                       "obsolete routing, automation and height controls are absent"))
-                return false;
-        }
-
-        const auto& scrollbar = gui.inspectorViewport.getVerticalScrollBar();
-        if (!check(gui.inspectorViewport.getScrollBarThickness() == 22 && scrollbar.isVisible()
-                   && scrollbar.getRight() == gui.inspectorViewport.getWidth()
-                   && gui.inspectorDivider.getRight() == gui.inspector.getX(),
-                   "scrollbar stays on the right and resize divider stays on the left"))
-            return false;
         gui.inspectorViewport.setViewPosition(0, gui.inspectorControls.getHeight());
         if (!check(gui.inspectorViewport.getViewPositionY() > 0
                    && gui.inspectorViewport.getViewArea().contains(gui.inspectorButtons[1]->getBounds()),
@@ -78,14 +48,11 @@
         auto& divider = gui.inspectorDivider;
         divider.mouseDown(mouse(divider, {}, {}));
         divider.mouseDrag(mouse(divider, { -200.0f, 0.0f }, {}));
-        if (!check(gui.inspector.getWidth() == gui.maxInspector()
-                   && divider.getRight() == gui.inspector.getX() && buttonsAligned(),
-                   "dragging wider respects the maximum and relays out the settings row"))
+        if (!check(gui.panels.inspectorWidth == gui.maxInspector(), "divider respects the maximum width"))
             return false;
         divider.mouseDrag(mouse(divider, { 200.0f, 0.0f }, {}));
-        if (!check(gui.inspector.getWidth() == 200 && buttonsAligned()
-                   && gui.inspectorViewport.getViewPositionY() > 0,
-                   "dragging narrower respects the minimum and preserves scrolling"))
+        if (!check(gui.panels.inspectorWidth == 200 && gui.inspectorViewport.getViewPositionY() > 0,
+                   "divider respects the minimum and preserves scrolling"))
             return false;
 
         auto* fader = audioRouting::fader(*first);

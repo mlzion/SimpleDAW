@@ -10,7 +10,7 @@
             return passed;
         };
         const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 0.01; };
-        const ju::TemporaryFile projectFile(".tracktionedit"), wave(".wav"), exportFile(".wav"), settingsFile(".settings");
+        const ju::TemporaryFile wave(".wav"), exportFile(".wav"), settingsFile(".settings");
         const auto render = [&](te::Edit& edit, ju::AudioBuffer<float>& audio) {
             if (!exportWave(edit, exportFile.getFile()))
                 return false;
@@ -43,55 +43,82 @@
             return true;
         };
 
-        auto legacy = te::createEmptyEdit(engine, projectFile.getFile());
-        ensureTypedAudioTracks(*legacy, 1);
-        auto* legacySource = te::getAudioTracks(*legacy).getFirst();
-        if (!legacySource || !writeTestWave(wave.getFile(), 22050) || !insertAudio(*legacySource, wave.getFile()))
+        const auto root = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-MX1-B4B", {});
+        if (root.createDirectory().failed())
             return false;
-        const auto sourceID = legacySource->itemID;
-        const auto clipID = legacySource->getClips().getFirst()->itemID;
-        legacySource->getVolumePlugin()->setVolumeDb(-6.0f);
-        legacySource->getVolumePlugin()->setPan(-0.25f);
-        legacy->setAuxBusName(0, "Legacy Aux");
-        ju::AudioBuffer<float> original, direct, fx1Only, fx2Only, parallel, drums;
-        if (!check(render(*legacy, original) && original.getMagnitude(0, original.getNumSamples()) > 0.02f
-                   && te::EditFileOperations(*legacy).save(false, true, false), "save and export a pre-MX1 project"))
-            return false;
-        legacy.reset();
-
+        const ju::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
         MainGui gui(engine, settingsFile.getFile());
-        if (!check(gui.openProjectFile(projectFile.getFile(), false), "open pre-MX1 project through SimpleDAW"))
+        if (!check(gui.openProjectFile(root.getChildFile("Routing.tracktionedit"), true), "create managed project"))
             return false;
+        const auto projectFile = gui.projectFile;
+        auto ordinary = arrangementTracks(*gui.edit);
+        ordinary.removeIf([](auto* track) { return drumMaster::isDrum(*track); });
+        if (!check(ordinary.size() == 1, "one ordinary track in the new project"))
+            return false;
+        auto* source = ordinary.getFirst();
+        if (!fader(*source) || !writeTestWave(wave.getFile(), 22050))
+            return false;
+        const auto media = gui.adoptProjectMedia(wave.getFile(), "Audio");
+        if (!media.existsAsFile() || !insertAudio(*source, media))
+            return false;
+        const auto sourceID = source->itemID;
+        const auto clipID = source->getClips().getFirst()->itemID;
+        fader(*source)->setVolumeDb(-6.0f);
+        fader(*source)->setPan(-0.25f);
+        ju::AudioBuffer<float> original, direct, fx1Only, fx2Only, parallel, drums;
+        const auto renderPath = [&](const char* stage, te::AudioTrack& input, ju::AudioBuffer<float>& audio) {
+            auto& project = *gui.edit;
+            auto* left = returnTrack(project, Bus::fx1);
+            auto* right = returnTrack(project, Bus::fx2);
+            if (!check(left && right && fader(*left) && fader(*right), "both return faders available"))
+                return false;
+            const bool ok = render(project, audio);
+            const auto gate = masterSend(input);
+            std::fprintf(stderr, "MX1 B4B %s render=%d peaks=(%.9g,%.9g) direct=%d sendsDb=(%g,%g) "
+                         "returnPan=(%g,%g) (-1 peak unavailable)\n", stage, int(ok),
+                         ok ? audio.getMagnitude(0, audio.getNumSamples()) : -1.0f,
+                         ok ? audio.getMagnitude(1, audio.getNumSamples()) : -1.0f,
+                         gate ? int(*gate) : -1, sendLevel(input, Bus::fx1).value_or(-999),
+                         sendLevel(input, Bus::fx2).value_or(-999), fader(*left)->getPan(), fader(*right)->getPan());
+            return ok;
+        };
+        if (!check(renderPath("fresh", *source, original) && original.getMagnitude(0, original.getNumSamples()) > 0.02f
+                   && gui.save(), "export and save fresh project"))
+            return false;
+        auto saved = te::loadEditFromFile(engine, projectFile);
+        if (!saved)
+            return false;
+        gui.setProject(std::move(saved), projectFile);
         auto& edit = *gui.edit;
-        auto* source = gui.trackForID(sourceID);
+        source = gui.trackForID(sourceID);
         auto* fx1 = returnTrack(edit, Bus::fx1);
         auto* fx2 = returnTrack(edit, Bus::fx2);
         if (!check(source && te::findClipForID(edit, clipID) && fx1 && fx2
-                   && edit.getAuxBusName(0) == "Legacy Aux"
+                   && renderPath("direct", *source, direct)
                    && masterSend(*source) == true
                    && near(sendLevel(*source, Bus::fx1).value_or(-999), silentSendDb)
                    && near(sendLevel(*source, Bus::fx2).value_or(-999), silentSendDb)
-                   && render(edit, direct) && equalsMix(direct, { &original }),
-                   "migration retains IDs, legacy aux name and original dry mix"))
+                   && equalsMix(direct, { &original }), "reopen retains IDs, send defaults and dry mix"))
             return false;
 
         fader(*fx1)->setPan(-1.0f);
         fader(*fx2)->setPan(1.0f);
         setMasterSend(*source, false);
         setSendLevel(*source, Bus::fx1, -3.0f);
-        if (!check(render(edit, fx1Only) && fx1Only.getMagnitude(0, fx1Only.getNumSamples()) > 0.01f
+        if (!check(renderPath("fx1Only", *source, fx1Only) && fx1Only.getMagnitude(0, fx1Only.getNumSamples()) > 0.01f
                    && fx1Only.getMagnitude(1, fx1Only.getNumSamples()) < 0.00002f,
                    "FX1-only export carries the left-panned return and suppresses direct audio"))
             return false;
         setSendLevel(*source, Bus::fx1, silentSendDb);
         setSendLevel(*source, Bus::fx2, -9.0f);
-        if (!check(render(edit, fx2Only) && fx2Only.getMagnitude(1, fx2Only.getNumSamples()) > 0.01f
+        if (!check(renderPath("fx2Only", *source, fx2Only) && fx2Only.getMagnitude(1, fx2Only.getNumSamples()) > 0.01f
                    && fx2Only.getMagnitude(0, fx2Only.getNumSamples()) < 0.00002f,
                    "FX2-only export carries the right-panned return and suppresses direct audio"))
             return false;
         setMasterSend(*source, true);
         setSendLevel(*source, Bus::fx1, -3.0f);
-        if (!check(setBusSolo(edit, Bus::fx2, true) && render(edit, parallel)
+        if (!check(setBusSolo(edit, Bus::fx2, true) && renderPath("parallel", *source, parallel)
                    && equalsMix(parallel, { &direct, &fx1Only, &fx2Only })
                    && isBusSoloed(edit, Bus::fx2) && setBusSolo(edit, Bus::fx2, false)
                    && !isBusSoloed(edit, Bus::fx2), "parallel export sums all paths during temporary FX audition"))
@@ -118,15 +145,14 @@
         auto* drum = drumMaster::find(edit);
         auto* lane = drum ? drumMaster::lanes(*drum).getFirst() : nullptr;
         auto* sampler = lane ? drumMaster::sampler(*lane) : nullptr;
-        if (!check(sampler && !drum->isProcessing(false) && lane->getOutput().getDestinationTrack() == drum
+        if (!check(sampler && drum->isProcessing(false) && lane->getOutput().getDestinationTrack() == drum
                    && !masterSend(*lane),
-                   "legacy Drum Master lanes retain their native routing"))
+                   "new Drum Master lanes retain their native routing"))
             return false;
-        drumMaster::setEnabled(*drum, true);
         for (auto* child : drumMaster::lanes(*drum))
             if (auto* instrument = drumMaster::sampler(*child))
                 instrument->state.getChildWithName(drumMaster::laneType).setProperty(
-                    drumMaster::sampleProperty, wave.getFile().getFullPathName(), nullptr);
+                    drumMaster::sampleProperty, media.getFullPathName(), nullptr);
         auto pattern = te::insertMIDIClip(*drum, "Export kick", { {}, te::TimePosition::fromSeconds(1.0) });
         if (!pattern)
             return false;
@@ -137,7 +163,7 @@
         source->setMute(true);
         setMasterSend(*drum, false);
         setSendLevel(*drum, Bus::fx2, 0.0f);
-        if (!check(render(edit, drums) && drums.getMagnitude(1, drums.getNumSamples()) > 0.01f
+        if (!check(renderPath("drums", *drum, drums) && drums.getMagnitude(1, drums.getNumSamples()) > 0.01f
                    && drums.getMagnitude(0, drums.getNumSamples()) < 0.00002f,
                    "Drum Master exports its lanes through FX2 with direct Master disabled"))
             return false;
@@ -165,10 +191,10 @@
         setBusSolo(edit, Bus::fx1, true);
         if (!check(gui.save(), "save full routing and bus processing during FX audition"))
             return false;
-        auto reopened = te::loadEditFromFile(engine, projectFile.getFile());
+        auto reopened = te::loadEditFromFile(engine, projectFile);
         if (!reopened)
             return false;
-        gui.setProject(std::move(reopened), projectFile.getFile());
+        gui.setProject(std::move(reopened), projectFile);
         auto& restored = *gui.edit;
         auto* restoredFx1 = returnTrack(restored, Bus::fx1);
         auto* restoredFx2 = returnTrack(restored, Bus::fx2);

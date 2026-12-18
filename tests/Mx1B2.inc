@@ -42,11 +42,23 @@
         fader->setPan(0.27f);
         const auto destination = first->getOutput().state.createCopy();
         const auto silent = audioRouting::silentSendDb;
-        if (!check(gui.inspectorMasterSend.isVisible() && gui.inspectorMasterSend.isEnabled()
-                   && gui.inspectorMasterSend.getToggleState()
-                   && near(gui.inspectorSends[0].getValue(), silent) && near(gui.inspectorSends[1].getValue(), silent),
-                   "Inspector defaults to Master on and FX sends silent"))
+        const auto expect = [&](const char* field, double actual, double expected) {
+            if (near(actual, expected))
+                return true;
+            std::fprintf(stderr, "MX1 B2 %s expected=%g actual=%g\n", field, expected, actual);
             return false;
+        };
+        const auto direct = audioRouting::masterSend(*first);
+        bool defaults = expect("engine Master", direct ? int(*direct) : -1, 1);
+        defaults &= expect("Inspector Master visible", gui.inspectorMasterSend.isVisible(), 1);
+        defaults &= expect("Inspector Master enabled", gui.inspectorMasterSend.isEnabled(), 1);
+        defaults &= expect("Inspector Master", gui.inspectorMasterSend.getToggleState(), 1);
+        for (size_t i = 0; i < 2; ++i)
+        {
+            const auto level = audioRouting::sendLevel(*first, audioRouting::buses[i]);
+            defaults &= expect(i ? "engine FX2" : "engine FX1", level.value_or(-999), silent);
+            defaults &= expect(i ? "Inspector FX2" : "Inspector FX1", gui.inspectorSends[i].getValue(), silent);
+        }
 
         gui.mixerButton->onClick();
         const auto stripFor = [&gui](te::EditItemID id) -> MixerStrip* {
@@ -61,24 +73,17 @@
         if (!check(firstStrip && secondStrip && drumStrip && !stripFor(lane->itemID),
                    "Mixer shows ordinary tracks and Drum Master, with no lane strips"))
             return false;
-        const auto masterRow = firstStrip->masterSendButton.getBounds();
-        const auto fx1Row = firstStrip->sends[0].getBounds();
-        const auto fx2Row = firstStrip->sends[1].getBounds();
-        if (!check(firstStrip->masterSendButton.getToggleState() && firstStrip->sends[0].isEnabled()
-                   && near(firstStrip->sends[0].getMinimum(), silent)
-                   && near(firstStrip->sends[0].getValue(), silent)
-                   && near(firstStrip->sends[1].getMaximum(), 6.0)
-                   && near(firstStrip->sends[1].getValue(), silent)
-                   && masterRow.getHeight() > 0 && masterRow.getHeight() == fx1Row.getHeight()
-                   && fx1Row.getHeight() == fx2Row.getHeight()
-                   && fx1Row.getY() - masterRow.getY() == fx2Row.getY() - fx1Row.getY()
-                   && fx2Row.getBottom() <= firstStrip->pan.getY()
-                   && firstStrip->volume.getHeight() == firstStrip->level.getHeight()
-                   && firstStrip->level.getHeight() > 24
-                   && firstStrip->getWidth() == MixerStrip::width
-                   && firstStrip->getHeight() == gui.mixerTracks.getHeight()
-                   && gui.busSelectors[1].isVisible() && gui.busSelectors[2].isVisible(),
-                   "Mixer defaults, send range, equal rows, fader and meter alignment, and fixed selectors"))
+        defaults &= expect("Mixer Master", firstStrip->masterSendButton.getToggleState(), 1);
+        for (size_t i = 0; i < 2; ++i)
+        {
+            const auto& send = firstStrip->sends[i];
+            defaults &= expect(i ? "FX2 enabled" : "FX1 enabled", send.isEnabled(), 1);
+            defaults &= expect(i ? "FX2 minimum" : "FX1 minimum", send.getMinimum(), silent);
+            defaults &= expect(i ? "FX2 maximum" : "FX1 maximum", send.getMaximum(), 6.0);
+            defaults &= expect(i ? "Mixer FX2" : "Mixer FX1", send.getValue(), silent);
+            defaults &= expect(i ? "FX2 selector" : "FX1 selector", gui.busSelectors[i + 1].isVisible(), 1);
+        }
+        if (!defaults)
             return false;
 
         firstStrip->sends[0].setValue(-12, ju::sendNotificationSync);

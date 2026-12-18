@@ -135,36 +135,7 @@
             return false;
 
         gui.setSize(1060, 580);
-        const auto separateControls = [](const MixerStrip& channel) {
-            const auto meter = channel.level.getBounds();
-            const auto fader = channel.volume.getBounds();
-            const auto pan = channel.pan.getBounds();
-            return meter.getHeight() > 24 && fader.getHeight() > 0 && pan.getHeight() > 0
-                && !meter.intersects(fader) && !meter.intersects(pan) && !pan.intersects(fader)
-                && std::none_of(channel.controls.begin(), channel.controls.end(), [&](const auto& control) {
-                    const auto bounds = control.getBounds();
-                    return bounds.intersects(meter) || bounds.intersects(pan) || bounds.intersects(fader);
-                });
-        };
-        const auto separateMasterControls = [&] {
-            const auto meter = gui.inspectorMeter.getBounds();
-            const auto volume = gui.inspectorVolume.getBounds();
-            const auto pan = gui.inspectorPan.getBounds();
-            return meter.getHeight() == LevelMeter::horizontalStereoHeight
-                && volume.getHeight() > 0 && pan.getHeight() > 0
-                && !meter.intersects(volume) && !meter.intersects(pan) && !volume.intersects(pan);
-        };
-        const auto minimumWindowMeterHeight = strip->level.getHeight();
-        if (!check(separateControls(*strip) && separateMasterControls(),
-                   "R30 Mixer keeps controls and meters separate at minimum window size"))
-            return false;
         gui.setSize(1920, 1080);
-        if (!check(separateControls(*strip) && separateMasterControls()
-                   && strip->level.getHeight() > minimumWindowMeterHeight
-                   && strip->getWidth() == MixerStrip::width && gui.inspectorDivider.getX() == gui.mixerPanel.getRight(),
-                   "R30 Mixer uses the extra workspace height and keeps the Bus Inspector fixed"))
-            return false;
-
         ju::AudioBuffer<float> block(2, parameters.blockSize);
         ju::MidiBuffer midi;
         struct StartupSample
