@@ -144,6 +144,6 @@ The owner accepted WF5C4 research, deferred NAM Player and parametric neural mod
 
 Retain RAT-Style Distortion on the owner-accepted build. Defer all other classic stomp-box development. WF3 moves ahead of WF5D, and VST3 development remains deferred. [Acceptance](../testing/wf5c6b1-rat-pilot.md#final-owner-acceptance--r01r10-pass) · [WF3 Master Design](wf3-soundfont-player.md)
 
-## B2 source review
+## v0.33.0 B2 plugin browser closure
 
-[Final B2 scope audit and outstanding external instrument state verification](../audits/v0.33.0-b2-final-scope.md). Formal closure remains pending.
+The owner accepted the B2 browser, scan cancellation and plugin organization persistence. External instrument state preservation (FA-01 and FA-02) moves to B3-A02. Guaranteed scanner process isolation is deferred as future hardening. [B2 acceptance](../acceptance/v0.33.0-B2.md) · [Final B2 scope audit](../audits/v0.33.0-b2-final-scope.md)

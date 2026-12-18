@@ -12,3 +12,5 @@
 | Z-011 | Deferred to next version | Drum Master Inspector: replace Drum Lanes popup with Add Lane and Collapse buttons; remove redundant FX1/FX2 menu entries and associated dialogs, retain existing send sliders below Master Send. |
 
 [MA1 owner evaluation](acceptance/v0.32.0-MA1.md)
+
+The owner accepted the v0.33.0 B2-Z1 cleanup and Diagnostic Recorder. [B2 acceptance](acceptance/v0.33.0-B2.md)

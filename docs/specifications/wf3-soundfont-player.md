@@ -117,4 +117,4 @@ See the [project-wide compatibility policy](../../AGENTS.md#pre-v10-project-comp
 
 ## B2-CB4 live preparation
 
-[Cold live restoration and editor verification audit](../audits/v0.33.0-b2-cb4-soundfont.md) covers the shared worker, cache validity, independent offline preparation and pending owner checks.
+[Cold live restoration and editor verification audit](../audits/v0.33.0-b2-cb4-soundfont.md) covers the shared worker, cache validity, and independent offline preparation. The owner accepted CB3 renderer reuse and CB4-R1 responsiveness, including approximately 14 seconds for initial preparation of the large bank with loading indication and a responsive GUI. [B2 acceptance](../acceptance/v0.33.0-B2.md)

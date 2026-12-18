@@ -1,5 +1,9 @@
 # SimpleDAW project status
 
+## v0.33.0 — B2 closed, B3-A01 active
+
+The owner accepted B2 on `v0.33.0-plugins` at `0fba16bced2a95a5037198df5fe3289ef9cd8d7f`. CB4-R1 recorded 5 PASS and 0 FAIL at Level 2 and 10 PASS and 0 FAIL in owner evaluation. B3-A01 adds original VST3 effect and instrument windows. FA-01 and FA-02 transfer to B3-A02. [B2 closure and acceptance](docs/acceptance/v0.33.0-B2.md)
+
 ## v0.28.0 — Owner accepted 2026-12-13
 
 Advanced Clip Editing and Recoverable Punch. B0/B0.1 audits complete; B1–B4 owner accepted at `5324cd601a0f577b88fc46f5c8220c061210c7af`. [Acceptance record](docs/acceptance/v0.28.0-B1-B4.md). B5 complete; Z1 accepted at `3cf12e18991bce26482bfec0cafb92335f84eabf`. [Z1 acceptance](docs/acceptance/v0.28.0-Z1.md). Combined 82 PASS, 0 FAIL, 1 deferred; final main integration authorized. Branch `v0.28.0-clip-editing`. Loop Recording and Audio/MIDI Takes remains v0.29.0; External Plugin Hosting remains v0.50.0. See [active scope](docs/specifications/v0.28.0-clip-editing.md) and [next version](docs/specifications/v0.29.0-loop-takes.md).
