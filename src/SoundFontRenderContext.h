@@ -39,7 +39,7 @@ public:
 
     // Supply a canonical, UTF-8 file path. Each path is loaded at most once in
     // this prepared graph. Resolve missing or mismatched files before calling.
-    int loadLibrary(const std::string& canonicalPath);
+    int loadLibrary(const std::string& canonicalPath, double* enumerationMs = nullptr);
     int libraryCount() const noexcept;
     bool hasInstrument(Instrument instrument) const noexcept;
 

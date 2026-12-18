@@ -118,7 +118,7 @@ public:
     SoundFontEditor(WorkMonitor& workMonitor, juce::File folder, juce::File settingsFile, juce::File selected, int bank, int program,
                     std::array<double, 7> initial, std::shared_ptr<te::AudioTrack::SoundFontDisplay> telemetry, bool unavailable,
                     Change change, Adjust adjust, Send send, int category, std::function<void(int)> rememberCategory,
-                    std::function<void()> closeEditor)
+                    std::function<void()> closeEditor, const std::vector<SoundFontPreset>* prepared = nullptr)
         : monitor(workMonitor), root(std::move(folder)), userSettings(std::move(settingsFile)), onSelect(std::move(change)), onAdjust(std::move(adjust)), sendMidi(std::move(send)),
           display(std::move(telemetry)), keyboard(keys, juce::MidiKeyboardComponent::horizontalKeyboard)
     {
@@ -270,7 +270,7 @@ public:
         refreshLibraries();
         if (!unavailable && currentFile == juce::File() && !files.isEmpty())
             currentFile = files[0];
-        showLibrary(currentFile, bank, program, category);
+        showLibrary(currentFile, bank, program, category, prepared);
         if (unavailable)
         {
             relinkBank = bank;
@@ -405,7 +405,7 @@ private:
     void timerCallback() override
     {
         const auto request = display->request.load(std::memory_order_acquire);
-        if (request != 0)
+        if (request != 0 && currentFile != juce::File())
         {
             const auto message = display->failed.load(std::memory_order_acquire) == request ? "Could not load instrument"
                 : display->active.load(std::memory_order_acquire) == request ? "" : "Loading instrument...";
@@ -437,14 +437,15 @@ private:
             libraries.addItem(files[i].getFileName(), i + 1);
     }
 
-    void showLibrary(const juce::File& file, int bank, int program, int category = 1)
+    void showLibrary(const juce::File& file, int bank, int program, int category = 1,
+                     const std::vector<SoundFontPreset>* prepared = nullptr)
     {
         currentFile = file;
         selectedBank = bank;
         selectedProgram = program;
         libraries.setSelectedId(files.indexOf(file) + 1, juce::dontSendNotification);
         WorkMonitor::Operation operation(monitor, "Reading SoundFont");
-        allInstruments = readSoundFontPresets(file);
+        allInstruments = prepared ? *prepared : readSoundFontPresets(file);
         categories.clear(juce::dontSendNotification);
         categories.addItem("All instruments", 1);
         const auto stem = file.getFileNameWithoutExtension().toLowerCase();

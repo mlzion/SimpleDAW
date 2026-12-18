@@ -115,3 +115,12 @@ simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=] [=[
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;
     std::function<void(const juce::String&, double)> simpleDawSoundFontReporter;]=])
+simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
+    std::function<void(const juce::String&, double)> simpleDawSoundFontReporter;]=] [=[
+    std::function<void(const juce::String&, double)> simpleDawSoundFontReporter;
+    juce::ThreadPool* simpleDawSoundFontWorker = nullptr;
+    std::function<juce::String(const juce::File&)> simpleDawSoundFontHash;]=])
+simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
+        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };]=] [=[
+        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };
+        uint32_t editorRequest = 0;]=])

@@ -359,7 +359,7 @@ public:
         addAndMakeVisible(monitor);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         monitor.soundFontPending = [this] {
-            return edit && edit->getCurrentPlaybackContext() && soundFontLoadsPending();
+            return pendingFontEditor || (edit && edit->getCurrentPlaybackContext() && soundFontLoadsPending());
         };
 #endif
         position.setFont(ju::FontOptions(21.0f, ju::Font::bold));
@@ -1070,8 +1070,11 @@ public:
         }
         auto arrangementArea = area;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        if (soundFontPanel && (pianoRoll.isVisible() || drumEditor.isVisible()))
+        if (pianoRoll.isVisible() || drumEditor.isVisible())
+        {
             soundFontPanel.reset();
+            pendingFontEditor.reset();
+        }
         if (soundFontPanel)
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
@@ -2875,8 +2878,22 @@ public:
         if (!track || !other || int(other->state.getProperty("simpleDawSoundFontProgram")) != 4
             || track->state.getProperty("simpleDawSoundFontFile").toString() != oldPath)
             return false;
+        auto verifiedOffGui = std::make_shared<std::atomic<bool>>(false);
+        const auto guiThread = std::this_thread::get_id();
+        gui.edit->simpleDawSoundFontHash = [verifiedOffGui, guiThread, verify = gui.edit->simpleDawSoundFontHash](const ju::File& file) {
+            verifiedOffGui->store(std::this_thread::get_id() != guiThread);
+            return verify(file);
+        };
         gui.openSoundFontEditor(*track);
-        if (!gui.soundFontPanel || !gui.soundFontPanel->getViewedComponent())
+        if (!gui.pendingFontEditor)
+            return false;
+        // A closed editor must never reopen on late verification.
+        gui.closeSoundFontEditor();
+        if (gui.pendingFontEditor || gui.soundFontPanel)
+            return false;
+        gui.openSoundFontEditor(*track);
+        if (!waitForFontEditor(gui) || !verifiedOffGui->load() || !gui.soundFontPanel->getViewedComponent()
+            || gui.fontMetadata->stamp.file != relocated || gui.fontMetadata->presets.empty())
             return false;
         gui.closeSoundFontEditor();
 
@@ -2922,12 +2939,32 @@ public:
         gui.selectTrack(gui.visibleTracks().indexOf(track));
         auto& reuseTransport = gui.edit->getTransport();
         reuseTransport.ensureContextAllocated();
+        const auto waitForLive = [&] {
+            ju::AudioBuffer<float> audio(2, params.blockSize);
+            ju::MidiBuffer midi;
+            for (int retry = 0; retry < 2000 && gui.soundFontLoadsPending(); ++retry)
+            {
+                audio.clear();
+                midi.clear();
+                host.processBlock(audio, midi);
+                ju::MessageManager::getInstance()->runDispatchLoopUntil(2);
+            }
+            return !gui.soundFontLoadsPending();
+        };
         const auto display = track->soundFontDisplay;
+        if (!waitForLive() || !display->request.load() || display->active.load() != display->request.load())
+            return false;
         const auto loads = display->libraryLoads.load();
         const auto preparations = display->patchPreparations.load();
         const auto originalReuses = display->runtimeReuses.load();
         if (loads != 1 || preparations != 1)
             return false;
+        const auto restoredGeneration = display->request.load();
+        gui.openSoundFontEditor(*track);
+        if (!waitForFontEditor(gui) || display->request.load() != restoredGeneration
+            || display->libraryLoads.load() != loads || display->patchPreparations.load() != preparations)
+            return false;
+        gui.closeSoundFontEditor();
 
         gui.addTrack(false);
         if (!gui.actionTrack())
@@ -2952,7 +2989,8 @@ public:
         // Freeing the context releases its runtime. A new context loads once.
         reuseTransport.freePlaybackContext();
         reuseTransport.ensureContextAllocated();
-        if (display->libraryLoads.load() != loads + 1 || display->patchPreparations.load() != preparations + 1)
+        if (!waitForLive() || display->active.load() != display->request.load()
+            || display->libraryLoads.load() != loads + 1 || display->patchPreparations.load() != preparations + 1)
             return false;
         if (!testSoundFontCorrectiveEditor(gui, host, folder.getChildFile("corrective.tracktionedit")))
             return false;
@@ -3017,9 +3055,11 @@ public:
             host.processBlock(block, messages);
         };
         gui.openSoundFontEditor(*recorder);
+        if (!waitForFontEditor(gui))
+            return false;
         auto* liveEditor = gui.soundFontPanel ? gui.soundFontPanel->getViewedComponent() : nullptr;
         auto* liveMeter = liveEditor ? dynamic_cast<LevelMeter*>(liveEditor->findChildWithID("sf-meter")) : nullptr;
-        if (!liveMeter)
+        if (!liveMeter || !waitForLive())
             return false;
         gui.record();
         for (int i = 0; i < 16; ++i)
@@ -7621,7 +7661,12 @@ private:
         if (previousSynth)
             previousSynth->deleteFromParent();
         if (previous == InstrumentKind::soundFont)
+        {
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            invalidateFontRequest(track);
+#endif
             track.state.removeProperty("simpleDawSoundFontFile", &undo);
+        }
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         if (next == InstrumentKind::soundFont)
         {
@@ -7629,8 +7674,7 @@ private:
             for (const auto* key : {"simpleDawSoundFontRelative", "simpleDawSoundFontSHA256",
                                     "simpleDawSoundFontBank", "simpleDawSoundFontProgram", "simpleDawSoundFontCategory"})
                 track.state.removeProperty(key, &undo);
-            track.soundFontDisplay->active.store(0, std::memory_order_relaxed);
-            track.soundFontDisplay->request.store(0, std::memory_order_relaxed);
+            invalidateFontRequest(track);
         }
 #endif
         undo.beginNewTransaction();
@@ -7640,7 +7684,53 @@ private:
     }
 
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-    void openSoundFontEditor(te::AudioTrack& track)
+    static void invalidateFontRequest(te::AudioTrack& track)
+    {
+        auto& display = *track.soundFontDisplay;
+        const ju::ScopedLock lock(display.requestLock);
+        const auto ticket = display.request.fetch_add(1, std::memory_order_acq_rel) + 1;
+        display.failed.store(ticket, std::memory_order_release);
+        display.verifiedFile = ju::File{};
+        display.fingerprint.clear();
+    }
+
+    struct FontMetadata
+    {
+        simpleDaw::SoundFontStamp stamp;
+        std::vector<simpleDaw::SoundFontPreset> presets;
+    };
+    struct FontEditorRequest
+    {
+        te::EditItemID id, selectionAtOpen;
+        ju::String path, relative, expected;
+        ju::File root;
+        uint32_t generation = 0;
+        FontMetadata result;
+        std::atomic<bool> ready { false };
+    };
+    std::shared_ptr<FontMetadata> fontMetadata;
+    std::shared_ptr<FontEditorRequest> pendingFontEditor;
+
+    void finishFontEditor()
+    {
+        if (!pendingFontEditor || !pendingFontEditor->ready.load(std::memory_order_acquire))
+            return;
+        auto request = std::move(pendingFontEditor);
+        auto* target = edit ? trackForID(request->id) : nullptr;
+        if (!target || instrumentKind(*target) != InstrumentKind::soundFont
+            || request->selectionAtOpen != actionSelection.singleTrack()
+            || request->root != configuredFolder(DefaultFolder::soundFonts)
+            || request->generation != target->soundFontDisplay->request.load()
+            || request->path != target->state.getProperty("simpleDawSoundFontFile").toString()
+            || request->relative != target->state.getProperty("simpleDawSoundFontRelative").toString()
+            || request->expected != target->state.getProperty("simpleDawSoundFontSHA256").toString())
+            return;
+        if (request->result.stamp != simpleDaw::SoundFontStamp::read(request->result.stamp.file))
+            return report("SoundFont changed during preparation. Open the editor again.");
+        openSoundFontEditor(*target, &request->result);
+    }
+
+    void openSoundFontEditor(te::AudioTrack& track, const FontMetadata* prepared = nullptr)
     {
         if (!edit || instrumentKind(track) != InstrumentKind::soundFont)
             return;
@@ -7648,8 +7738,12 @@ private:
         const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, "SoundFont editor and library resolution");
         if (diagnostics.enabled(DiagnosticRecorder::effects))
             timing.detail = " destination=" + track.getName();
-        if (engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+        if (!prepared && engine.getDeviceManager().deviceManager.getCurrentAudioDevice())
+        {
+            const DiagnosticRecorder::Scope context(diagnostics, DiagnosticRecorder::engine,
+                                                    "SoundFont editor playback context");
             edit->getTransport().ensureContextAllocated();
+        }
 
         constexpr std::array properties {"simpleDawSoundFontGain", "simpleDawSoundFontAttack",
             "simpleDawSoundFontRelease", "simpleDawSoundFontCutoff", "simpleDawSoundFontResonance",
@@ -7667,7 +7761,62 @@ private:
         const auto libraryRoot = configuredFolder(DefaultFolder::soundFonts);
         const auto relative = track.state.getProperty("simpleDawSoundFontRelative").toString();
         const auto expected = track.state.getProperty("simpleDawSoundFontSHA256").toString();
-        const auto file = simpleDaw::resolveSoundFontLibrary(libraryRoot, relative, path, expected);
+        pendingFontEditor.reset();
+        if (!prepared && (path.isNotEmpty() || relative.isNotEmpty()))
+        {
+            closeSoundFontEditor();
+            hideEffectsEditor();
+            hidePianoRoll();
+            hideDrumEditor();
+            auto request = std::make_shared<FontEditorRequest>();
+            pendingFontEditor = request;
+            request->id = trackID;
+            request->selectionAtOpen = actionSelection.singleTrack();
+            request->path = path;
+            request->root = libraryRoot;
+            request->relative = relative;
+            request->expected = expected;
+            request->generation = track.soundFontDisplay->request.load();
+            fontWorker.addJob([weak = std::weak_ptr<FontEditorRequest>(request), cache = fontMetadata,
+                               hash = edit->simpleDawSoundFontHash,
+                               log = edit->simpleDawSoundFontReporter] {
+                const auto request = weak.lock();
+                if (!request)
+                    return;
+                const auto start = ju::Time::getMillisecondCounterHiRes();
+                simpleDaw::SoundFontStamp verified;
+                const auto file = simpleDaw::resolveSoundFontLibrary(request->root, request->relative,
+                    request->path, request->expected, [&](const ju::File& candidate) {
+                        verified = simpleDaw::SoundFontStamp::read(candidate);
+                        return hash(candidate);
+                    });
+                const auto stamp = simpleDaw::SoundFontStamp::read(file);
+                if (stamp.bytes >= 0 && request->expected.isNotEmpty() && stamp != verified)
+                {
+                    request->ready.store(true, std::memory_order_release);
+                    return;
+                }
+                if (stamp.bytes >= 0 && stamp != cache->stamp)
+                {
+                    const auto readStart = ju::Time::getMillisecondCounterHiRes();
+                    auto presets = simpleDaw::readSoundFontPresets(file);
+                    log("SoundFont worker preset headers file=" + file.getFileName(),
+                        ju::Time::getMillisecondCounterHiRes() - readStart);
+                    if (stamp == simpleDaw::SoundFontStamp::read(file))
+                        *cache = {stamp, std::move(presets)};
+                }
+                else if (stamp.bytes >= 0)
+                    log("SoundFont worker preset cache hit file=" + file.getFileName(), -1);
+                if (stamp.bytes >= 0 && stamp == cache->stamp)
+                    request->result = *cache;
+                log("SoundFont editor worker resolution completed file=" + file.getFileName(),
+                    ju::Time::getMillisecondCounterHiRes() - start);
+                request->ready.store(true, std::memory_order_release);
+            });
+            return;
+        }
+        const auto file = prepared ? prepared->stamp.file : ju::File{};
+        const DiagnosticRecorder::Scope widgets(diagnostics, DiagnosticRecorder::effects, "SoundFont editor GUI construction");
 
         auto editor = std::make_unique<simpleDaw::SoundFontEditor>(
             monitor, libraryRoot, resourceRoot().getChildFile("Presets").getChildFile("SoundFont Player.xml"), file,
@@ -7692,7 +7841,7 @@ private:
                     display.requestedFile = selected;
                     display.bank = instrument.bank;
                     display.program = instrument.program;
-                    display.request.fetch_add(1, std::memory_order_release);
+                    display.editorRequest = display.request.fetch_add(1, std::memory_order_release) + 1;
                 }
                 target->edit.markAsChanged();
                 return true;
@@ -7723,7 +7872,7 @@ private:
                     target->edit.markAsChanged();
                 }
             },
-            [safe] { if (safe) safe->closeSoundFontEditor(); });
+            [safe] { if (safe) safe->closeSoundFontEditor(); }, prepared ? &prepared->presets : nullptr);
         hideEffectsEditor();
         hidePianoRoll();
         hideDrumEditor();
@@ -7740,6 +7889,7 @@ private:
     {
         const DiagnosticRecorder::Scope timing(diagnostics, DiagnosticRecorder::effects, "SoundFont editor close", 1);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
+        pendingFontEditor.reset();
         if (soundFontPanel)
         {
             soundFontPanel.reset();
@@ -8195,7 +8345,7 @@ private:
             return;
         }
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        pendingSoundFontPlay = false;
+        pendingSoundFontRecord = pendingSoundFontPlay = false;
 #endif
         closeSoundFontEditor();
         resetRulerDrag();
@@ -8247,6 +8397,29 @@ private:
             if (auto live = recorder.lock())
                 live->event(DiagnosticRecorder::effects, message, duration);
         };
+        edit->simpleDawSoundFontWorker = &fontWorker;
+        // Only the single preparation worker accesses this per-project cache.
+        using HashEntry = std::pair<simpleDaw::SoundFontStamp, ju::String>;
+        edit->simpleDawSoundFontHash = [cache = std::make_shared<std::vector<HashEntry>>(),
+                                         log = edit->simpleDawSoundFontReporter](const ju::File& file) {
+            const auto start = ju::Time::getMillisecondCounterHiRes();
+            const auto stamp = simpleDaw::SoundFontStamp::read(file);
+            for (const auto& entry : *cache)
+                if (entry.first == stamp)
+                {
+                    log("SoundFont worker fingerprint hit file=" + file.getFileName(), -1);
+                    return entry.second;
+                }
+            const auto hash = simpleDaw::soundFontFingerprint(file);
+            log("SoundFont worker fingerprint miss file=" + file.getFileName() + " bytes=" + ju::String(stamp.bytes),
+                ju::Time::getMillisecondCounterHiRes() - start);
+            if (hash.isEmpty() || simpleDaw::SoundFontStamp::read(file) != stamp)
+                return ju::String{};
+            std::erase_if(*cache, [&](const auto& entry) { return entry.first.file == file; });
+            cache->emplace_back(stamp, hash);
+            return hash;
+        };
+        fontMetadata = std::make_shared<FontMetadata>();
         std::atomic_store(&edit->simpleDawSoundFontRoot,
                           std::make_shared<const ju::File>(configuredFolder(DefaultFolder::soundFonts)));
 #endif
@@ -8665,6 +8838,14 @@ private:
             if (!hasPlaybackOutput())
                 return reportNoPlaybackOutput();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
+            pendingSoundFontRecord = false;
+            if (!edit->getCurrentPlaybackContext())
+                for (auto* track : te::getAudioTracks(*edit))
+                    if (track->state.getProperty("simpleDawSoundFontFile").toString().isNotEmpty())
+                    {
+                        transport.ensureContextAllocated();
+                        break;
+                    }
             if (soundFontLoadsPending())
             {
                 pendingSoundFontPlay = true;
@@ -11408,8 +11589,14 @@ private:
         serviceCountIn();
         servicePunch();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        if (edit && pendingSoundFontPlay && !soundFontLoadsPending())
-            play();
+        finishFontEditor();
+        if (edit && (pendingSoundFontPlay || pendingSoundFontRecord) && !soundFontLoadsPending())
+        {
+            if (std::exchange(pendingSoundFontRecord, false))
+                record();
+            else
+                play();
+        }
 #endif
         if (pressedRulerHandle != RulerHandle::none
             && (!editingStopped() || rulerHandle(pressedRulerHandle).isEmpty()))
@@ -11443,6 +11630,15 @@ private:
     }
 
     te::Engine& engine;
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+    // The pool outlives Edit (and its graph). Only application teardown
+    // drains a non-interruptible bank load. Project changes just retire jobs.
+    struct FontWorker : ju::ThreadPool
+    {
+        FontWorker() : ju::ThreadPool(1) {}
+        ~FontWorker() { removeAllJobs(true, -1); }
+    } fontWorker;
+#endif
     std::unique_ptr<te::Edit> edit;
     ju::File projectFile;
     ju::ValueTree savedProjectState;
@@ -11560,7 +11756,7 @@ private:
     #include "VmiRemote.inc"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
     std::unique_ptr<ju::Viewport> soundFontPanel;
-    bool pendingSoundFontPlay = false;
+    bool pendingSoundFontPlay = false, pendingSoundFontRecord = false;
 #endif
     ju::ImageComponent outgoingEditor;
     EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { updateControls(); } };

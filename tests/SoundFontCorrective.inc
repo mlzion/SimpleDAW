@@ -1,3 +1,10 @@
+    static bool waitForFontEditor(MainGui& gui)
+    {
+        for (int retry = 0; retry < 2000 && gui.pendingFontEditor; ++retry)
+            ju::MessageManager::getInstance()->runDispatchLoopUntil(2);
+        return !gui.pendingFontEditor && gui.soundFontPanel != nullptr;
+    }
+
     static bool testSoundFontCorrectiveEditor(MainGui& gui, te::HostedAudioDeviceInterface& host,
                                               const ju::File& project)
     {
@@ -258,6 +265,13 @@
         auto& transport = gui.edit->getTransport();
         transport.setLoopRange({te::TimePosition{}, te::TimePosition::fromSeconds(0.5)});
         transport.looping = true;
+        for (int retry = 0; retry < 2000 && gui.soundFontLoadsPending(); ++retry)
+        {
+            render(1);
+            pump(2);
+        }
+        if (gui.soundFontLoadsPending())
+            return false;
         press(*meter, {8, 8}, true);
         gui.play();
         click("sf-sustain");
@@ -318,6 +332,8 @@
         if (!check(gui.soundFontPanel == nullptr, "R07 X closes the docked editor"))
             return false;
         gui.openSoundFontEditor(*track);
+        if (!waitForFontEditor(gui))
+            return false;
         auto* reopened = gui.soundFontPanel->getViewedComponent();
         auto* reopenedCategories = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-category"));
         auto* reopenedPrograms = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-program"));
@@ -327,6 +343,8 @@
             "R08 reopen retains category and instrument without loading"))
             return false;
         gui.openSoundFontEditor(*other);
+        if (!waitForFontEditor(gui))
+            return false;
         auto* secondCategory = dynamic_cast<ju::ComboBox*>(
             gui.soundFontPanel->getViewedComponent()->findChildWithID("sf-category"));
         if (!check(secondCategory && secondCategory->getSelectedId() == 1, "R08 another track defaults to All"))

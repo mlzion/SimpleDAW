@@ -902,6 +902,14 @@ private:
 
         // Reopening an edit can restore arming before the first playback context exists.
         edit->getTransport().ensureContextAllocated();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (!restarting && !edit->getTransport().isPlaying() && soundFontLoadsPending())
+        {
+            pendingSoundFontPlay = false;
+            pendingSoundFontRecord = true;
+            return report("Loading SoundFont instruments...");
+        }
+#endif
         bool armed = false, midiArmed = false, audioArmed = false;
         for (auto* instance : edit->getAllInputDevices())
             for (auto* track : te::getAudioTracks(*edit))
@@ -1011,7 +1019,7 @@ private:
                 if (auto* sampler = drumMaster::sampler(*lane))
                     sampler->midiPanic();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        pendingSoundFontPlay = false;
+        pendingSoundFontRecord = pendingSoundFontPlay = false;
         if (soundFontPanel)
             static_cast<simpleDaw::SoundFontEditor*>(soundFontPanel->getViewedComponent())->transportStopped();
         for (auto* track : te::getAudioTracks(*edit))

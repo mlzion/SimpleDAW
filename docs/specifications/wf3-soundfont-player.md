@@ -114,3 +114,7 @@ A worker prepares the newest selected patch. Once ready, the audio graph adopts 
 See the [project-wide compatibility policy](../../AGENTS.md#pre-v10-project-compatibility).
 
 [CB3 restored SoundFont lifecycle audit](../audits/v0.33.0-b2-z1-cb3-soundfont.md)
+
+## B2-CB4 live preparation
+
+[Cold live restoration and editor verification audit](../audits/v0.33.0-b2-cb4-soundfont.md) covers the shared worker, cache validity, independent offline preparation and pending owner checks.
