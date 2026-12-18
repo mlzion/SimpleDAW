@@ -136,3 +136,6 @@ Preserve the [CB3 historical benchmark and CSV](../research/wf3b-cb3/loading-rep
 ## v0.27.0 — VMI implementation references
 
 Historical v0.34.0-vmi work continues as v0.27.0-vmi. See [A01 research](research/vmi-a01.md), [A02 protocol](specifications/vmi-a02.md), and [B1 implementation and acceptance](specifications/vmi-b1.md). B2 and Z1R1 are reflected in the current A02 protocol; B1 is historical.
+
+## Approved stabilization transition — 2026-12-18
+Feature work uses v0.xx.0, mandatory delta audit v0.xx.1, and approved corrections or resumed work v0.xx.2 onward. Z remains incidental cleanup. v0.33.0 external hosting is suspended; B3-A02-R1 accepted at f7b6968ec7b3d24f9140dbb220326d0dd3b2cc14 (owner 13/13, targeted 5/5). v0.33.1 audit approved and closed for bounded corrections; v0.33.2-stabilization starts from that accepted source, not main. Follow the approved audit at docs/audits/v0.33.1-stabilization.md (repository-relative path). C01 first, C02 next, C07 constraints immediately. Targeted development verification; complete active suite and owner acceptance for release. Existing explicit build and merge authorization, provenance and current-version integrity requirements remain. Historical development project compatibility not required; do not delete user files or presets. This transition supersedes conflicting historical version/status statements.
