@@ -1,23 +1,10 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    // Build a current managed edit directly. File chooser and New Project belong to owner acceptance.
     te::AudioTrack* createManagedFixture(const ju::File& choice)
     {
-        const auto file = managedProjectFile(choice);
-        if (!reserveProjectFolder(file.getParentDirectory()))
-            return nullptr;
-        auto project = te::createEmptyEdit(engine, file);
-        if (!project)
-            return nullptr;
-        project->state.setProperty(managedProjectProperty, true, nullptr);
-        project->ensureNumberOfAudioTracks(1);
-        for (auto* track : te::getAudioTracks(*project))
-            track->state.setProperty(trackTypeProperty, "Audio", nullptr);
-        if (!drumMaster::provision(*project, true) || !validTrackTypes(*project))
-            return nullptr;
-        setProject(std::move(project), file);
-        if (!edit || projectFile != file || !managedProject() || !save())
+        if (!openProjectFile(choice, true) || !managedProject() || projectFile != managedProjectFile(choice)
+            || !projectFile.existsAsFile())
             return nullptr;
         auto sources = audioRouting::arrangementTracks(*edit);
         sources.removeIf([](auto* track) { return drumMaster::isDrum(*track); });
@@ -57,10 +44,22 @@
         fixture.fileOrIdentifier = resourceRoot.getChildFile("Plugins/VST3/Fixture.vst3").getFullPathName();
         const auto key = pluginBrowser::identity(fixture);
         const auto sample = resourceRoot.getChildFile("Drum Samples/Shaker_Tight.wav");
+        te::EditItemID sourceID;
+        {
+            MainGui creator(engine, preferences);
+            auto* source = creator.createManagedFixture(projectChoice);
+            if (!check(source && trackType(*source) == TrackType::audio && drumMaster::find(*creator.edit),
+                       "New Project creates a typed audio source and Drum Master"))
+                return false;
+            sourceID = source->itemID;
+        }
         {
             MainGui gui(engine, preferences);
-            auto* ordinary = gui.createManagedFixture(projectChoice);
-            if (!check(ordinary != nullptr, "managed project with one audio source"))
+            if (!check(gui.openProjectFile(project, false) && gui.managedProject() && gui.projectFile == project,
+                       "reopen the initial New Project file before any subsequent save"))
+                return false;
+            auto* ordinary = gui.trackForID(sourceID);
+            if (!check(ordinary && trackType(*ordinary) == TrackType::audio, "persisted audio source"))
                 return false;
             const auto media = root.getChildFile("Piano Take.wav");
             if (!writeTestWave(media))

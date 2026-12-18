@@ -529,7 +529,10 @@ private:
         if (create)
         {
             next->state.setProperty(managedProjectProperty, true, nullptr);
-            ensureTypedAudioTracks(*next, 1);
+            // Tracktion already supplies a track in a fresh edit. Type it before validation.
+            next->ensureNumberOfAudioTracks(1);
+            for (auto* track : te::getAudioTracks(*next))
+                track->state.setProperty(trackTypeProperty, "Audio", nullptr);
         }
         if (!validTrackTypes(*next))
             return fail("Project contains a missing or invalid track type or incompatible clips");
