@@ -1,8 +1,8 @@
 # SimpleDAW project status
 
-## v0.33.0 — B3-A01 closed, B3-A02 active
+## v0.33.0 — B3-A01 closed, B3-A02 at owner acceptance
 
-B2 and B3-A01 are closed on `v0.33.0-plugins`. B3-A01-R1 is accepted at `9a2a0e758cdf1f76571c5a89382ca0499fc83fbd` with Level 2 at 6 PASS, 0 FAIL and owner evaluation at 13 PASS, 0 FAIL, 1 UNVERIFIED. Unsupported original editors (R13) remain non-blocking. B3-A02 covers VST3 state preservation, including FA-01 and FA-02. [B2 closure](docs/acceptance/v0.33.0-B2.md) · [B3-A01 acceptance](docs/acceptance/v0.33.0-B3-A01.md)
+B2 and B3-A01 are closed on `v0.33.0-plugins`. B3-A01-R1 is accepted at `9a2a0e758cdf1f76571c5a89382ca0499fc83fbd` with Level 2 at 6 PASS, 0 FAIL and owner evaluation at 13 PASS, 0 FAIL, 1 UNVERIFIED. Unsupported original editors (R13) remain non-blocking. B3-A02 implements VST3 state preservation and awaits Level 2 and owner evaluation, including FA-01 and FA-02. [B2 closure](docs/acceptance/v0.33.0-B2.md) · [B3-A01 acceptance](docs/acceptance/v0.33.0-B3-A01.md) · [B3-A02 owner checklist](docs/acceptance/v0.33.0-B3-A02.md)
 
 ## v0.28.0 — Owner accepted 2026-12-13
 

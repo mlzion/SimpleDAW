@@ -153,3 +153,7 @@ The owner accepted the B2 browser, scan cancellation and plugin organization per
 Double-click a VST3 effect in its chain or use Instrument Edit for the VST3 instrument on a MIDI track. Open one non-modal window per plugin instance. The title is **Track/Bus Name — Plugin Name**. Use the vendor's preferred size and supported resize constraints. The X closes the editor while audio processing continues. Windows follow their plugin instances across selection, reorder and workspace changes, and close when their instances leave the project. Use the status line when the original editor is unavailable. The existing native editor paths continue to apply.
 
 [Source review](../audits/v0.33.0-b3-a01-plugin-editors.md) · [Owner acceptance checklist](../acceptance/v0.33.0-B3-A01.md)
+
+## v0.33.0 B3-A02 VST3 state preservation
+
+Preserve the complete processor state supplied by JUCE and Tracktion across project save/reopen, effect Copy/Paste and chain history, and instrument replacement or removal. Preserve instance identity during reorder. The existing clipboard destination rules, MIDI data, routing, downstream effects and compatible automation associations continue to apply. [State audit](../audits/v0.33.0-b3-a02-vst3-state.md) · [Owner acceptance checklist](../acceptance/v0.33.0-B3-A02.md)
