@@ -69,9 +69,21 @@
         if (!check(window && editor && window->getContentComponent() == editor && editor->getWidth() == 320
                    && editor->getHeight() == 180 && window->isResizable(), "preferred and resizable content"))
             return false;
-        if (!check(firstWindow.isWindowShowing() && secondWindow.isWindowShowing()
-                   && window->getName() == "First — " + first->getName()
-                   && secondWindow.pluginWindow->getName() == "Master — " + second->getName(), "independent titles and windows"))
+        auto* masterWindow = secondWindow.pluginWindow.get();
+        if (!check(firstWindow.isWindowShowing() && secondWindow.isWindowShowing() && window != masterWindow
+                   && window->getPeer() && masterWindow->getPeer() && window->getPeer() != masterWindow->getPeer(),
+                   "independent floating windows"))
+            return false;
+        const auto separator = " " + ju::String::charToString(0x2014) + " ";
+        const auto checkTitle = [&](const ju::Component& component, const ju::String& expected) {
+            if (component.getName() == expected)
+                return true;
+            std::fprintf(stderr, "External plugin window title: expected [%s], got [%s]\n",
+                         expected.toRawUTF8(), component.getName().toRawUTF8());
+            return false;
+        };
+        if (!checkTitle(*window, "First" + separator + first->getName())
+            || !checkTitle(*masterWindow, "Master" + separator + second->getName()))
             return false;
         first->showWindowExplicitly();
         if (!check(firstWindow.pluginWindow.get() == window && !ExternalPluginWindow::create(firstWindow, firstProcessor),
@@ -88,8 +100,9 @@
         track->setName("Renamed");
         auto parent = track->state.getParent();
         parent.moveChild(parent.indexOf(track->state), parent.indexOf(secondTrack->state), nullptr);
-        if (!check(firstWindow.pluginWindow.get() == window && firstProcessor.getActiveEditor() == editor
-                   && window->getName() == "Renamed — " + first->getName(), "rename and reorder preserve the instance"))
+        if (!check(firstWindow.pluginWindow.get() == window && firstProcessor.getActiveEditor() == editor,
+                   "rename and reorder preserve the instance")
+            || !checkTitle(*window, "Renamed" + separator + first->getName()))
             return false;
         window->closeButtonPressed();
         if (!check(!firstWindow.pluginWindow && !firstProcessor.getActiveEditor()
