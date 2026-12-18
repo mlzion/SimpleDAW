@@ -17,7 +17,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.30.0 | MIDI Recording and Takes | B0–B3 and Z1 accepted; merged via PR #64 |
 | v0.31.0 | Drum Mixer Expansion | Owner accepted 33/33; merged via PR #65 (`5bf76b86`) |
 | v0.32.0 | Mixer Automation Foundation | Merged via PR #66 (`f3bf8063`); B5 owner 18/18 PASS, Level 2 4/4 PASS; [acceptance](acceptance/v0.32.0-MA1.md), [design](Automation-Design.md), [plan](v0.32.0-MA1-Implementation-Plan.md) |
-| v0.33.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor | [B2 accepted and closed](acceptance/v0.33.0-B2.md). B3-A01 covers original VST3 effect and instrument windows. B3-A02 covers external instrument state preservation, B3-A03 covers missing plugins, and B3-A04 covers automation, latency compensation and offline rendering qualification. |
+| v0.33.0 | External Plugin Hosting — VST3, LV2, direct JSFX via ysfx; native JSFX controls, floating original external editors and generic parameter editor | [B2 accepted and closed](acceptance/v0.33.0-B2.md). [B3-A01 accepted and closed](acceptance/v0.33.0-B3-A01.md) with original VST3 effect and instrument windows. B3-A02 covers external instrument state preservation, B3-A03 covers missing plugins, and B3-A04 covers automation, latency compensation and offline rendering qualification. |
 
 ## Recording scope split — owner approved 2026-12-13
 
