@@ -147,3 +147,9 @@ Retain RAT-Style Distortion on the owner-accepted build. Defer all other classic
 ## v0.33.0 B2 plugin browser closure
 
 The owner accepted the B2 browser, scan cancellation and plugin organization persistence. External instrument state preservation (FA-01 and FA-02) moves to B3-A02. Guaranteed scanner process isolation is deferred as future hardening. [B2 acceptance](../acceptance/v0.33.0-B2.md) · [Final B2 scope audit](../audits/v0.33.0-b2-final-scope.md)
+
+## v0.33.0 B3-A01 original VST3 editors
+
+Double-click a VST3 effect in its chain or use Instrument Edit for the VST3 instrument on a MIDI track. Open one non-modal window per plugin instance. The title is **Track/Bus Name — Plugin Name**. Use the vendor's preferred size and supported resize constraints. The X closes the editor while audio processing continues. Windows follow their plugin instances across selection, reorder and workspace changes, and close when their instances leave the project. Use the status line when the original editor is unavailable. The existing native editor paths continue to apply.
+
+[Source review](../audits/v0.33.0-b3-a01-plugin-editors.md) · [Owner acceptance checklist](../acceptance/v0.33.0-B3-A01.md)

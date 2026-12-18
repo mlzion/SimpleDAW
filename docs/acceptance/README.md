@@ -1,5 +1,6 @@
 # Acceptance Records
 
+- [v0.33.0 B3-A01 original VST3 editor checklist](v0.33.0-B3-A01.md)
 - [v0.33.0 B2 plugin browser and corrective closure](v0.33.0-B2.md)
 - [v0.26.4 WF3B CB3 formal owner closure](v0.26.4-wf3b-cb3.md)
 - [Historical project status through CB3 publication](project-status-through-cb3-publication.md) indexes prior accepted baselines, partial results, artifacts and branch history from v0.21 through WF3B.
