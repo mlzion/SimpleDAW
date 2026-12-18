@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    static bool testMx1B2(te::Engine& engine)
+    static bool testSendTransactions(te::Engine& engine)
     {
         using audioRouting::Bus;
         const auto check = [](bool passed, const char* step) {
             if (!passed)
-                std::fprintf(stderr, "MX1 B2: %s\n", step);
+                std::fprintf(stderr, "Send transactions: %s\n", step);
             return passed;
         };
         const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 0.06; };
@@ -45,7 +45,7 @@
         const auto expect = [&](const char* field, double actual, double expected) {
             if (near(actual, expected))
                 return true;
-            std::fprintf(stderr, "MX1 B2 %s expected=%g actual=%g\n", field, expected, actual);
+            std::fprintf(stderr, "Send transactions %s expected=%g actual=%g\n", field, expected, actual);
             return false;
         };
         const auto direct = audioRouting::masterSend(*first);

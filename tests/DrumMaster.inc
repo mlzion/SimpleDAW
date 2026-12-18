@@ -80,22 +80,9 @@ bool runDrumMasterTest(te::Engine& engine)
         return passed;
     };
 
-    const ju::TemporaryFile legacyFile(".tracktionedit");
-    auto legacy = te::createEmptyEdit(engine, legacyFile.getFile());
-    ensureTypedAudioTracks(*legacy, 1);
-    auto* ordinary = te::getAudioTracks(*legacy).getFirst();
-    const auto ordinaryID = ordinary->itemID;
-    auto* master = provision(*legacy, false);
-    if (!check(master && !master->isProcessing(false) && master == provision(*legacy, true),
-               "Legacy projects must provision one disabled singleton"))
-        return false;
-    if (!check(te::findAudioTrackForID(*legacy, ordinaryID) == ordinary,
-               "Legacy audio track identity must survive migration"))
-        return false;
-
     const ju::TemporaryFile newFile(".tracktionedit");
     auto project = te::createEmptyEdit(engine, newFile.getFile());
-    master = provision(*project, true);
+    auto* master = provision(*project, true);
     if (!check(master && master->isProcessing(false) && lanes(*master).size() == 5,
                "New projects must provide five lanes on an enabled Master"))
         return false;

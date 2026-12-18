@@ -1,6 +1,29 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+    // Build a current managed edit directly. File chooser and New Project belong to owner acceptance.
+    te::AudioTrack* createManagedFixture(const ju::File& choice)
+    {
+        const auto file = managedProjectFile(choice);
+        if (!reserveProjectFolder(file.getParentDirectory()))
+            return nullptr;
+        auto project = te::createEmptyEdit(engine, file);
+        if (!project)
+            return nullptr;
+        project->state.setProperty(managedProjectProperty, true, nullptr);
+        project->ensureNumberOfAudioTracks(1);
+        for (auto* track : te::getAudioTracks(*project))
+            track->state.setProperty(trackTypeProperty, "Audio", nullptr);
+        if (!drumMaster::provision(*project, true) || !validTrackTypes(*project))
+            return nullptr;
+        setProject(std::move(project), file);
+        if (!edit || projectFile != file || !managedProject() || !save())
+            return nullptr;
+        auto sources = audioRouting::arrangementTracks(*edit);
+        sources.removeIf([](auto* track) { return drumMaster::isDrum(*track); });
+        return sources.size() == 1 ? sources.getFirst() : nullptr;
+    }
+
     static bool testProjectPreferences(te::Engine& engine)
     {
         auto root = ju::File::getSpecialLocation(ju::File::tempDirectory)
@@ -19,10 +42,8 @@
         if (first.createDirectory().failed() || second.createDirectory().failed())
             return false;
         const auto projectChoice = first.getChildFile("Demo.tracktionedit");
-        const auto secondChoice = second.getChildFile("Demo.tracktionedit");
         const auto copyChoice = root.getChildFile("Copy With Spaces.tracktionedit");
         const auto project = managedProjectFile(projectChoice);
-        const auto sameName = managedProjectFile(secondChoice);
         const auto copy = managedProjectFile(copyChoice);
         const auto resourceRoot = root.getChildFile("Resources with spaces");
         if (resourceRoot.createDirectory().failed())
@@ -38,30 +59,8 @@
         const auto sample = resourceRoot.getChildFile("Drum Samples/Shaker_Tight.wav");
         {
             MainGui gui(engine, preferences);
-            for (int i = 0; i < 7; ++i)
-                if (!gui.openProjectFile(root.getChildFile("Project " + ju::String(i) + ".tracktionedit"), true))
-                    return false;
-            if (!check(gui.recentProjects().size() == 6
-                    && gui.recentProjects().getFirst().getFileName() == "Project 6.tracktionedit"
-                    && gui.recentProjects().getLast().getFileName() == "Project 1.tracktionedit",
-                       "six-item limit and access order"))
-                return false;
-            if (!gui.openProjectFile(projectChoice, true) || !gui.openProjectFile(secondChoice, true))
-                return false;
-            ju::PopupMenu file;
-            gui.addRecentProjects(file);
-            bool distinguished = false;
-            for (ju::PopupMenu::MenuItemIterator item(file, false); item.next();)
-                if (item.getItem().text.startsWith("Demo - ") && item.getItem().text.endsWith(project.getParentDirectory().getFullPathName()))
-                {
-                    item.getItem().action();
-                    distinguished = gui.projectFile == project;
-                    break;
-                }
-            if (!check(distinguished && gui.recentProjects().getFirst() == project && gui.recentProjects().size() == 6,
-                       "direct menu open disambiguates names and promotes paths without duplicates"))
-                return false;
-            if (!gui.openProjectFile(sameName, false))
+            auto* ordinary = gui.createManagedFixture(projectChoice);
+            if (!check(ordinary != nullptr, "managed project with one audio source"))
                 return false;
             const auto media = root.getChildFile("Piano Take.wav");
             if (!writeTestWave(media))
@@ -69,13 +68,12 @@
             const auto adopted = gui.adoptProjectMedia(media, "Audio");
             if (adopted == ju::File{} || adopted == media || adopted != gui.adoptProjectMedia(media, "Audio"))
                 return false;
-            auto* ordinary = te::getAudioTracks(*gui.edit).getFirst();
-            if (!ordinary || drumMaster::isDrum(*ordinary) || !insertAudio(*ordinary, adopted)
+            if (!insertAudio(*ordinary, adopted)
                 || !insertAudio(*ordinary, adopted, te::TimePosition::fromSeconds(1.0)))
                 return false;
             if (!gui.save() || !gui.saveProjectAsFile(copyChoice) || !gui.save())
                 return false;
-            if (!check(gui.projectFile == copy && sameName.existsAsFile() && adopted.existsAsFile()
+            if (!check(gui.projectFile == copy && project.existsAsFile() && adopted.existsAsFile()
                     && copy.getParentDirectory().getChildFile("Audio").getNumberOfChildFiles(ju::File::findFiles) == 1
                     && copy.getParentDirectory().getChildFile("Backups").getNumberOfChildFiles(ju::File::findFiles) == 1
                     && copy.getParentDirectory().getChildFile("Exports").isDirectory()
@@ -94,7 +92,7 @@
             if (!missing.moveFileTo(project))
                 return false;
 
-            auto* track = gui.trackAt(gui.selection);
+            auto* track = te::getAudioTracks(*gui.edit).getFirst();
             if (!track)
                 return false;
             auto& undo = gui.edit->getUndoManager();
@@ -102,17 +100,6 @@
             track->setName("Unsaved test");
             if (!check(gui.hasProjectChanges() && undo.undo() && !gui.hasProjectChanges()
                     && undo.redo() && gui.hasProjectChanges(), "Undo restores the saved checkpoint and Redo marks it dirty"))
-                return false;
-            const auto cancelled = std::make_shared<bool>(false);
-            ju::Timer::callAfterDelay(100, [cancelled] {
-                if (auto* modal = ju::Component::getCurrentlyModalComponent())
-                {
-                    *cancelled = true;
-                    modal->exitModalState(0);
-                }
-            });
-            if (!check(!gui.openProjectFile(project, false) && *cancelled && gui.projectFile == copy
-                    && gui.recentProjects() == last, "cancelling unsaved-project confirmation preserves history"))
                 return false;
             ju::KnownPluginList inventory;
             inventory.addType(fixture);

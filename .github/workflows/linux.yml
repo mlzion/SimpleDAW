@@ -12,7 +12,7 @@ on:
         options: ['1', '2', '3']
         default: '2'
       test_regex:
-        description: Approved CTest regex (blank = full; required for level 1)
+        description: Subsystem CTest regex (e.g. ^(routing|routing_export)$, blank for full suite)
         type: string
         default: ''
 permissions:
@@ -92,7 +92,15 @@ jobs:
               curl -fLsS --retry 3 "https://codeload.github.com/FluidSynth/fluidsynth/tar.gz/$fluidsynth_revision" -o "$fluidsynth_archive"
               verify_fluidsynth_archive
               export SIMPLEDAW_TEST_SF2=/inputs/bank/usr/share/sounds/sf2/FluidR3_GM.sf2
-              trap "if test -f /tmp/build/Testing/Temporary/LastTest.log; then cp /tmp/build/Testing/Temporary/LastTest.log /delivery/Linux-CTest-Detail.txt; fi" EXIT
+              collect_results() {
+                if test -f /tmp/build/Testing/Temporary/LastTest.log; then
+                  cp /tmp/build/Testing/Temporary/LastTest.log /delivery/Linux-CTest-Detail.txt
+                fi
+                if test -f /tmp/build/Qualification.txt; then
+                  cp /tmp/build/Qualification.txt /delivery/
+                fi
+              }
+              trap collect_results EXIT
               scripts/linux/build.sh /tmp/build -DSIMPLEDAW_TEST_SOUNDFONT=ON \
                 -DFETCHCONTENT_SOURCE_DIR_JUCE=/inputs/JUCE -DFETCHCONTENT_SOURCE_DIR_TRACKTION=/inputs/Tracktion \
                 2>&1 | tee /delivery/Linux-CTest.txt
@@ -130,7 +138,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         id: delivery
         with:
-          name: SimpleDAW-Linux-level-${{ inputs.verification }}-${{ github.sha }}
+          name: SimpleDAW-Linux-level-${{ inputs.verification }}-${{ inputs.verification == '2' && 'UNQUALIFIED-' || '' }}${{ github.sha }}
           path: ${{ runner.temp }}/delivery/
           if-no-files-found: error
           retention-days: 90
@@ -138,3 +146,7 @@ jobs:
         env:
           ARTIFACT_URL: ${{ steps.delivery.outputs.artifact-url }}
         run: printf '[Download Linux results](%s)\n' "$ARTIFACT_URL" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report test status after delivery
+        run: |
+          cat "$RUNNER_TEMP/delivery/Qualification.txt" >> "$GITHUB_STEP_SUMMARY"
+          grep -qx 'SELECTED TESTS PASSED' "$RUNNER_TEMP/delivery/Qualification.txt"

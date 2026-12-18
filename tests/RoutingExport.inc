@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    static bool testMx1B4B(te::Engine& engine)
+    static bool testRoutingExport(te::Engine& engine)
     {
         using namespace audioRouting;
         const auto check = [](bool passed, const char* scenario) {
             if (!passed)
-                std::fprintf(stderr, "MX1 B4B: %s\n", scenario);
+                std::fprintf(stderr, "Routing export: %s\n", scenario);
             return passed;
         };
         const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 0.01; };
@@ -44,19 +44,15 @@
         };
 
         const auto root = ju::File::getSpecialLocation(ju::File::tempDirectory)
-            .getNonexistentChildFile("SimpleDAW-MX1-B4B", {});
+            .getNonexistentChildFile("SimpleDAW-routing-export", {});
         if (root.createDirectory().failed())
             return false;
         const ju::ScopeGuard cleanup { [&] { root.deleteRecursively(); } };
         MainGui gui(engine, settingsFile.getFile());
-        if (!check(gui.openProjectFile(root.getChildFile("Routing.tracktionedit"), true), "create managed project"))
+        auto* source = gui.createManagedFixture(root.getChildFile("Routing.tracktionedit"));
+        if (!check(source != nullptr, "managed project with one audio source"))
             return false;
         const auto projectFile = gui.projectFile;
-        auto ordinary = arrangementTracks(*gui.edit);
-        ordinary.removeIf([](auto* track) { return drumMaster::isDrum(*track); });
-        if (!check(ordinary.size() == 1, "one ordinary track in the new project"))
-            return false;
-        auto* source = ordinary.getFirst();
         if (!fader(*source) || !writeTestWave(wave.getFile(), 22050))
             return false;
         const auto media = gui.adoptProjectMedia(wave.getFile(), "Audio");
@@ -75,7 +71,7 @@
                 return false;
             const bool ok = render(project, audio);
             const auto gate = masterSend(input);
-            std::fprintf(stderr, "MX1 B4B %s render=%d peaks=(%.9g,%.9g) direct=%d sendsDb=(%g,%g) "
+            std::fprintf(stderr, "Routing export %s render=%d peaks=(%.9g,%.9g) direct=%d sendsDb=(%g,%g) "
                          "returnPan=(%g,%g) (-1 peak unavailable)\n", stage, int(ok),
                          ok ? audio.getMagnitude(0, audio.getNumSamples()) : -1.0f,
                          ok ? audio.getMagnitude(1, audio.getNumSamples()) : -1.0f,

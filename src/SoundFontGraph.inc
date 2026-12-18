@@ -201,9 +201,6 @@ public:
                                           track.program, track.identity});
             if (job->items.empty())
                 return;
-            if (job->trace)
-                std::fprintf(stderr, "WF3B graph=%p job=%p queued tracks=%zu\n",
-                             static_cast<void*>(this), static_cast<void*>(job.get()), job->items.size());
             job->rate = rate;
             job->blockSize = blockSize;
             job->report = report;
@@ -214,11 +211,7 @@ public:
                     for (auto& item : job->items)
                     {
                         if (done->load(std::memory_order_acquire))
-                        {
-                            if (job->trace)
-                                std::fprintf(stderr, "WF3B job=%p observed graph retirement\n", static_cast<void*>(job.get()));
                             return juce::ThreadPoolJob::jobHasFinished;
-                        }
                         job->serviceRequest(item);
                     }
                     std::this_thread::sleep_for(std::chrono::milliseconds(2));
@@ -477,11 +470,7 @@ private:
             Library library;
             int bank, program;
             juce::String identity;
-            uint32_t lastRequest = 0, lastActive = 0;
-            const char* lastStage = nullptr;
         };
-        // CTest-only worker diagnostics. Never print or lock from the audio callback.
-        const bool trace = juce::SystemStats::getEnvironmentVariable("SIMPLEDAW_TRACE_PATCH", {}) == "1";
         std::vector<Item> items;
         double rate;
         int blockSize;
@@ -495,29 +484,9 @@ private:
             // Graphs can overlap in lifetime during publication. Only one worker
             // may manage the shared slots. The audio callback never takes this lock.
             std::unique_lock lock(runtime.workerMutex, std::try_to_lock);
-            const auto generation = display.request.load(std::memory_order_acquire);
-            const auto record = [&](const char* stage) {
-                if (!trace)
-                    return;
-                const auto activated = display.active.load(std::memory_order_acquire);
-                if (track.lastRequest == generation && track.lastStage == stage && track.lastActive == activated)
-                    return;
-                track.lastRequest = generation;
-                track.lastActive = activated;
-                track.lastStage = stage;
-                static constexpr const char* states[] { "empty", "preparing", "ready", "active", "tail", "released" };
-                juce::String slots;
-                for (const auto& slot : runtime.slots)
-                    slots << " " << states[slot.state.load()] << "/" << juce::String(slot.generation.load());
-                std::fprintf(stderr, "WF3B job=%p runtime=%p display=%p %s request=%u now=%u initial=%u "
-                             "prepared=%lld active=%u failed=%u slots(state/generation)=%s\n",
-                             static_cast<void*>(this), static_cast<void*>(&runtime), static_cast<void*>(&display),
-                             stage, generation, display.request.load(), runtime.initialGeneration,
-                             lock.owns_lock() ? static_cast<long long>(runtime.prepared) : -1LL,
-                             activated, display.failed.load(), slots.toRawUTF8());
-            };
             if (!lock.owns_lock())
-                return record("runtime busy");
+                return;
+            const auto generation = display.request.load(std::memory_order_acquire);
             Slot* freeSlot = nullptr;
             for (auto& slot : runtime.slots)
             {
@@ -534,22 +503,20 @@ private:
                     freeSlot = &slot;
             }
             if (generation == runtime.prepared || !freeSlot)
-                return record(generation == runtime.prepared ? "already claimed" : "no free slot");
+                return;
             const bool restoring = generation == runtime.initialGeneration;
             juce::File file;
             int bank = track.bank, program = track.program;
             if (!restoring)
             {
                 const juce::ScopedLock lock(display.requestLock);
-                if (display.request.load(std::memory_order_relaxed) != generation)
-                    return record("superseded before editor snapshot");
-                if (display.editorRequest != generation)
-                    return record("editor generation mismatch");
+                if (display.request.load(std::memory_order_relaxed) != generation
+                    || display.editorRequest != generation)
+                    return;
                 file = display.requestedFile;
                 bank = display.bank;
                 program = display.program;
             }
-            record(restoring ? "eligible restore" : "eligible editor");
             runtime.prepared = generation;
             const auto start = juce::Time::getMillisecondCounterHiRes();
             FileStamp stamp;
@@ -576,8 +543,7 @@ private:
                     hash = hashFile(file);
             }
             if (display.request.load(std::memory_order_acquire) != generation)
-                return record("superseded before prepare");
-            record(stamp.bytes >= 0 && hash.isNotEmpty() ? "preparing" : "missing stamp or hash");
+                return;
             auto engine = stamp.bytes >= 0 && hash.isNotEmpty()
                 ? prepare(stamp, bank, program, rate, blockSize, &display, report, track.identity,
                           restoring ? "worker live restore" : "worker patch request")
@@ -589,11 +555,11 @@ private:
             {
                 const juce::ScopedLock lock(display.requestLock);
                 if (display.request.load(std::memory_order_relaxed) != generation)
-                    return record("superseded after prepare");
+                    return;
                 if (!engine || !unchanged)
                 {
                     display.failed.store(generation, std::memory_order_release);
-                    return record(!engine ? "prepare failed" : "file changed");
+                    return;
                 }
                 display.verifiedFile = file;
                 display.fingerprint = hash;
@@ -605,7 +571,6 @@ private:
                 freeSlot->renderer = std::move(engine);
                 freeSlot->generation = generation;
                 freeSlot->state.store(ready, std::memory_order_release);
-                record("ready published");
             }
         }
     };

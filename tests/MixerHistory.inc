@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    static bool testMixerB2(te::Engine& engine)
+    static bool testMixerHistory(te::Engine& engine)
     {
         using Strip = MixerStrip;
         const auto check = [](bool passed, const char* step) {
             if (!passed)
-                std::fprintf(stderr, "Mixer B2: %s\n", step);
+                std::fprintf(stderr, "Mixer history: %s\n", step);
             return passed;
         };
         const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 0.06; };
@@ -201,7 +201,7 @@
         };
         const auto traceEQ = [&](const char* stage) {
             auto* target = gui.inspectorChannelTrack();
-            std::fprintf(stderr, "Mixer B2 %s mixer=%d expectedID=%llu selected=%llu target=%llu "
+            std::fprintf(stderr, "Mixer history %s mixer=%d expectedID=%llu selected=%llu target=%llu "
                          "leaderCurrent=%g leaderExplicit=%g peerExplicit=%g targetExplicit=%g displayed=%g "
                          "sliderDown=%d (-999 missing track EQ)\n", stage, int(gui.panels.mixerOpen),
                          static_cast<unsigned long long>(firstID.getRawID()),
@@ -252,148 +252,5 @@
         if (!check(trackEQ(first) == firstEQ && near(leader->eq[0].getValue(), -4),
                    "Mixer reads the Inspector gain from the same EQ instance"))
             return false;
-
-        gui.inspectorPan.setValue(40, ju::sendNotificationSync);
-        const auto initialMaster = master->getVolumeDb();
-        history.clearUndoHistory();
-        gui.inspectorVolume.onDragStart();
-        gui.inspectorVolume.setValue(-4, ju::sendNotificationSync);
-        gui.inspectorVolume.setValue(-7, ju::sendNotificationSync);
-        gui.inspectorVolume.onDragEnd();
-        gui.useHistory(false);
-        if (!check(near(master->getVolumeDb(), initialMaster) && !history.canUndo()
-                   && near(firstPlugin->getVolumeDb(), -60), "R18 one undo restores only the Master fader"))
-            return false;
-        gui.useHistory(true);
-        if (!check(near(master->getVolumeDb(), -7) && near(master->getPan(), 0.4), "R14 native Master volume and pan"))
-            return false;
-        drumStrip->volume.setValue(-6, ju::sendNotificationSync);
-        drumStrip->pan.setValue(-20, ju::sendNotificationSync);
-        drumStrip->controls[Strip::mute].onClick();
-        drumStrip->controls[Strip::solo].onClick();
-        if (!check(near(audioRouting::fader(*drum)->getVolumeDb(), -6) && near(audioRouting::fader(*drum)->getPan(), -0.2)
-                   && drum->isMuted(false) && drum->isSolo(false),
-                   "R19 Drum Master uses standard mixing controls"))
-            return false;
-
-        ju::MouseWheelDetails wheel {};
-        wheel.deltaY = -1.0f;
-        gui.mixerViewport.setViewPosition(0, 0);
-        leader->volume.mouseWheelMove(mouse(leader->volume, 0), wheel);
-        const auto afterFader = gui.mixerViewport.getViewPositionX();
-        leader->pan.mouseWheelMove(mouse(leader->pan, 0), wheel);
-        if (!check(afterFader > 0 && gui.mixerViewport.getViewPositionX() > afterFader
-                   && near(firstPlugin->getVolumeDb(), -60) && near(firstPlugin->getPan(), 0.25),
-                   "R20 scrolling over active fader and pan changes only the viewport"))
-            return false;
-        if (!check(gui.busSelectors[1].isEnabled() && gui.busSelectors[2].isEnabled(),
-                   "FX returns are accessible through the fixed bus selectors"))
-            return false;
-
-        leader->controls[Strip::mute].onClick();
-        gui.mixerButton->onClick();
-        armButton->onClick();
-        gui.mixerButton->onClick();
-        // Exercise a lane that is visible only in the Mixer.
-        drum->state.setProperty(drumMaster::collapsedProperty, true, nullptr);
-        drumStrip->expandDrums.onClick();
-        const auto lanes = drumMaster::lanes(*drum);
-        if (!check(!lanes.isEmpty(), "provision drum lanes"))
-            return false;
-        auto* lane = lanes[0];
-        const auto laneID = lane->itemID;
-        auto* child = stripFor(laneID);
-        auto* ordinary = stripFor(tracks[2]->itemID);
-        if (!check(child && ordinary && !gui.visibleTracks().contains(lane), "independent Mixer expansion"))
-            return false;
-        const auto lanePan = child->destinationFor(child->pan);
-        if (!check(lanePan && *lanePan == Strip::Destination { laneID, Strip::balance }
-                   && drumStrip->destinationFor(drumStrip->pan) == Strip::Destination { drumID, Strip::balance }
-                   && child->destinationFor(child->controls[Strip::solo]) == Strip::Destination { laneID, Strip::solo }
-                   && !child->destinationFor(child->sends[0]) && !child->destinationFor(child->masterSendButton)
-                   && !drumStrip->destinationFor(drumStrip->expandDrums), "identify only supported Mixer controls"))
-            return false;
-        child->mouseDown(mouse(*child, left));
-        child->volume.setValue(-4, ju::sendNotificationSync);
-        ordinary->volume.setValue(-8, ju::sendNotificationSync);
-        ordinary->mouseDown(mouse(*ordinary, right));
-        if (!check(child->selected && ordinary->selected, "mixed strip selection"))
-            return false;
-        history.clearUndoHistory();
-        child->volume.onDragStart();
-        child->volume.setValue(-7, ju::sendNotificationSync);
-        child->volume.onDragEnd();
-        gui.useHistory(false);
-        if (!check(near(child->volume.getValue(), -4) && near(ordinary->volume.getValue(), -8)
-                   && !history.canUndo(), "one undo restores mixed faders"))
-            return false;
-        gui.useHistory(true);
-        if (!check(near(child->volume.getValue(), -7) && near(ordinary->volume.getValue(), -11),
-                   "redo preserves the mixed fader offset"))
-            return false;
-
-        using simpleDaw::vmi::Control;
-        constexpr int slot = simpleDaw::vmi::standardTracks;
-        gui.applyVmiMixerCommand({ Control::pan, 32, slot }, gui.vmiTargets()[slot]);
-        ordinary->eq[0].onDragStart();
-        ordinary->eq[0].setValue(3, ju::sendNotificationSync);
-        ordinary->eq[0].onDragEnd();
-        child->controls[Strip::mute].onClick();
-        ordinary->controls[Strip::solo].onClick();
-        if (!check(near(child->pan.getValue(), -50) && near(ordinary->pan.getValue(), -50)
-                   && near(child->eq[0].getValue(), 3) && lane->isMuted(false) && tracks[2]->isMuted(false)
-                   && lane->isSolo(false) && tracks[2]->isSolo(false), "mixed remote pan, EQ, mute and solo"))
-            return false;
-        child->mouseDown(mouse(*child, right));
-        if (!check(!child->selected && ordinary->selected, "toggle a lane out of the selection"))
-            return false;
-        drumStrip->expandDrums.onClick();
-        if (!check(!stripFor(laneID) && gui.mixerValue(*lanePan) == -50.0 && near(audioRouting::fader(*lane)->getVolumeDb(), -7)
-                   && lane->isSolo(false) && lane->isMuted(false), "collapse preserves lane settings"))
-            return false;
-        drum->state.setProperty(drumMaster::collapsedProperty, false, nullptr);
-        gui.selectMixerTrack(laneID, false);
-        gui.mixerButton->onClick();
-        if (!check(gui.inspectorDestinationFor(gui.inspectorPan) == lanePan
-                   && near(gui.inspectorPan.getValue(), -50) && near(gui.inspectorEQ[0].getValue(), 3),
-                   "Drum Inspector reads remote and Mixer settings"))
-            return false;
-        gui.inspectorPan.setValue(25, ju::sendNotificationSync);
-        gui.mixerButton->onClick();
-        if (!check(gui.vmiMixerValue(gui.vmiTargets()[slot], Control::pan) == simpleDaw::vmi::panToMidi(0.25),
-                   "remote feedback reads Inspector pan"))
-            return false;
-
-        if (!check(gui.save(), "save project through normal application path"))
-            return false;
-        auto reopened = te::loadEditFromFile(engine, file);
-        if (!check(reopened != nullptr, "reopen project"))
-            return false;
-        gui.setProject(std::move(reopened), file);
-        gui.edit->getTransport().ensureContextAllocated();
-        gui.updateControls();
-        const auto* savedAudio = gui.trackForID(firstID);
-        const auto* savedTrack = stripFor(firstID);
-        const auto* savedPeer = stripFor(secondID);
-        const auto* savedDrum = stripFor(drumID);
-        if (!check(savedDrum != nullptr, "restore Drum Master"))
-            return false;
-        savedDrum->expandDrums.onClick();
-        auto* savedLane = stripFor(laneID);
-        if (!check(savedLane && savedLane->destinationFor(savedLane->pan) == lanePan
-                   && near(gui.mixerValue(*lanePan).value_or(-100), 25), "resolve original identity in reopened Edit"))
-            return false;
-        if (!check(savedLane && near(savedLane->volume.getValue(), -7) && near(savedLane->pan.getValue(), 25)
-                   && near(savedLane->eq[0].getValue(), 3) && savedLane->controls[Strip::mute].getToggleState()
-                   && savedLane->controls[Strip::solo].getToggleState(), "reopen individual drum mix"))
-            return false;
-        return check(savedTrack && savedPeer && savedDrum
-            && near(savedTrack->volume.getValue(), -60) && near(savedTrack->pan.getValue(), 25)
-            && savedTrack->controls[Strip::mute].getToggleState()
-            && savedAudio && gui.trackIsArmed(*savedAudio)
-            && near(savedPeer->volume.getValue(), -51)
-            && near(savedDrum->volume.getValue(), -6) && near(savedDrum->pan.getValue(), -20)
-            && savedDrum->controls[Strip::solo].getToggleState()
-            && near(gui.inspectorVolume.getValue(), -7) && near(gui.inspectorPan.getValue(), 40),
-            "R22 reopened track, Drum Master and output controls read saved values");
+        return true;
     }

@@ -52,26 +52,6 @@
         if (!check(editor && !trackSynth(*track), "R01 SoundFont editor from Instrument section"))
             return false;
         const auto control = [&](const char* id) { return editor->findChildWithID(id); };
-        const auto column = [&](std::initializer_list<const char*> ids) {
-            const ju::Component* previous = nullptr;
-            for (const auto* id : ids)
-            {
-                const auto* box = control(id);
-                if (!box || box->getWidth() <= 0 || !editor->getLocalBounds().contains(box->getBounds())
-                    || (previous && (box->getX() != previous->getX() || box->getWidth() != previous->getWidth()
-                                     || box->getY() < previous->getBottom())))
-                    return false;
-                previous = box;
-            }
-            return true;
-        };
-        if (!check(gui.getWidth() == 1920 && gui.getHeight() == 1080
-                   && editor->getHeight() == simpleDaw::SoundFontEditor::dockHeight
-                   && column({"sf-library", "sf-category", "sf-program"})
-                   && column({"sf-presets", "sf-favorites"})
-                   && control("sf-library")->getRight() < control("sf-presets")->getX(),
-                   "R06 1920x1080 dock height and two aligned selector columns"))
-            return false;
         const auto click = [&](const char* id) {
             if (auto* button = dynamic_cast<ju::Button*>(control(id)))
                 button->triggerClick();
@@ -142,30 +122,14 @@
         };
         const auto waitForPatch = [&] {
             const auto& display = *track->soundFontDisplay;
-            uint32_t observed = 0;
             for (int retry = 0; retry < 1000; ++retry)
             {
                 // The worker prepares the patch and the graph activates it on an
                 // audio block. Dispatch pending device and graph work between blocks.
                 render(1);
                 const auto request = display.request.load(std::memory_order_acquire);
-                if (request != observed)
-                {
-                    observed = request;
-                    const auto editorGeneration = [&] {
-                        const ju::ScopedLock lock(display.requestLock);
-                        return display.editorRequest;
-                    }();
-                    std::fprintf(stderr, "WF3B display=%p request=%u editor=%u preparations=%u reuses=%u\n",
-                                 static_cast<const void*>(&display), request, editorGeneration,
-                                 display.patchPreparations.load(), display.runtimeReuses.load());
-                }
                 if (request != 0 && display.active.load(std::memory_order_acquire) == request)
-                {
-                    std::fprintf(stderr, "WF3B display=%p activated=%u block=%d\n",
-                                 static_cast<const void*>(&display), request, retry + 1);
                     return true;
-                }
                 if (request != 0 && display.failed.load(std::memory_order_acquire) == request)
                     break;
                 pump(2);

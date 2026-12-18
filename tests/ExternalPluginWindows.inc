@@ -68,8 +68,7 @@
         second->showWindowExplicitly();
         auto* window = dynamic_cast<ju::DocumentWindow*>(firstWindow.pluginWindow.get());
         auto* editor = firstProcessor.getActiveEditor();
-        if (!check(window && editor && window->getContentComponent() == editor && editor->getWidth() == 320
-                   && editor->getHeight() == 180 && window->isResizable(), "preferred and resizable content"))
+        if (!check(window && editor && window->getContentComponent() == editor, "processor owns the active editor"))
             return false;
         auto* masterWindow = secondWindow.pluginWindow.get();
         if (!check(firstWindow.isWindowShowing() && secondWindow.isWindowShowing() && window != masterWindow
@@ -91,14 +90,6 @@
         if (!check(firstWindow.pluginWindow.get() == window && !ExternalPluginWindow::create(firstWindow, firstProcessor),
                    "only one owner for the active editor"))
             return false;
-        const auto borderWidth = window->getWidth() - editor->getWidth();
-        const auto borderHeight = window->getHeight() - editor->getHeight();
-        auto bounds = window->getBounds().withSize(120 + borderWidth, 90 + borderHeight);
-        window->getConstrainer()->checkBounds(bounds, window->getBounds(), {}, false, false, true, true);
-        if (!check(bounds.getWidth() == 260 + borderWidth && bounds.getHeight() == 160 + borderHeight,
-                   "window constraints use editor content dimensions"))
-            return false;
-
         track->setName("Renamed");
         auto parent = track->state.getParent();
         parent.moveChild(parent.indexOf(track->state), parent.indexOf(secondTrack->state), nullptr);

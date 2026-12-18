@@ -1,0 +1,211 @@
+// SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+    static bool testHostedTransport(te::Engine& engine)
+    {
+        const auto check = [](bool passed, const char* step) {
+            if (!passed)
+                std::fprintf(stderr, "Hosted transport: %s\n", step);
+            return passed;
+        };
+        {
+            te::LevelMeasurer source;
+            Meter meter(source);
+            ju::AudioBuffer<float> signal(2, 128);
+            std::fill_n(signal.getWritePointer(0), signal.getNumSamples(), 1.25f);
+            std::fill_n(signal.getWritePointer(1), signal.getNumSamples(), 0.125f);
+            source.processBuffer(signal, 0, signal.getNumSamples());
+            meter.poll(1.0f / 30.0f, true);
+            if (!check(meter.stereo[0].level > 0 && meter.stereo[0].overload
+                       && meter.stereo[1].level < -12 && !meter.stereo[1].overload,
+                       "R23/R26 independent channel level and overload"))
+                return false;
+            meter.poll(1.2f, true);
+            if (!check(meter.stereo[0].level == -60 && meter.stereo[1].level == -60 && meter.stereo[0].peak > 0
+                       && meter.stereo[0].overload, "R29 idle bars keep the peak and overload latch"))
+                return false;
+            meter.resetPeak();
+            if (!check(meter.stereo[0] == MeterReading{} && meter.stereo[1] == MeterReading{},
+                       "R26 reset clears both peak and overload"))
+                return false;
+        }
+
+        auto& manager = engine.getDeviceManager();
+        auto& host = manager.getHostedAudioDeviceInterface();
+        te::HostedAudioDeviceInterface::Parameters parameters;
+        parameters.sampleRate = 48000;
+        parameters.blockSize = 512;
+        host.initialise(parameters);
+        host.prepareToPlay(parameters.sampleRate, parameters.blockSize);
+        manager.dispatchPendingUpdates();
+        for (int i = 0; i < manager.getNumWaveInDevices(); ++i)
+            if (auto* wave = manager.getWaveInDevice(i))
+                wave->setEnabled(true);
+        manager.deviceManager.dispatchPendingMessages();
+        manager.dispatchPendingUpdates();
+
+        // Restart the hosted device so the hosted callback is
+        // reopened and its message-thread preparation completes before playback.
+        auto& audioDevices = manager.deviceManager;
+        const auto setup = audioDevices.createStateXml();
+        if (!check(setup != nullptr, "stage 1: capture hosted audio device setup"))
+            return false;
+        audioDevices.closeAudioDevice();
+        const auto reopenError = audioDevices.initialise(parameters.inputChannels, parameters.outputChannels,
+                                                        setup.get(), false);
+        if (!reopenError.isEmpty())
+        {
+            std::fprintf(stderr, "Hosted transport: stage 1: reopen hosted device: %s\n", reopenError.toRawUTF8());
+            return false;
+        }
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        manager.dispatchPendingUpdates();
+        auto* device = audioDevices.getCurrentAudioDevice();
+        if (!check(device && audioDevices.getCurrentAudioDeviceType() == "Hosted Device"
+                   && device->getActiveOutputChannels().countNumberOfSetBits() == 2
+                   && device->getCurrentBufferSizeSamples() == parameters.blockSize,
+                   "stage 1: confirm the active hosted stereo device and block size"))
+            return false;
+
+        const auto directory = ju::File::getSpecialLocation(ju::File::tempDirectory)
+            .getNonexistentChildFile("SimpleDAW-mixer-b3", {});
+        if (directory.createDirectory().failed())
+            return false;
+        const ju::ScopeGuard cleanup { [&] { directory.deleteRecursively(); } };
+        const auto writeSignal = [&](const ju::File& file, int channels, int frames) {
+            auto stream = file.createOutputStream();
+            if (!stream)
+                return false;
+            ju::WavAudioFormat format;
+            std::unique_ptr<ju::AudioFormatWriter> writer(format.createWriterFor(
+                stream.get(), parameters.sampleRate, static_cast<unsigned int>(channels), 16, {}, 0));
+            if (!writer)
+                return false;
+            stream.release();
+            ju::AudioBuffer<float> signal(channels, frames);
+            for (int ch = 0; ch < channels; ++ch)
+                for (int n = 0; n < frames; ++n)
+                    signal.setSample(ch, n, (n % 32 < 16 ? 1.0f : -1.0f) * (ch == 0 ? 0.5f : 0.125f));
+            return writer->writeFromAudioSampleBuffer(signal, 0, frames);
+        };
+        const auto wave = directory.getChildFile("asymmetric.wav");
+        const auto kick = directory.getChildFile("kick.wav");
+        if (!check(writeSignal(wave, 2, 12 * 48000) && writeSignal(kick, 1, 12000), "write deterministic fixtures"))
+            return false;
+
+        MainGui gui(engine, directory.getChildFile("mixer.settings"));
+        gui.settings.setValue("metronomeEnabled", false);
+        gui.settings.setValue("countInEnabled", false);
+        const auto file = directory.getChildFile("mixer.tracktionedit");
+        auto project = te::createEmptyEdit(engine, file);
+        ensureTypedAudioTracks(*project, 2);
+        const auto ordinary = te::getAudioTracks(*project);
+        auto* audio = ordinary[0];
+        auto* live = ordinary[1];
+        auto* drum = drumMaster::provision(*project, true);
+        if (!check(audio && live && drum && insertAudio(*audio, wave), "create audio and drum fixtures"))
+            return false;
+        auto* sampler = drumMaster::sampler(*drumMaster::lanes(*drum).getFirst());
+        if (!check(sampler != nullptr, "find the fixture kick sampler"))
+            return false;
+        sampler->state.getChildWithName(drumMaster::laneType)
+            .setProperty(drumMaster::sampleProperty, kick.getFullPathName(), nullptr);
+        const auto seconds = [](double value) { return te::TimePosition::fromSeconds(value); };
+        auto pattern = te::insertMIDIClip(*drum, "Meter kick", { seconds(14.0), seconds(16.0) });
+        if (!check(pattern != nullptr, "create a drum pattern outside the stereo clip"))
+            return false;
+        setDrumClipChannel(*pattern);
+        pattern->getSequence().addNote(36, te::BeatPosition::fromBeats(0.25), te::BeatDuration::fromBeats(0.1),
+                                       127, 0, nullptr);
+        gui.setProject(std::move(project), file);
+        auto& transport = gui.edit->getTransport();
+        transport.looping = false;
+
+        gui.mixerButton->onClick();
+        const auto stripFor = [&gui](te::EditItemID id) -> MixerStrip* {
+            for (const auto& strip : gui.mixerStrips)
+                if (strip->id == id)
+                    return strip.get();
+            return nullptr;
+        };
+        auto* strip = stripFor(audio->itemID);
+        auto* drumStrip = stripFor(drum->itemID);
+        auto* liveStrip = stripFor(live->itemID);
+        if (!check(strip && drumStrip && liveStrip, "find Mixer strips for all fixtures"))
+            return false;
+
+        gui.setSize(1060, 580);
+        gui.setSize(1920, 1080);
+        ju::AudioBuffer<float> block(2, parameters.blockSize);
+        ju::MidiBuffer midi;
+        const auto step = [&] {
+            block.clear();
+            midi.clear();
+            host.processBlock(block, midi);
+            ju::MessageManager::getInstance()->runDispatchLoopUntil(12);
+            gui.pollMeters();
+            gui.updateControls();
+        };
+        const auto waitFor = [&](auto&& predicate) {
+            for (int i = 0; i < 100; ++i)
+            {
+                step();
+                if (predicate())
+                    return true;
+            }
+            return false;
+        };
+        const auto leftDominant = [](const std::array<MeterReading, 2>& lr) {
+            return lr[0].level > -24 && lr[1].level > -36 && lr[0].level - lr[1].level > 8;
+        };
+        // Settle the fixture's deferred graph edits before posting the transport start.
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        transport.ensureContextAllocated();
+        gui.pollMeters();
+        gui.seek(0.0, false);
+        const auto start = transport.getPosition();
+        gui.play();
+        const bool startedWithAudio = transport.isPlaying() && waitFor([&] {
+            return transport.isPlaying() && transport.getPosition() > start
+                && block.getMagnitude(0, 0, block.getNumSamples()) > 0.01f
+                && block.getMagnitude(1, 0, block.getNumSamples()) > 0.01f;
+        });
+        if (!check(startedWithAudio, "stage 1: hosted transport advances and both output channels carry audio"))
+        {
+            const auto* context = gui.edit->getCurrentPlaybackContext();
+            const auto* head = context ? context->getNodePlayHead() : nullptr;
+            std::fprintf(stderr, "Hosted transport: position %.3f s, output %.4f/%.4f, transport playing=%d, graph playing=%d, "
+                         "count-in pending=%d, status=%s\n", transport.getPosition().inSeconds(),
+                         block.getMagnitude(0, 0, block.getNumSamples()), block.getMagnitude(1, 0, block.getNumSamples()),
+                         static_cast<int>(transport.isPlaying()), static_cast<int>(head && head->isPlaying()),
+                         static_cast<int>(gui.countInPending()), gui.status.getText().toRawUTF8());
+            return false;
+        }
+        const auto checkStereo = [&](const std::array<MeterReading, 2>& reading, const char* message) {
+            const bool passed = waitFor([&] { return leftDominant(reading); });
+            if (!passed)
+                std::fprintf(stderr, "Hosted transport: level %.1f/%.1f dBFS\n", reading[0].level, reading[1].level);
+            return check(passed, message);
+        };
+        if (!checkStereo(strip->level.reading, "stage 2: R23/R28 track tap shows asymmetric stereo playback")
+            || !checkStereo(gui.inspectorMeter.reading, "stage 3: R24/R28 Master tap shows asymmetric stereo playback"))
+            return false;
+        auto* context = gui.edit->getCurrentPlaybackContext();
+        auto* shared = gui.meters.at(audio->itemID).get();
+        if (!check(context && gui.masterMixerMeter && gui.masterMixerMeter->source.get() == &context->masterLevels,
+                   "R24 Master binds to the current output tap"))
+            return false;
+        const auto before = transport.getPosition();
+        gui.mixerButton->onClick();
+        step();
+        gui.mixerButton->onClick();
+        if (!check(transport.isPlaying() && transport.getPosition() > before
+                   && gui.edit->getCurrentPlaybackContext() == context && gui.meters.at(audio->itemID).get() == shared,
+                   "R31/R35 workspace switching keeps transport, graph context and track meter client"))
+            return false;
+        if (!check(waitFor([&] { return leftDominant(strip->level.reading) && leftDominant(gui.inspectorMeter.reading); }),
+                   "R24 re-opened mixer resumes output metering"))
+            return false;
+        gui.stop();
+        return true;
+    }

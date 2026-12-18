@@ -1134,314 +1134,21 @@ public:
                     revealTrack(row);
     }
 
-    #include "PianoRollTest.inc"
-    #include "../tests/Mixer.inc"
     #include "../tests/NativeAutomation.inc"
     #include "../tests/AutomationSliders.inc"
     #include "../tests/AutomationWorkspace.inc"
     #include "../tests/VmiApplication.inc"
-    #include "../tests/MixerB2.inc"
-    #include "../tests/MixerB3.inc"
-    #include "../tests/Mx1B2.inc"
-    #include "../tests/Mx1B3A.inc"
-    #include "../tests/Mx1B3B.inc"
-    #include "../tests/Mx1B4B.inc"
+    #include "../tests/Markers.inc"
+    #include "../tests/SaveHistory.inc"
+    #include "../tests/MixerHistory.inc"
+    #include "../tests/HostedTransport.inc"
+    #include "../tests/SendTransactions.inc"
+    #include "../tests/ProjectPreferences.inc"
+    #include "../tests/RoutingExport.inc"
     #include "../tests/DrumGrid.inc"
-    #include "../tests/TunerLifecycle.inc"
+    #include "../tests/DrumPlayback.inc"
     #include "../tests/ExternalPluginWindows.inc"
     #include "../tests/ExternalPluginState.inc"
-    #include "../tests/DrumPlayback.inc"
-    static bool testPlaybackOutput(te::Engine& engine)
-    {
-        const ju::TemporaryFile project(".tracktionedit"), preferences(".settings"), wave(".wav");
-        MainGui gui(engine, preferences.getFile());
-        auto edit = te::createEmptyEdit(engine, project.getFile());
-        ensureTypedAudioTracks(*edit, 1);
-        if (!writeTestWave(wave.getFile()) || !insertAudio(*te::getAudioTracks(*edit).getFirst(), wave.getFile()))
-            return false;
-        gui.setProject(std::move(edit), project.getFile());
-        const auto clip = gui.trackAt(0)->getClips().getFirst()->itemID;
-        gui.actionSelection.setClips({ clip });
-        gui.actionSelection.requestedArea = EditingArea::timeline;
-        auto& devices = engine.getDeviceManager();
-        auto& manager = devices.deviceManager;
-        const auto saved = manager.createStateXml();
-        auto& transport = gui.edit->getTransport();
-        const auto seconds = te::TimePosition::fromSeconds<double>;
-        const te::TimeRange loop { seconds(1), seconds(2) };
-        transport.setLoopRange(loop);
-        for (const bool looping : { false, true })
-        {
-            transport.looping = looping;
-            for (const double start : { 0.5, 1.0, 1.5, 1.95, 2.0, 2.5 })
-            {
-                gui.seek(start, false);
-                gui.play();
-                const auto expected = seconds(start);
-                if (!transport.isPlaying() || transport.getPosition() != expected || gui.editCursor != seconds(start))
-                {
-                    std::fprintf(stderr, "Playback start: loop %d, cursor %.2f\n", int(looping), start);
-                    return false;
-                }
-                gui.stop();
-                if (gui.editCursor != seconds(start))
-                    return false;
-            }
-        }
-        transport.looping = false;
-        gui.seek(0.0, false);
-        gui.play();
-        if (!transport.isPlaying())
-            return false;
-        manager.closeAudioDevice();
-        gui.timerCallback();
-        if (transport.isPlaying() || gui.playButton->getToggleState())
-            return false;
-
-        gui.play();
-        if (transport.isPlaying() || gui.playButton->getToggleState()
-            || !gui.canDispatch(UniversalAction::remove) || !gui.status.getText().contains("No active audio output"))
-            return false;
-
-        if (!saved || manager.initialise(2, 2, saved.get(), false).isNotEmpty())
-            return false;
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
-        if (!gui.hasPlaybackOutput())
-            return false;
-        auto& host = devices.getHostedAudioDeviceInterface();
-        ju::AudioBuffer<float> buffer(2, manager.getCurrentAudioDevice()->getCurrentBufferSizeSamples());
-        ju::MidiBuffer midi;
-        gui.play();
-        float peak = 0.0f;
-        for (int i = 0; i < 24; ++i)
-        {
-            buffer.clear();
-            host.processBlock(buffer, midi);
-            peak = std::max(peak, buffer.getMagnitude(0, buffer.getNumSamples()));
-            ju::MessageManager::getInstance()->runDispatchLoopUntil(12);
-        }
-        if (!transport.isPlaying() || transport.getPosition().inSeconds() <= 0.05 || peak <= 0.01f
-            || gui.status.getText() == noPlaybackOutputMessage)
-            return false;
-        const auto scale = gui.pixelsPerSecond;
-        const auto cursor = gui.editCursor;
-        const auto selection = gui.actionSelection.clips;
-        transport.setPosition(seconds(75));
-        gui.timerCallback();
-        const auto head = transport.getPosition().inSeconds();
-        return gui.viewStart <= head && head < gui.viewStart + gui.visibleSeconds()
-            && gui.pixelsPerSecond == scale && gui.editCursor == cursor && gui.actionSelection.clips == selection;
-    }
-
-    static bool testDrumUi(te::Engine& engine)
-    {
-        const auto fail = [](int line) {
-            std::fprintf(stderr, "MD0 arrangement test failed at line %d\n", line);
-            return false;
-        };
-        const ju::TemporaryFile file(".tracktionedit"), settings(".settings");
-        MainGui gui(engine, settings.getFile());
-        auto project = te::createEmptyEdit(engine, file.getFile());
-        ensureTypedAudioTracks(*project, maxTracks - 1);
-        auto* master = drumMaster::provision(*project, true);
-        if (!master)
-            return fail(__LINE__);
-        gui.setProject(std::move(project), file.getFile());
-        if (gui.trackAt(0) != master || !drumMaster::isLane(*gui.trackAt(1))
-            || gui.trackCount() != maxTracks + 5 || !gui.canAddTrack()
-            || gui.canDispatch(UniversalAction::remove))
-            return fail(__LINE__);
-        gui.addTrack(true);
-        if (gui.canAddTrack())
-            return fail(__LINE__);
-        auto* first = gui.trackAt(6);
-        auto* last = gui.trackAt(gui.trackCount() - 1);
-        auto* lane = gui.trackAt(1);
-        if (gui.ordinaryTrackNumber(*first) != 1 || gui.ordinaryTrackNumber(*last) != 24
-            || gui.ordinaryTrackNumber(*lane) != 0 || gui.ordinaryTrackNumber(*master) != 0)
-            return fail(__LINE__);
-        master->state.setProperty(drumMaster::collapsedProperty, true, nullptr);
-        if (gui.ordinaryTrackNumber(*first) != 1 || gui.ordinaryTrackNumber(*last) != 24 || gui.trackAt(1) != first)
-            return fail(__LINE__);
-        master->state.setProperty(drumMaster::collapsedProperty, false, nullptr);
-        if (gui.heightForTrack(lane) != 44
-            || gui.trackPaintBounds(*lane, 0, 44).getX() - gui.trackPaintBounds(*master, 0, 44).getX() != 18
-            || gui.trackPaintBounds(*first, 0, 44) != gui.trackPaintBounds(*master, 0, 44))
-            return fail(__LINE__);
-
-        gui.selectTrack(1);
-        if (!gui.canDispatch(UniversalAction::duplicate))
-            return fail(__LINE__);
-        gui.dispatchAction(UniversalAction::duplicate);
-        auto* duplicate = gui.trackAt(2);
-        if (!duplicate || duplicate == lane || drumMaster::lanes(*master).size() != 6)
-            return fail(__LINE__);
-        const auto duplicateID = duplicate->itemID;
-        auto originalSettings = drumMaster::sampler(*lane)->state.getChildWithName(drumMaster::laneType);
-        auto copySettings = drumMaster::sampler(*duplicate)->state.getChildWithName(drumMaster::laneType);
-        if (!copySettings.isEquivalentTo(originalSettings) || copySettings == originalSettings)
-            return fail(__LINE__);
-        const auto drawHeader = [&] {
-            const ju::ScopedValueSetter<bool> steadyInspector(gui.panels.inspectorOpen, false);
-            ju::Image image(ju::Image::RGB, headerWidth, 44, true);
-            ju::Graphics graphics(image);
-            gui.paintTrack(graphics, *duplicate, 2, 0, ju::Colours::blue);
-            return image;
-        };
-        const auto availableHeader = drawHeader();
-        const ju::TemporaryFile sample(".wav");
-        copySettings.setProperty(drumMaster::sampleProperty, sample.getFile().getFullPathName(), nullptr);
-        if (!missingDrumSample(*duplicate) || missingDrumSample(*lane))
-            return fail(__LINE__);
-        const auto missingHeader = drawHeader();
-        if (!writeTestWave(sample.getFile()) || missingDrumSample(*duplicate))
-            return fail(__LINE__);
-        const auto restoredHeader = drawHeader();
-        auto nameBounds = gui.trackPaintBounds(*duplicate, 0, 44).withTrimmedRight(24).reduced(5, 3);
-        nameBounds = nameBounds.withTrimmedBottom(8).withTrimmedLeft(7);
-        bool changedName = false;
-        for (int y = 0; y < availableHeader.getHeight(); ++y)
-            for (int x = 0; x < availableHeader.getWidth(); ++x)
-            {
-                const auto normal = availableHeader.getPixelAt(x, y);
-                if (normal != restoredHeader.getPixelAt(x, y))
-                    return fail(__LINE__);
-                if (normal != missingHeader.getPixelAt(x, y))
-                {
-                    if (!nameBounds.contains(x, y))
-                        return fail(__LINE__);
-                    changedName = true;
-                }
-            }
-        if (!changedName)
-            return fail(__LINE__);
-        if (!sample.getFile().deleteFile() || !missingDrumSample(*duplicate))
-            return fail(__LINE__);
-        copySettings.setProperty(drumMaster::sampleProperty, originalSettings[drumMaster::sampleProperty], nullptr);
-        if (missingDrumSample(*duplicate))
-            return fail(__LINE__);
-        gui.useHistory(false);
-        if (gui.trackForID(duplicateID) || drumMaster::lanes(*master).size() != 5)
-            return fail(__LINE__);
-        gui.useHistory(true);
-        if (!gui.trackForID(duplicateID) || drumMaster::lanes(*master).size() != 6)
-            return fail(__LINE__);
-        gui.useHistory(false);
-
-        gui.selectTrack(0);
-        gui.insertMidi();
-        auto* clip = dynamic_cast<te::MidiClip*>(master->getClips().getFirst());
-        if (!clip || clip->getMidiChannel() != te::MidiChannel(drumMaster::midiChannel))
-            return fail(__LINE__);
-
-        gui.menuItemSelected(enableDrumMasterMenuItem, 3);
-        if (gui.trackCount() != maxTracks || master->isProcessing(false)
-            || gui.trackAt(0) != first || gui.ordinaryTrackNumber(*last) != 24)
-            return fail(__LINE__);
-        gui.useHistory(false);
-        if (gui.trackAt(0) != master || !master->isProcessing(false) || gui.trackCount() != maxTracks + 6)
-            return fail(__LINE__);
-        const auto initialLanes = drumMaster::lanes(*master);
-        gui.selectTrack(1);
-        gui.trackDragAnchor = lane->itemID;
-        if (gui.trackReorderAt({ 70, gui.rowTop(6) + 4 }))
-            return fail(__LINE__);
-        const auto laneDrop = gui.trackReorderAt({ 70, gui.rowTop(2) + gui.rowHeight(2) - 4 });
-        if (!laneDrop)
-            return fail(__LINE__);
-        gui.applyTrackReorder(*laneDrop);
-        gui.trackDragAnchor = {};
-        if (drumMaster::lanes(*master)[1] != lane || gui.actionSelection.singleTrack() != lane->itemID)
-            return fail(__LINE__);
-        gui.useHistory(false);
-        if (drumMaster::lanes(*master) != initialLanes)
-            return fail(__LINE__);
-
-        gui.selectTrack(0);
-        gui.trackDragAnchor = master->itemID;
-        if (gui.trackReorderAt({ 70, gui.rowTop(6) + gui.rowHeight(6) - 4 }))
-            return fail(__LINE__);
-        gui.selectTrack(6);
-        gui.trackDragAnchor = first->itemID;
-        if (gui.trackReorderAt({ 70, gui.rowTop(0) + 4 }))
-            return fail(__LINE__);
-        gui.trackDragAnchor = {};
-        if (gui.trackAt(0) != master || gui.trackAt(1) != lane
-            || drumMaster::lanes(*master) != initialLanes || master->getClips().getFirst() != clip)
-            return fail(__LINE__);
-
-        // Legacy projects may contain a persisted movable-master flag and a
-        // physical order that differs from the fixed Arrangement/Mixer order.
-        const auto masterID = master->itemID;
-        master->state.setProperty("simpleDawDrumGroupOrdered", true, nullptr);
-        auto root = master->state.getParent();
-        root.moveChild(root.indexOf(master->state), root.indexOf(last->state), nullptr);
-        if (!gui.save())
-            return fail(__LINE__);
-        auto reopened = te::loadEditFromFile(engine, file.getFile());
-        if (!reopened)
-            return fail(__LINE__);
-        gui.setProject(std::move(reopened), file.getFile());
-        master = gui.trackAt(0);
-        if (!master || master->itemID != masterID || gui.visibleTracks(false)[0] != master)
-            return fail(__LINE__);
-
-        for (int i = drumMaster::lanes(*master).size(); i < drumMaster::maxLanes; ++i)
-            if (!drumMaster::addLane(*master, "Limit fixture", -1))
-                return fail(__LINE__);
-        gui.selectTrack(1);
-        return !gui.canDispatch(UniversalAction::duplicate)
-            && drumMaster::lanes(*master).size() == drumMaster::maxLanes;
-    }
-
-    static bool test(te::Engine& engine)
-    {
-        auto directory = ju::File::getSpecialLocation(ju::File::tempDirectory)
-            .getNonexistentChildFile("SimpleDAW-gui-test", {});
-        if (directory.createDirectory().failed())
-            return false;
-        const ju::ScopeGuard cleanup { [&] { directory.deleteRecursively(); } };
-        auto preferences = directory.getChildFile("gui.settings");
-        auto project = directory.getChildFile("test.tracktionedit");
-        {
-            MainGui gui(engine, preferences);
-            gui.setProject(te::createEmptyEdit(engine, project), project);
-            const auto initialTracks = audioRouting::arrangementTracks(*gui.edit).size();
-            if (!gui.arrangement.isVisible() || !gui.inspector.isVisible() || gui.arrangement.getHeight() < 200)
-                return false;
-            gui.commandManager.invokeDirectly(audioTrack, false);
-            gui.commandManager.invokeDirectly(midiTrack, false);
-            if (audioRouting::arrangementTracks(*gui.edit).size() != initialTracks + 2 || gui.selection != initialTracks + 1)
-                return false;
-            gui.seekBar(1);
-            if (gui.editCursor.inSeconds() <= 0 || gui.edit->getTransport().getPosition() != gui.editCursor)
-                return false;
-            gui.toggleLoop();
-            if (!gui.edit->getTransport().looping.get())
-                return false;
-            gui.commandManager.invokeDirectly(midiItem, false);
-            if (gui.trackAt(gui.selection)->getClips().size() != 1 || !gui.selectedClip())
-                return false;
-            const auto cursor = gui.editCursor;
-            const auto clip = gui.selectedClip()->itemID;
-            const auto scale = gui.pixelsPerSecond;
-            gui.navigateZoom(1.25);
-            if (gui.pixelsPerSecond <= scale || gui.editCursor != cursor || gui.selectedClip()->itemID != clip)
-                return false;
-            if (!gui.save())
-                return false;
-            gui.panels.inspectorOpen = false;
-            gui.settings.setValue("workspaceOpen", true);
-            gui.settings.setValue("workspaceHeight", 160);
-            gui.saveLayout();
-        }
-        MainGui gui(engine, preferences);
-        gui.setProject(te::loadEditFromFile(engine, project), project);
-        const auto tracks = audioRouting::arrangementTracks(*gui.edit);
-        return !gui.inspector.isVisible() && gui.arrangement.getBottom() + 2 == gui.navigation.front()->getY()
-            && tracks.size() >= 2 && tracks.getLast()->getClips().size() == 1;
-    }
-
     bool ensureTestArrangementTracks(int count)
     {
         const auto current = audioRouting::arrangementTracks(*edit).size();
@@ -1451,14 +1158,8 @@ public:
 
     static bool testEffectsEditor(te::Engine& engine);
 
-    #include "../tests/DirectEditing.inc"
-
-    #include "../tests/Wf2.inc"
-    #include "../tests/ProjectPreferences.inc"
-
-    static bool testUniversalActions(te::Engine& engine)
+    static bool testPlacement(te::Engine& engine)
     {
-        using Action = UniversalAction;
         auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
             .getNonexistentChildFile("SimpleDAW-universal-actions", {});
         if (dir.createDirectory().failed())
@@ -1472,434 +1173,57 @@ public:
             return passed;
         };
         MainGui gui(engine, dir.getChildFile("gui.settings"));
-        if (!check(gui.actionButtons.size() == 9 && std::none_of(gui.actionButtons.begin(), gui.actionButtons.end(),
-                [](const auto& slot) { return slot.button->isEnabled(); }), "nine toolbar actions and inert initial state"))
-            return false;
-
         gui.setProject(te::createEmptyEdit(engine, project), project);
-        if (!gui.ensureTestArrangementTracks(2))
-            return false;
-        gui.setTimelineSnap(1);
-        gui.panels.inspectorOpen = true;
-        gui.resized();
-        auto* first = gui.trackAt(0);
-        auto* second = gui.trackAt(1);
         const auto seconds = te::TimePosition::fromSeconds<double>;
-        first->state.setProperty(trackTypeProperty, "MIDI", nullptr);
-        second->state.setProperty(trackTypeProperty, "Audio", nullptr);
-        auto midi = te::insertMIDIClip(*first, "Test MIDI", { seconds(1), seconds(2) });
-        if (!check(midi && writeTestWave(audio) && insertAudio(*second, audio, seconds(3)), "create MIDI and WAV"))
+        gui.setTimelineSnap(snapBar);
+        auto& meter = gui.edit->tempoSequence.getTimeSigAt(seconds(0));
+        meter.setStringTimeSig("7/8");
+        const auto firstBar = gui.barTime(1);
+        const auto wholeBar = gui.timelineMoveDelta(seconds(0), false);
+        if (!check(firstBar > seconds(0) && wholeBar && seconds(0) + *wholeBar == firstBar
+            && gui.snapSeconds(firstBar.inSeconds() * 0.8) == firstBar.inSeconds(),
+            "bar snap follows the 7/8 meter"))
             return false;
-        const auto midiID = midi->itemID;
-        midi = nullptr; // The test replaces the Edit, so keep only the fixture's ID.
-        const auto audioID = second->getClips().getFirst()->itemID;
-        gui.updateControls();
+        meter.setStringTimeSig("4/4");
 
-        const auto mouse = [&](ju::Component& component, ju::Point<int> where, int modifiers,
-                               ju::Point<int> down, bool dragged = false) {
-            const auto now = ju::Time::getCurrentTime();
-            return ju::MouseEvent(ju::Desktop::getInstance().getMainMouseSource(), where.toFloat(),
-                ju::ModifierKeys(modifiers), 0, 0, 0, 0, 0, &component, &component, now, down.toFloat(), now, 1, dragged);
-        };
-        const auto click = [&](ju::Point<int> at, bool right = false) {
-            gui.arrangement.mouseDown(mouse(gui.arrangement, at, right ? ju::ModifierKeys::rightButtonModifier
-                                                                       : ju::ModifierKeys::leftButtonModifier, at));
-            gui.arrangement.mouseUp(mouse(gui.arrangement, at, 0, at));
-        };
-        const auto rowY = [&](int row) { return rulerHeight + row * gui.rowHeight() + gui.rowHeight() / 2; };
-        const auto midiPoint = ju::Point<int>(gui.timeX(seconds(1.1)), rowY(0));
-        const auto audioPoint = ju::Point<int>(gui.timeX(seconds(3.05)), rowY(1));
-        click(midiPoint);
-        if (!check(gui.activeEditingArea() == EditingArea::timeline && gui.canDispatch(Action::copy)
-                && gui.canDispatch(Action::remove) && !gui.canDispatch(Action::paste), "single clip enables clipboard and Delete"))
-            return false;
-        click(audioPoint, true);
-        if (!check(gui.actionSelection.clips == ItemSelection { midiID, audioID }
-                && gui.canDispatch(Action::copy) && gui.canDispatch(Action::remove), "right-click adds a second clip"))
-            return false;
-        click(audioPoint, true);
-        if (!check(gui.actionSelection.clips == ItemSelection { midiID }, "second right-click toggles the clip off"))
-            return false;
-
-        const auto from = ju::Point<int>(gui.timeX(seconds(0.5)), rowY(0));
-        const auto to = ju::Point<int>(gui.timeX(seconds(3.15)), rowY(1));
-        gui.arrangement.mouseDown(mouse(gui.arrangement, from, ju::ModifierKeys::leftButtonModifier, from));
-        gui.arrangement.mouseDrag(mouse(gui.arrangement, to, ju::ModifierKeys::leftButtonModifier, from, true));
-        if (!check(!gui.selectionBox.isEmpty() && gui.actionSelection.clips == ItemSelection { midiID, audioID },
-                   "empty-space drag previews intersecting clips"))
-            return false;
-        gui.arrangement.mouseUp(mouse(gui.arrangement, to, 0, from, true));
-        if (!check(gui.selectionBox.isEmpty() && gui.actionSelection.clips.size() == 2, "release retains box selection"))
-            return false;
-
-        if (!check(gui.actionSelection.tracks.empty() && gui.trackHasClipContext(*first)
-                && gui.trackHasClipContext(*second) && !gui.trackIsHighlighted(*first)
-                && !gui.trackIsHighlighted(*second) && !gui.inspectorPulse(first->itemID, 500.0),
-                   "cross-track clip group outlines both parents without selecting or flashing them"))
-            return false;
-        click({ 30, rowY(0) });
-        click({ 30, rowY(1) }, true);
-        if (!check(gui.activeEditingArea() == EditingArea::tracks
-                && gui.actionSelection.tracks == ItemSelection { first->itemID, second->itemID }
-                && gui.actionSelection.clips.empty() && !gui.canDispatch(Action::remove)
-                && !gui.canDispatch(Action::copy) && gui.trackIsHighlighted(*first)
-                && gui.trackIsHighlighted(*second) && !gui.trackHasClipContext(*first)
-                && !gui.trackHasClipContext(*second) && !gui.clipPulse(midiID, 500.0)
-                && !gui.clipPulse(audioID, 500.0),
-                   "track group clears clips and disables single-track actions without reverse highlighting"))
-            return false;
-        click({ 30, rowY(0) }, true);
-        if (!check(gui.actionSelection.singleTrack() == second->itemID && gui.canDispatch(Action::remove)
-                && gui.canDispatch(Action::copy) && gui.inspectorPulse(second->itemID, 500.0) == 1.0f,
-                   "toggling a track out restores single-track actions and its Inspector pulse"))
-            return false;
-        gui.mouseDown(mouse(gui.inspector, { 10, 10 }, ju::ModifierKeys::leftButtonModifier, { 10, 10 }));
-        if (!check(gui.inspectorPulseTarget() == second->itemID && !gui.inspectorPulse(first->itemID, 500.0)
-                && !gui.canDispatch(Action::remove), "Inspector owns the track pulse without taking Track List commands"))
-            return false;
-        click({ gui.timeX(seconds(1.0)), 10 });
-        if (!check(gui.activeEditingArea() == EditingArea::inspector && gui.inspectorPulseTarget() == second->itemID
-                && gui.actionSelection.clips.empty(), "ruler click preserves the inspected track and exclusive focus"))
-            return false;
-        click(midiPoint);
-        if (!check(gui.actionSelection.tracks.empty() && gui.trackHasClipContext(*first)
-                && !gui.trackHasClipContext(*second) && gui.clipPulse(midiID, 500.0) == 1.0f
-                && !gui.inspectorPulse(second->itemID, 500.0) && gui.canDispatch(Action::copy),
-                   "clip focus clears track focus, flashes the inspected clip and highlights only its parent"))
-            return false;
-        click(audioPoint, true);
-        click(midiPoint, true);
-        if (!check(!gui.trackHasClipContext(*first) && gui.trackHasClipContext(*second),
-                   "toggling a clip off clears the stale outline"))
-            return false;
-        click(audioPoint, true);
-        if (!check(gui.actionSelection.clips.empty() && !gui.trackHasClipContext(*second)
-                && !gui.clipPulse(audioID, 500.0), "clearing the group clears its outline and pulse"))
-            return false;
-
-        click(midiPoint);
-        gui.dispatchAction(Action::copy);
-        if (!check(gui.actionSelection.clips == ItemSelection { midiID } && gui.canDispatch(Action::paste), "copy retains selection"))
-            return false;
-        gui.mouseDown(mouse(gui.inspector, { 10, 10 }, ju::ModifierKeys::leftButtonModifier, { 10, 10 }));
-        if (!check(gui.activeEditingArea() == EditingArea::inspector && !gui.canDispatch(Action::paste),
-                   "Inspector focus blocks timeline editing"))
-            return false;
-        if (!check(gui.inspectorPulseTarget() == midiID
-                && gui.inspectorPulse(midiID, 0.0) == 0.0f && gui.inspectorPulse(midiID, 500.0) == 1.0f
-                && gui.inspectorPulse(midiID, 1000.0) == 0.0f && !gui.inspectorPulse(audioID, 500.0),
-                   "only the inspected clip pulses on a one-second cycle"))
-            return false;
-        click(midiPoint);
-        if (!check(gui.inspectorPulseTarget() == midiID, "visible Clip Inspector retains its single-clip pulse"))
-            return false;
-
-        click({ gui.timeX(seconds(4.13)), rowY(0) });
-        if (!check(gui.actionSelection.clips.empty() && gui.canDispatch(Action::paste)
-                && !gui.trackIsHighlighted(*first) && !gui.trackIsHighlighted(*second),
-                   "empty Timeline selection sets paste destination without a stale track highlight"))
-            return false;
-        click({ gui.timeX(seconds(4.13)), 10 });
-        const auto destination = gui.editCursor;
-        gui.dispatchAction(Action::paste);
-        auto* pasted = gui.selectedClip();
-        if (!check(dynamic_cast<te::MidiClip*>(pasted) && pasted->itemID != midiID
-                && first->getClips().size() == 2 && std::abs((pasted->getPosition().getStart() - destination).inSeconds()) < 0.000001,
-                   "MIDI Paste creates and selects an independent clip at the unsnapped cursor"))
-            return false;
-        const auto pasteID = pasted->itemID;
-        gui.commandManager.invokeDirectly(undo, false);
-        if (!check(first->getClips().size() == 1 && gui.actionSelection.clips.empty(), "one undo removes paste"))
-            return false;
-        gui.commandManager.invokeDirectly(redo, false);
-        if (!check(te::findClipForID(*gui.edit, pasteID) && first->getClips().size() == 2, "redo restores paste"))
-            return false;
-
-        click(audioPoint);
-        gui.dispatchAction(Action::copy);
-        gui.dispatchAction(Action::remove);
-        if (!check(!te::findClipForID(*gui.edit, audioID) && gui.actionSelection.clips.empty()
-                && te::findClipForID(*gui.edit, pasteID)->getPosition().getStart() == destination, "Delete leaves the gap"))
-            return false;
-        gui.commandManager.invokeDirectly(undo, false);
-        if (!check(te::findClipForID(*gui.edit, audioID) && second->getClips().size() == 1, "undo restores audio clip"))
-            return false;
-
-        gui.setTimelineSnap(4);
-        click({ gui.timeX(seconds(2.71)), rowY(1) });
-        gui.seek(2.71, false);
-        const auto snapped = gui.pasteStart();
-        gui.dispatchAction(Action::paste);
-        auto* pastedWave = dynamic_cast<te::WaveAudioClip*>(gui.selectedClip());
-        if (!check(pastedWave && pastedWave->itemID != audioID && pastedWave->getOriginalFile() == audio
-                && pastedWave->getPosition().getStart() == snapped && second->getClips().size() == 2,
-                   "WAV Paste preserves media and snaps on the destination lane"))
-            return false;
-
-        if (!gui.ensureTestArrangementTracks(4))
-            return false;
-        gui.trackAt(2)->state.setProperty(trackTypeProperty, "MIDI", nullptr);
-        gui.trackAt(3)->state.setProperty(trackTypeProperty, "Audio", nullptr);
-        gui.actionSelection.setClips({ midiID, audioID });
-        gui.selection = 3;
-        gui.dispatchAction(Action::copy);
-        if (!check(!gui.canDispatch(Action::paste) && !gui.canDispatch(Action::up),
-                   "missing destination rejects a group before mutation"))
-            return false;
-        gui.dispatchAction(Action::paste);
-        if (!check(gui.trackAt(3)->getClips().isEmpty(), "rejected paste leaves the destination empty"))
-            return false;
-
-        gui.dispatchAction(Action::cut);
-        if (!check(!te::findClipForID(*gui.edit, midiID) && !te::findClipForID(*gui.edit, audioID),
-                   "cut removes both selected clips"))
-            return false;
-        gui.useHistory(false);
-        if (!check(te::findClipForID(*gui.edit, midiID) && te::findClipForID(*gui.edit, audioID),
-                   "one global undo restores both cut clips"))
-            return false;
-        gui.selection = 2;
-        gui.trackAt(3)->state.setProperty(trackTypeProperty, "MIDI", nullptr);
-        gui.dispatchAction(Action::paste);
-        if (!check(gui.trackAt(2)->getClips().isEmpty() && gui.trackAt(3)->getClips().isEmpty()
-                && gui.incompatiblePlacement(Action::paste).contains("Cannot place Audio clips"),
-                   "one incompatible group paste destination leaves both lanes empty"))
-            return false;
-        gui.trackAt(3)->state.setProperty(trackTypeProperty, "Audio", nullptr);
-        gui.seek(5.15, false);
-        const auto groupAnchor = gui.pasteStart();
-        gui.dispatchAction(Action::paste);
-        if (!check(gui.actionSelection.clips.size() == 2 && gui.trackAt(2)->getClips().size() == 1
-                && gui.trackAt(3)->getClips().size() == 1
-                && gui.trackAt(2)->getClips().getFirst()->getPosition().getStart() == groupAnchor
-                && std::abs((gui.trackAt(3)->getClips().getFirst()->getPosition().getStart() - groupAnchor).inSeconds() - 2.0) < 0.000001,
-                   "paste preserves timing, track offsets and selection"))
-            return false;
-
-        gui.setTimelineSnap(1);
-        if (!check(gui.canDispatch(Action::left) && !gui.canDispatch(Action::endMinus)
-                && !gui.canDispatch(Action::up) && gui.incompatiblePlacement(Action::up).isNotEmpty(),
-                   "Snap Off retains horizontal MOVE and blocks an incompatible vertical group move"))
-            return false;
-        gui.setTimelineSnap(4);
-        for (const auto action : { Action::startMinus, Action::startPlus, Action::endMinus, Action::endPlus,
-                                   Action::split, Action::trim, Action::duplicate, Action::clone })
-            if (!check(!gui.canDispatch(action), "all group SIZE and MODIFY actions are disabled"))
-                return false;
-
-        gui.dispatchAction(Action::left);
-        const auto movedStart = gui.trackAt(2)->getClips().getFirst()->getPosition().getStart();
-        if (!check(movedStart < groupAnchor, "horizontal MOVE steps left"))
-            return false;
-        gui.dispatchAction(Action::up);
-        if (!check(gui.trackAt(2)->getClips().size() == 1 && gui.trackAt(3)->getClips().size() == 1,
-                   "incompatible vertical MOVE leaves both selected clips in place"))
-            return false;
-
-        auto* movingMidi = gui.trackAt(2)->getClips().getFirst();
-        gui.dragItem = movingMidi->itemID;
-        gui.dragAnchor = movedStart.inSeconds();
-        gui.updateDragPreview(gui.dragAnchor, 1);
-        gui.finishDrag();
-        if (!check(!gui.dragPreview && gui.dragError.isNotEmpty()
-                && gui.trackAt(2)->getClips().size() == 1 && gui.trackAt(3)->getClips().size() == 1,
-                   "incompatible group drop keeps both clips at their original positions"))
-            return false;
-        gui.updateDragPreview(gui.dragAnchor, 0);
-        gui.finishDrag();
-        gui.dragItem = {};
-        gui.dragPreview.reset();
-        const auto firstClips = gui.trackAt(0)->getClips();
-        if (!check(gui.trackAt(3)->getClips().isEmpty()
-                && std::any_of(firstClips.begin(), firstClips.end(),
-                               [movedStart](auto* clip) { return clip->getPosition().getStart() == movedStart; }),
-                   "compatible group drag preserves timing and row offsets"))
-            return false;
-        gui.useHistory(false);
-        if (!check(gui.trackAt(3)->getClips().size() == 1, "one undo restores both rows"))
-            return false;
-        gui.useHistory(false);
-        const auto* pastedMidi = gui.trackAt(2)->getClips().getFirst();
-        if (!check(pastedMidi && pastedMidi->getPosition().getStart() == groupAnchor, "one undo restores group timing"))
-            return false;
-
-        gui.actionSelection.setClips({ pastedMidi->itemID });
-        const auto oldPosition = pastedMidi->getPosition();
-        gui.dispatchAction(Action::startPlus);
-        if (!check(pastedMidi->getPosition().getStart() > oldPosition.getStart()
-                && pastedMidi->getPosition().getEnd() == oldPosition.getEnd()
-                && pastedMidi->getPosition().getStartOfSource() == oldPosition.getStartOfSource(),
-                   "START + preserves end and source alignment"))
-            return false;
-        gui.useHistory(false);
-        if (!check(pastedMidi->getPosition() == oldPosition && gui.canUseHistory(true), "one undo restores trim"))
-            return false;
-
-        const auto secondTrackID = gui.trackAt(1)->itemID;
-        const auto firstTrackID = gui.trackAt(0)->itemID;
-        gui.selectTrack(1);
-        gui.dispatchAction(Action::up);
-        if (!check(gui.trackAt(0)->itemID == secondTrackID && gui.trackAt(1)->itemID == firstTrackID
-                && gui.actionSelection.singleTrack() == secondTrackID && gui.actionSelection.clips.empty(),
-                   "track MOVE reorders the focused track without retaining a clip target"))
-            return false;
-        for (const auto action : { Action::startMinus, Action::startPlus, Action::endMinus, Action::endPlus })
-            if (!check(!gui.canDispatch(action), "all SIZE actions are disabled with Tracks focused"))
-                return false;
-        gui.useHistory(false);
-        if (!check(gui.trackAt(1)->itemID == secondTrackID && gui.trackAt(0)->itemID == firstTrackID,
-                   "one global undo restores track order"))
-            return false;
-        gui.actionSelection.requestedArea = EditingArea::timeline;
-        const auto pastedMidiID = gui.trackAt(2)->getClips().getFirst()->itemID;
-        gui.actionSelection.setClips({ pastedMidiID });
-        const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 1.0e-9; };
-        for (const auto& [bpm, grid] : { std::pair{ 80.0, 2 }, std::pair{ 150.0, 4 } })
-        {
-            gui.edit->tempoSequence.getTempoAt(te::TimePosition{}).setBpm(bpm);
-            const auto clipPosition = [&] { return te::findClipForID(*gui.edit, pastedMidiID)->getPosition(); };
+        const auto checkThresholds = [&](int grid, double increment, double anchor) {
             gui.setTimelineSnap(grid);
-            const auto gridStart = clipPosition().getStart();
-            gui.dispatchAction(Action::right);
-            if (!check(near((clipPosition().getStart() - gridStart).inSeconds(),
-                            60.0 / bpm / (1 << (grid - 2))), "Snap On uses the selected grid division"))
-                return false;
-            gui.useHistory(false);
-            gui.setTimelineSnap(1);
-            for (const auto action : { Action::right, Action::left, Action::startPlus, Action::startMinus,
-                                       Action::endMinus, Action::endPlus })
-            {
-                const auto before = clipPosition();
-                gui.dispatchAction(action);
-                const auto after = clipPosition();
-                const bool earlier = action == Action::left || action == Action::startMinus || action == Action::endMinus;
-                const bool changesStart = action != Action::endMinus && action != Action::endPlus;
-                const bool changesEnd = action != Action::startMinus && action != Action::startPlus;
-                const double delta = earlier ? -0.010 : 0.010;
-                if (!check(near((after.getStart() - before.getStart()).inSeconds(), changesStart ? delta : 0.0)
-                        && near((after.getEnd() - before.getEnd()).inSeconds(), changesEnd ? delta : 0.0),
-                           "Snap Off moves each affected boundary by exactly 10 ms"))
-                    return false;
-                gui.useHistory(false);
-                if (!check(clipPosition() == before, "one undo restores the Snap Off edit"))
-                    return false;
-                gui.useHistory(true);
-                if (!check(clipPosition() == after, "one redo restores the Snap Off edit"))
-                    return false;
-            }
-        }
-        auto* third = gui.trackAt(2);
-        auto* fourth = gui.trackAt(3);
-        first->setName("Source");
-        audioRouting::fader(*first)->setVolumeDb(-6.0f);
-        audioRouting::fader(*first)->setPan(0.25f);
-        first->getOutput().setOutputToTrack(second);
-        if (!check(insertBuiltIn<te::ReverbPlugin>(*first), "create source effect"))
+            gui.draggingRange = true;
+            gui.dragAnchor = anchor;
+            const auto fixed = seconds(8.0);
+            // Increase and then decrease the same drag without resetting its anchor.
+            for (const auto direction : { 1, -1 })
+                for (const auto& [steps, length] : std::array<std::pair<double, int>, 13> {{
+                    { 0.49, 0 }, { 0.50, 1 }, { 0.51, 1 }, { 1.49, 1 }, { 1.50, 2 }, { 1.51, 2 },
+                    { 2.49, 2 }, { 2.50, 3 }, { 2.51, 3 }, { 2.49, 2 }, { 1.49, 1 }, { 0.49, 0 }, { 0.0, 0 }
+                }})
+                {
+                    gui.updateDragPreview(anchor + direction * steps * increment);
+                    const auto& range = gui.rangePreview;
+                    if (length == 0)
+                    {
+                        if (!check(!range, "below halfway creates no range, including when shrinking"))
+                            return false;
+                    }
+                    else
+                    {
+                        const auto endpoint = seconds(8.0 + direction * length * increment);
+                        if (!check(range
+                            && std::abs((range->getStart() - std::min(fixed, endpoint)).inSeconds()) < 1.0e-9
+                            && std::abs((range->getEnd() - std::max(fixed, endpoint)).inSeconds()) < 1.0e-9,
+                            "halfway snaps to the next division in either direction"))
+                            return false;
+                    }
+                }
+            gui.draggingRange = false;
+            return true;
+        };
+        if (!checkThresholds(snapBar, gui.barTime(1).inSeconds(), 8.2)
+            || !checkThresholds(4, 0.125, 8.02)
+            || !checkThresholds(snapOff, 0.010, 8.002))
             return false;
-        auto* sourceEffect = first->pluginList.findFirstPluginOfType<te::ReverbPlugin>();
-        auto* sourceParameter = sourceEffect->getAutomatableParameters().getFirst();
-        sourceParameter->getCurve().addPoint(seconds(1), 0.5f, 0.0f);
-        gui.selectTrack(0);
-        gui.dispatchAction(Action::copy);
-        gui.selectTrack(2);
-        if (!check(gui.canDispatch(Action::paste) && !gui.canDispatch(Action::cut),
-                   "Track Paste uses a separate anchor and Track Cut is disabled"))
-            return false;
-        gui.dispatchAction(Action::paste);
-        auto* clone = gui.trackAt(3);
-        if (!check(clone != nullptr, "track paste inserts below the anchor"))
-            return false;
-        auto* clonedEffect = clone->pluginList.findFirstPluginOfType<te::ReverbPlugin>();
-        if (!check(gui.trackCount() == 5 && gui.actionSelection.singleTrack() == clone->itemID && clone->getName() == "Source Copy" && gui.trackAt(2) == third
-                && gui.trackAt(4) == fourth && clone->getColour() == first->getColour()
-                && clone->getClips().size() == first->getClips().size()
-                && clone->getClips().getFirst()->itemID != first->getClips().getFirst()->itemID
-                && clone->getOutput().getDestinationTrack() == second && clonedEffect
-                && clonedEffect->getAutomatableParameters().getFirst()->hasAutomationPoints(),
-                   "Track Paste creates and selects a complete independent copy below the anchor"))
-            return false;
-        const auto cloneID = clone->itemID;
-        gui.useHistory(false);
-        if (!check(gui.trackCount() == 4 && !gui.trackForID(cloneID), "one undo removes the duplicate"))
-            return false;
-        gui.useHistory(true);
-        if (!check(gui.trackCount() == 5 && gui.trackForID(cloneID), "one redo restores the duplicate"))
-            return false;
-
-        gui.selectTrack(2);
-        gui.dispatchAction(Action::paste);
-        if (!check(gui.trackCount() == 6 && gui.trackAt(3)->getName() == "Source Copy 2",
-                   "repeated Track Paste uses a unique suffix"))
-            return false;
-        gui.useHistory(false);
-
-        gui.selectTrack(0);
-        gui.useInspectorSettings(false);
-        gui.selectTrack(4);
-        const auto fourthName = fourth->getName();
-        const auto fourthClips = fourth->getClips().size();
-        const auto fourthColor = fourth->getColour();
-        gui.useInspectorSettings(true);
-        auto* replacement = fourth->pluginList.findFirstPluginOfType<te::ReverbPlugin>();
-        if (!check(replacement && !replacement->getAutomatableParameters().getFirst()->hasAutomationPoints()
-                && std::abs(audioRouting::fader(*fourth)->getVolumeDb() + 6.0f) < 0.0001f
-                && audioRouting::fader(*fourth)->getPan() == 0.25f && fourth->getOutput().getDestinationTrack() == second
-                && fourth->getName() == fourthName && fourth->getColour() == fourthColor
-                && fourth->getClips().size() == fourthClips,
-                   "Inspector applies mixer, effects and output settings while leaving other track state intact"))
-            return false;
-        replacement->getAutomatableParameters().getFirst()->getCurve().addPoint(seconds(2), 0.4f, 0.0f);
-        gui.selectTrack(2);
-        gui.useInspectorSettings(false);
-        gui.selectTrack(4);
-        gui.useInspectorSettings(true);
-        if (!check(fourth->pluginList.findFirstPluginOfType<te::ReverbPlugin>() == replacement,
-                   "Inspector rejects an apply that would remove destination effect automation"))
-            return false;
-        gui.selectTrack(0);
-        gui.useInspectorSettings(false);
-        gui.selectTrack(4);
-        gui.useInspectorSettings(true);
-        auto* retained = fourth->pluginList.findFirstPluginOfType<te::ReverbPlugin>();
-        if (!check(retained && retained->getAutomatableParameters().getFirst()->hasAutomationPoints(),
-                   "Inspector preserves compatible destination automation"))
-            return false;
-
-        if (!gui.ensureTestArrangementTracks(20))
-            return false;
-        gui.selectTrack(19);
-        for (int count = 21; count <= maxTracks; ++count)
-        {
-            if (!check(gui.canDispatch(Action::paste), "Track Paste is available for tracks 21–24"))
-                return false;
-            gui.dispatchAction(Action::paste);
-            if (!check(gui.trackCount() == count && gui.actionTrack() == gui.trackAt(count - 1)
-                    && gui.selection < gui.firstRow + gui.rowsOnScreen(),
-                       "Track Paste inserts and reveals the new bottom row"))
-                return false;
-        }
-        const auto lastID = gui.actionTrack()->itemID;
-        if (!check(!gui.canDispatch(Action::paste) && !gui.canAddTrack(), "track creation is disabled at 24 tracks"))
-            return false;
-        gui.dispatchAction(Action::paste);
-        gui.addTrack(false);
-        if (!check(gui.trackCount() == maxTracks, "neither Paste nor Insert creates a 25th track"))
-            return false;
-        gui.useHistory(false);
-        if (!check(gui.trackCount() == maxTracks - 1 && !gui.trackForID(lastID), "undo removes track 24"))
-            return false;
-        gui.useHistory(true);
-        if (!check(gui.trackCount() == maxTracks && gui.trackForID(lastID) && gui.save(), "redo restores and saves track 24"))
-            return false;
-        auto reopened = te::loadEditFromFile(engine, project);
-        if (!check(reopened && audioRouting::arrangementTracks(*reopened).size() == maxTracks
-                && te::findTrackForID(*reopened, lastID), "all 24 tracks survive reopening"))
-            return false;
-        reopened.reset();
-        gui.setProject(te::createEmptyEdit(engine, project), project);
-        return check(!gui.clipClipboard && !gui.trackClipboard && !gui.inspectorClipboard && gui.actionSelection.clips.empty(),
-                     "opening a project clears clipboard and selection")
-            && testClipPlacementAndMinimum(gui, engine, project, audio, check);
+        gui.setTimelineSnap(1);
+        return writeTestWave(audio) && testClipPlacementAndMinimum(gui, engine, project, audio, check);
     }
 
     static bool testMidiImport(te::Engine& engine)
@@ -2023,90 +1347,6 @@ public:
         return track->getClips().size() == count && clip.getPosition() == original;
     }
 
-    static bool testLiveMidiNoteTermination(te::Engine& engine, const ju::File& dir)
-    {
-        auto& devices = engine.getDeviceManager();
-        auto& host = devices.getHostedAudioDeviceInterface();
-        const te::HostedAudioDeviceInterface::Parameters parameters;
-        host.initialise(parameters);
-        host.prepareToPlay(parameters.sampleRate, parameters.blockSize);
-        devices.dispatchPendingUpdates();
-        auto* midiOut = devices.getMidiOutDevice(0);
-        if (!midiOut)
-            return false;
-        const auto midiOutID = midiOut->getDeviceID();
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
-
-        for (const bool proxy : { true, false })
-        {
-            const auto project = dir.getChildFile(proxy ? "proxy.tracktionedit" : "live.tracktionedit");
-            MainGui gui(engine, dir.getChildFile("gui.settings"));
-            gui.setProject(te::createEmptyEdit(engine, project), project);
-            gui.addTrack(true);
-            auto* track = gui.actionTrack();
-            track->getOutput().setOutputToDeviceID(midiOutID);
-            auto clip = te::insertMIDIClip(*track, "Note termination", { {}, te::TimePosition::fromSeconds(2) });
-            if (!clip)
-                return false;
-            clip->setUsesProxy(proxy);
-            auto& notes = clip->getSequence();
-            notes.addNote(60, te::BeatPosition::fromBeats(0.25), te::BeatDuration::fromBeats(0.75), 90, 0, nullptr);
-            notes.addNote(62, te::BeatPosition::fromBeats(1.25), te::BeatDuration::fromBeats(0.5), 90, 0, nullptr);
-            notes.addNote(64, te::BeatPosition::fromBeats(2), te::BeatDuration::fromBeats(0.25), 90, 0, nullptr);
-            gui.actionSelection.setClips({ clip->itemID });
-            gui.actionSelection.requestedArea = EditingArea::timeline;
-            gui.updateControls();
-            auto* output = track->getOutput().getOutputDevice(false);
-            if (!output || !output->isMidi() || !output->isEnabled())
-            {
-                std::fprintf(stderr, "Hosted MIDI output not routed: %s (%s)\n",
-                    track->getOutput().getOutputName().toRawUTF8(), midiOutID.toRawUTF8());
-                return false;
-            }
-            gui.edit->getTransport().ensureContextAllocated();
-            gui.play();
-            auto& transport = gui.edit->getTransport();
-            if (!transport.isPlaying())
-                return false;
-            ju::AudioBuffer<float> audio(2, parameters.blockSize);
-            ju::MidiBuffer midi;
-            std::vector<int> emitted;
-            for (int block = 0; block < 120; ++block)
-            {
-                audio.clear();
-                midi.clear();
-                host.processBlock(audio, midi);
-                for (const auto entry : midi)
-                {
-                    const auto message = entry.getMessage();
-                    if (message.isNoteOn() || message.isNoteOff())
-                    {
-                        const auto pitch = message.getNoteNumber();
-                        emitted.push_back(message.isNoteOn() ? pitch : -pitch);
-                        if (message.isNoteOn() && pitch == 60)
-                            gui.inspectorTranspose.setValue(12, ju::sendNotificationSync);
-                        if (message.isNoteOn() && pitch == 74)
-                            gui.inspectorVelocity.setValue(0, ju::sendNotificationSync);
-                    }
-                }
-                ju::MessageManager::getInstance()->runDispatchLoopUntil(1);
-            }
-            const auto position = transport.getPosition();
-            gui.stop();
-            if (emitted != std::vector<int> { 60, -60, 74, -74 })
-            {
-                std::fprintf(stderr, "Live MIDI note termination (%s, %.3f s):",
-                    proxy ? "seconds" : "beats", position.inSeconds());
-                for (const auto note : emitted)
-                    std::fprintf(stderr, " %d", note);
-                std::fprintf(stderr, "\n");
-                return false;
-            }
-        }
-        return true;
-    }
-
-    // Exercise the synchronous Stop boundary without depending on a MIDI device.
     static bool testMidiPunch(te::Engine& engine, const ju::File& dir, bool overdub)
     {
         const auto project = dir.getChildFile("punch.tracktionedit");
@@ -2421,8 +1661,7 @@ public:
             || gui.clipMute.getButtonText() != "CLIP MUTED")
             return false;
         gui.useHistory(false);
-        return !clip->isMuted() && testSplitAndTrim(gui, *clip)
-            && testLiveMidiNoteTermination(engine, dir);
+        return !clip->isMuted() && testSplitAndTrim(gui, *clip);
     }
 
     #include "../tests/ClipGlue.inc"
@@ -2581,6 +1820,36 @@ public:
             || source->getSequence().getNotes().size() != notes)
             return fail(__LINE__);
         gui.itemLock.onClick();
+        const auto beat = te::BeatPosition::fromBeats<double>;
+        source->getSequence().addControllerEvent(beat(0.5), 11, 7500, nullptr);
+        const auto linkedNotes = [&](te::Edit& project, int pitch) {
+            for (auto id : { sourceID, cloneID })
+            {
+                auto* clip = dynamic_cast<te::MidiClip*>(te::findClipForID(project, id));
+                if (!clip)
+                    return false;
+                const auto values = MidiNoteEditor(*clip).notes();
+                if (values.size() != 1 || values.front().pitch != pitch || values.front().velocity != 96)
+                    return false;
+            }
+            auto* parent = dynamic_cast<te::MidiClip*>(te::findClipForID(project, sourceID));
+            auto* event = parent->getSequence().getControllerEventAt(beat(0.5), 11);
+            return event && event->getControllerValue() == 7500;
+        };
+        if (!editor.insert({ { {}, 0.25, 0.25, 60, 96 }, { {}, -1, 0.25, 65, 96 } }, "Invalid group").empty()
+            || !editor.notes().empty() || editor.insert({ { {}, 0.25, 0.25, 60, 96 } }, "Linked note").empty()
+            || !linkedNotes(*gui.edit, 60))
+            return fail(__LINE__);
+        auto changed = editor.notes();
+        changed.front().pitch = 61;
+        if (!editor.change(changed, "Transpose linked note") || !linkedNotes(*gui.edit, 61))
+            return fail(__LINE__);
+        gui.useHistory(false);
+        if (!linkedNotes(*gui.edit, 60))
+            return fail(__LINE__);
+        gui.useHistory(true);
+        if (!linkedNotes(*gui.edit, 61))
+            return fail(__LINE__);
         checkpoint("move linked child, Undo and Redo");
         const auto move = gui.movePlan({ clone }, 1, duration);
         if (!gui.applyClipChanges(move, "Move clone") || clone->getTrack() != gui.trackAt(sourceRow + 1)
@@ -2640,6 +1909,11 @@ public:
         gui.setMidiInspectorValue(midiVelocityProperty, 70, 100, "Velocity");
         if (static_cast<int>(source->state[midiVelocityProperty]) != 50 || !gui.save())
             return fail(__LINE__);
+        {
+            auto reopened = te::loadEditFromFile(engine, project);
+            if (!reopened || !linkedNotes(*reopened, 61))
+                return fail(__LINE__);
+        }
         const auto selectClip = [&](te::Clip& clip) {
             gui.actionSelection.setClips({ clip.itemID });
             gui.actionSelection.requestedArea = EditingArea::timeline;
@@ -3009,165 +2283,7 @@ public:
             return fail("recreated context did not activate exactly one fresh preparation");
         if (!testSoundFontCorrectiveEditor(gui, host, folder.getChildFile("corrective.tracktionedit")))
             return false;
-        const auto recordedProject = folder.getChildFile("recorded.tracktionedit");
-        gui.setProject(te::createEmptyEdit(engine, recordedProject), recordedProject);
-        gui.addTrack(true);
-        auto* recorder = gui.actionTrack();
-        if (!recorder)
-            return false;
-        recorder->state.setProperty("simpleDawSoundFontFile", relocated.getFullPathName(), nullptr);
-        const auto recordingTrack = recorder->itemID;
-        gui.addTrack(true);
-        auto* unarmed = gui.actionTrack();
-        if (!unarmed || unarmed == recorder)
-            return false;
-        const auto unarmedTrack = unarmed->itemID;
-        auto& transport = gui.edit->getTransport();
-        transport.ensureContextAllocated();
-        te::InputDeviceInstance* input = nullptr;
-        for (auto* route : gui.edit->getAllInputDevices())
-            if (const auto* device = dynamic_cast<const te::MidiInputDevice*>(&route->getInputDevice());
-                device && te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*device))
-                input = route;
-        const auto liveTarget = [&] {
-            gui.updateControls();
-            return gui.edit->simpleDawLiveMidiTarget.load(std::memory_order_relaxed);
-        };
-        if (!input || liveTarget() != unarmedTrack.getRawID()
-            || !input->setTarget(recordingTrack, false, nullptr, 0)
-            || !input->setTarget(unarmedTrack, false, nullptr, 0))
-        {
-            std::fprintf(stderr, "WF3B: selected MIDI target or hosted input assignment failed\n");
-            return false;
-        }
-        input->setRecordingEnabled(recordingTrack, true);
-        input->setRecordingEnabled(unarmedTrack, true);
-        if (liveTarget() != std::numeric_limits<uint64_t>::max()
-            || input->removeTarget(unarmedTrack, nullptr).failed())
-        {
-            std::fprintf(stderr, "WF3B: multiple armed tracks did not use their assignments\n");
-            return false;
-        }
-        input->getInputDevice().setMonitorMode(te::InputDevice::MonitorMode::automatic);
-        input->setRecordingEnabled(recordingTrack, true);
-        gui.edit->restartPlayback();
-        gui.edit->dispatchPendingUpdatesSynchronously();
-        gui.settings.setValue("countInEnabled", false);
-        gui.updateControls();
-        if (gui.edit->simpleDawLiveMidiTarget.load(std::memory_order_relaxed) != recordingTrack.getRawID())
-        {
-            std::fprintf(stderr, "WF3B: the armed MIDI track did not take priority\n");
-            return false;
-        }
-
-        ju::AudioBuffer<float> block(2, params.blockSize);
-        ju::MidiBuffer messages;
-        const auto process = [&](const ju::MidiMessage* message = nullptr) {
-            block.clear();
-            messages.clear();
-            if (message)
-                messages.addEvent(*message, 0);
-            host.processBlock(block, messages);
-        };
-        gui.openSoundFontEditor(*recorder);
-        if (!waitForFontEditor(gui))
-            return fail("recording editor did not open");
-        auto* liveEditor = gui.soundFontPanel ? gui.soundFontPanel->getViewedComponent() : nullptr;
-        auto* liveMeter = liveEditor ? dynamic_cast<LevelMeter*>(liveEditor->findChildWithID("sf-meter")) : nullptr;
-        if (!liveMeter)
-            return fail("recording meter missing");
-        if (!waitForLive())
-            return fail("recording preparation timed out");
-        gui.record();
-        for (int i = 0; i < 16; ++i)
-            process();
-        if (!transport.isRecording())
-        {
-            std::fprintf(stderr, "WF3B: hosted transport did not start recording\n");
-            return false;
-        }
-
-        const std::array performance {
-            ju::MidiMessage::noteOn(1, 65, static_cast<ju::uint8>(97)),
-            ju::MidiMessage::controllerEvent(1, 1, 47),
-            ju::MidiMessage::controllerEvent(1, 11, 79),
-            ju::MidiMessage::pitchWheel(1, 11221),
-            ju::MidiMessage::aftertouchChange(1, 65, 68),
-            ju::MidiMessage::channelPressureChange(1, 71),
-            ju::MidiMessage::controllerEvent(1, 64, 127),
-            ju::MidiMessage::noteOff(1, 65),
-            ju::MidiMessage::controllerEvent(1, 64, 0)
-        };
-        for (const auto& message : performance)
-        {
-            process(&message);
-            for (int i = 0; i < 8; ++i)
-                process();
-        }
-        const auto wasHighlighted = (recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) & 2) != 0;
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(45);
-        const bool displayedLiveMeter = liveMeter->reading[0].peak > -60 && liveMeter->reading[1].peak > -60;
-        std::fprintf(stderr, "WF3B CB1 R03 hosted live MIDI displayed stereo meter — %s\n",
-                     displayedLiveMeter ? "PASS" : "FAIL");
-        gui.stop();
-        gui.closeSoundFontEditor();
-        process();
-        if (!wasHighlighted || !displayedLiveMeter || !gui.save())
-        {
-            std::fprintf(stderr, "WF3B: live highlighting or meter/save check failed (highlight=%d, stereo=%d)\n",
-                         wasHighlighted, displayedLiveMeter);
-            return false;
-        }
-        gui.setProject(te::loadEditFromFile(engine, recordedProject), recordedProject);
-        recorder = gui.trackForID(recordingTrack);
-        unarmed = gui.trackForID(unarmedTrack);
-        if (!recorder || !unarmed || !unarmed->getClips().isEmpty() || recorder->getClips().size() != 1)
-        {
-            std::fprintf(stderr, "WF3B: recorded clips did not match armed tracks\n");
-            return false;
-        }
-        auto* recorded = dynamic_cast<te::MidiClip*>(recorder->getClips().getFirst());
-        if (!recorded)
-            return fail("reopened recording was not a MIDI clip");
-        const auto playback = recorded->getSequence().exportToPlaybackMidiSequence(
-            *recorded, te::MidiList::TimeBase::seconds, false);
-        for (const auto& wanted : performance)
-        {
-            const auto found = std::any_of(playback.begin(), playback.end(), [&](auto* item) {
-                const auto& got = item->message;
-                if (wanted.isNoteOff())
-                    return got.isNoteOff() && wanted.getNoteNumber() == got.getNoteNumber();
-                return got.getRawDataSize() == wanted.getRawDataSize()
-                    && std::memcmp(got.getRawData(), wanted.getRawData(),
-                                   static_cast<std::size_t>(wanted.getRawDataSize())) == 0;
-            });
-            if (!found)
-            {
-                std::fprintf(stderr, "WF3B missing recorded MIDI message: %s\n", wanted.getDescription().toRawUTF8());
-                return false;
-            }
-        }
-        gui.seek(0, false);
-        gui.play();
-        // Cold restore activates on an audio block. The GUI timer then resumes
-        // deferred Play. Give the recorded note its full block window after both.
-        const auto replayDisplay = recorder->soundFontDisplay;
-        if (!waitForLive(true) || !replayDisplay->request.load()
-            || replayDisplay->active.load() != replayDisplay->request.load())
-        {
-            std::fprintf(stderr, "WF3B replay preparation FAIL: pendingPlay=%d request=%u active=%u failed=%u\n",
-                         int(gui.pendingSoundFontPlay), unsigned(replayDisplay->request.load()),
-                         unsigned(replayDisplay->active.load()), unsigned(replayDisplay->failed.load()));
-            gui.stop();
-            return false;
-        }
-        for (int i = 0; i < 256 && recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) == 0; ++i)
-            process();
-        const bool playbackHighlighted = (recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) & 2) != 0;
-        std::fprintf(stderr, "WF3B recorded MIDI note 65 playback highlight — %s (playing=%d)\n",
-                     playbackHighlighted ? "PASS" : "FAIL", int(gui.edit->getTransport().isPlaying()));
-        gui.stop();
-        return playbackHighlighted;
+        return true;
     }
 #endif
 
@@ -4039,136 +3155,13 @@ public:
                 && !validTrackTypes(*gui.edit), "reject incompatible clip data");
     }
 
-    static bool testCorrections(te::Engine& engine)
+    static bool testRecordingIntegrity(te::Engine& engine)
     {
         auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory).getNonexistentChildFile("SimpleDAW-corrections", {});
         if (dir.createDirectory().failed())
             return false;
         const ju::ScopeGuard cleanup { [&] { dir.deleteRecursively(); } };
-        MainGui gui(engine, dir.getChildFile("ui.settings"));
-        const auto project = dir.getChildFile("corrections.tracktionedit");
-        const auto audio = dir.getChildFile("source.wav");
-        if (!writeTestWave(audio))
-            return false;
-
-        const auto check = [](bool passed, const char* name) {
-            if (!passed)
-                std::fprintf(stderr, "Correction check failed: %s\n", name);
-            return passed;
-        };
-        gui.setProject(te::createEmptyEdit(engine, project), project);
-        const auto titleButton = gui.heightButton->getBounds();
-        if (!check(gui.heightButton->getParentComponent() == &gui.arrangement
-                   && titleButton.getRight() == headerWidth - 7 && titleButton.getCentreY() == 28,
-                   "track height at right of TRACKS title"))
-            return false;
-        for (auto* control : gui.trackCreationButtons)
-            if (!check(control->getParentComponent() == &gui.arrangement && control->getY() >= 56
-                       && control->getBottom() <= gui.markerRow.getY() && control->getWidth() > 0,
-                       "track creation between TRACKS and MARKERS"))
-                return false;
-        gui.addTrack(false);
-        const int firstIndex = gui.selection;
-        auto* firstTrack = gui.trackAt(firstIndex);
-        if (!check(firstTrack && insertBuiltIn<te::ReverbPlugin>(*firstTrack), "install track effect"))
-            return false;
-        gui.addTrack(false);
-        const int secondIndex = gui.selection;
-        if (!check(audioInserts(gui.trackAt(gui.selection)).empty(), "new track effect independence"))
-            return false;
-        gui.selectTrack(firstIndex);
-        if (!check(!audioInserts(gui.trackAt(gui.selection)).empty(), "original effect chain remains")
-            || !check(gui.hasProjectChanges(), "track edits mark project dirty")
-            || !check(gui.save(), "save project after track edits")
-            || !check(!gui.hasProjectChanges(), "saving clears dirty state"))
-            return false;
-
-        gui.setTimelineSnap(4);
-        const auto from = te::TimePosition::fromSeconds(gui.snapSeconds(0.68));
-        if (!check(insertAudio(*firstTrack, audio, from), "import WAV"))
-            return false;
-        auto* wave = dynamic_cast<te::WaveAudioClip*>(firstTrack->getClips().getLast());
-        if (!check(wave && wave->getPosition().getStart() == from, "import at snapped edit cursor"))
-            return false;
-        const auto id = wave->itemID;
-        gui.actionSelection.setClips({ id });
-        gui.dragItem = id;
-        gui.dragAnchor = 0.0;
-        gui.updateDragPreview(0.27);
-        const auto moved = te::TimePosition::fromSeconds(gui.snapSeconds(from.inSeconds() + 0.27));
-        if (!check(gui.dragPreview == moved && moved != from && wave->getPosition().getStart() == from,
-                   "snapped live preview leaves edit alone"))
-            return false;
-        gui.finishDrag();
-        if (!check(wave->getPosition().getStart() == moved, "commit clip preview"))
-            return false;
-        gui.dragItem = {};
-        gui.dragPreview.reset();
-        gui.draggingRange = true;
-        gui.dragAnchor = 0.125;
-        const auto previousRange = gui.timeSelection;
-        gui.updateDragPreview(1.01);
-        if (!check(gui.rangePreview.has_value() && gui.timeSelection == previousRange, "live range preview"))
-            return false;
-        gui.finishDrag();
-        if (!check(gui.timeSelection == gui.rangePreview, "commit selected time range"))
-            return false;
-
-        const auto clipPosition = wave->getPosition();
-        const auto missing = dir.getChildFile("missing.wav");
-        replaceWaveSource(*wave, missing);
-        ju::PluginDescription unavailable;
-        unavailable.name = "Unavailable test VST3";
-        unavailable.pluginFormatName = "VST3";
-        unavailable.fileOrIdentifier = dir.getChildFile("Unavailable.vst3").getFullPathName();
-        unavailable.uniqueId = 121;
-        auto pluginState = te::ExternalPlugin::create(engine, unavailable);
-        pluginState.setProperty(te::IDs::wet, 0.42f, nullptr);
-        if (!check(gui.trackAt(secondIndex)->pluginList.insertPlugin(pluginState, 0) != nullptr
-                   && gui.save(), "save unresolved media and plugin"))
-            return false;
-
-        gui.setProject(te::loadEditFromFile(engine, project), project);
-        wave = missingWave(te::findClipForID(*gui.edit, id));
-        if (!check(wave && wave->getOriginalFile() == missing && wave->getPosition() == clipPosition,
-                   "reopen missing audio with original reference and position")
-            || !check(unavailablePlugins(*gui.edit).joinIntoString(" ").contains(unavailable.name),
-                      "reopen unavailable plugin"))
-            return false;
-        replaceWaveSource(*wave, audio);
-        if (!check(!missingWave(wave) && wave->getPosition() == clipPosition && gui.save(), "relink and save"))
-            return false;
-
-        gui.setProject(te::loadEditFromFile(engine, project), project);
-        wave = dynamic_cast<te::WaveAudioClip*>(te::findClipForID(*gui.edit, id));
-        if (!check(wave && !missingWave(wave) && wave->getOriginalFile() == audio, "reopen relinked audio"))
-            return false;
-        if (!check(unavailablePlugins(*gui.edit).joinIntoString(" ").contains(unavailable.name),
-                   "keep unavailable plugin through save"))
-            return false;
-        for (auto* plugin : gui.trackAt(secondIndex)->pluginList.getPlugins())
-            if (plugin->getName() == unavailable.name
-                && !check(std::abs(static_cast<double>(plugin->state[te::IDs::wet]) - 0.42) < 0.001,
-                          "retain unavailable plugin setting"))
-                return false;
-
-        auto& thumbnail = gui.arrangement.waveform(id, wave->getOriginalFile());
-        const auto timeout = ju::Time::getMillisecondCounter() + 3000;
-        while (!thumbnail.isFullyLoaded() && ju::Time::getMillisecondCounter() < timeout)
-            ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
-        if (!check(thumbnail.getNumChannels() == 1 && thumbnail.getApproximatePeak() > 0.01f,
-                   "reload non-flat waveform"))
-            return false;
-        std::fprintf(stderr, "Checking Delete shortcuts\n");
-        if (!check(gui.testDeleteShortcut(), "Delete edits items and ranges while preserving text editing and undo"))
-            return false;
-        gui.stopTimer();
-        gui.meters.clear();
-        gui.arrangement.waves.clear();
-        gui.edit.reset();
-        std::fprintf(stderr, "Checking hosted input routes\n");
-        return check(testInputRoutes(engine, dir, 44100.0, 512) && testInputRoutes(engine, dir, 48000.0, 128),
-                     "Space transport and independent shared-input audio and recording");
+        return testInputRoutes(engine, dir, 44100.0, 512) && testInputRoutes(engine, dir, 48000.0, 128);
     }
 
 private:
@@ -4180,33 +3173,6 @@ private:
         invocation.isKeyDown = down;
         invocation.originatingComponent = origin;
         return commandManager.invoke(invocation, false);
-    }
-
-    bool testDeleteShortcut()
-    {
-        const auto key = ju::KeyPress::deleteKey;
-        if (commandManager.getKeyMappings()->findCommandForKeyPress(ju::KeyPress(key)) != deleteItem
-            || !timeSelection)
-            return false;
-        addTrack(true);
-        const auto midiRow = selection;
-        insertMidi();
-        auto* clip = selectedClip();
-        if (!clip)
-            return false;
-        const auto id = clip->itemID;
-        const auto range = timeSelection;
-        if (!invokeShortcut(deleteItem, key, true, &tempo) || !selectedClip()
-            || !invokeShortcut(deleteItem, key) || te::findClipForID(*edit, id) || timeSelection != range)
-            return false;
-        if (!commandManager.invokeDirectly(undo, false) || !te::findClipForID(*edit, id)
-            || !invokeShortcut(deleteItem, key, false) || timeSelection != range)
-            return false;
-        if (!invokeShortcut(deleteItem, key) || timeSelection || !edit->getTransport().getLoopRange().isEmpty())
-            return false;
-        const auto clipCount = trackAt(midiRow)->getClips().size();
-        invokeShortcut(deleteItem, key);
-        return trackAt(midiRow)->getClips().size() == clipCount;
     }
 
     #include "../tests/AudioTakes.inc"

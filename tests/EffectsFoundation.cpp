@@ -1603,45 +1603,6 @@ bool runWf5c5ModulationTest(te::Engine& engine)
     }
 #endif
 
-    for (int tracks : { 8, 16, 24 })
-    {
-        std::vector<std::array<te::Plugin::Ptr, 2>> chains(static_cast<size_t>(tracks));
-        for (int i = 0; i < tracks; ++i)
-        {
-            forEachType([&]<typename Effect> {
-                if (effects[static_cast<size_t>(i) % effects.size()] == Effect::effectKind)
-                    chains[static_cast<size_t>(i)][0] = edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
-                        te::PluginManager::createBuiltInPluginDescription<Effect>());
-            });
-            if (i % 4 == 0)
-                chains[static_cast<size_t>(i)][1] = edit->getPluginCache().createNewPlugin(americanClean::BritishPlexi::xmlTypeName,
-                    te::PluginManager::createBuiltInPluginDescription<americanClean::BritishPlexi>());
-            else
-                chains[static_cast<size_t>(i)][1] = edit->getPluginCache().createNewPlugin(batch2::Equaliser::xmlTypeName,
-                    te::PluginManager::createBuiltInPluginDescription<batch2::Equaliser>());
-        }
-        for (auto& chain : chains)
-            for (auto& plugin : chain)
-                plugin->baseClassInitialise({ {}, rate, frames });
-        std::array<double, 256> times {};
-        for (auto& time : times)
-        {
-            const auto start = std::chrono::steady_clock::now();
-            for (auto& chain : chains)
-            {
-                for (int ch = 0; ch < 2; ++ch)
-                    work.copyFrom(ch, 0, material, ch, 0, frames);
-                for (auto& plugin : chain)
-                    plugin->applyToBuffer({ &work, layout, 0, frames, nullptr, 0, {}, true, false, false, false });
-            }
-            time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        }
-        for (auto& chain : chains)
-            for (auto& plugin : chain)
-                plugin->baseClassDeinitialise();
-        std::sort(times.begin(), times.end());
-        std::fprintf(stderr, "WF5C5 TIME %d P95 %.3f ms P99 %.3f ms max %.3f ms\n", tracks, times[243], times[253], times.back());
-    }
     return true;
 }
 

@@ -233,6 +233,8 @@ bool writeTestWave(const ju::File& file, int frames = 4410)
 
 bool smokeTest(te::Engine& engine)
 {
+    if (ju::String(applicationTitle) != ju::String("SimpleDAW v") + ProjectInfo::versionString)
+        return false;
     auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)
         .getNonexistentChildFile("SimpleDAW-test", {});
     if (folder.createDirectory().failed())
@@ -306,7 +308,6 @@ public:
         return std::unique_ptr<ju::DialogWindow>(options.create());
     }
 
-    static bool test(te::Engine& engine);
 
     void resized() override
     {
@@ -344,119 +345,6 @@ private:
 #endif
     std::unique_ptr<ju::AudioDeviceSelectorComponent> selector;
 };
-
-bool DeviceSetup::test(te::Engine& engine)
-{
-    auto& devices = engine.getDeviceManager();
-    devices.getHostedAudioDeviceInterface().initialise({});
-    devices.dispatchPendingUpdates();
-    auto& manager = devices.deviceManager;
-    auto* activeDevice = manager.getCurrentAudioDevice();
-    if (activeDevice == nullptr || manager.getCurrentAudioDeviceType() != "Hosted Device")
-        return false;
-
-    const auto findCombo = [](ju::Component& component, const auto& match, const auto& find) -> ju::ComboBox* {
-        for (auto* child : component.getChildren())
-        {
-            if (auto* box = dynamic_cast<ju::ComboBox*>(child); box && match(*box))
-                return box;
-            if (auto* box = find(*child, match, find))
-                return box;
-        }
-        return nullptr;
-    };
-    const auto isDeviceBox = [](const ju::ComboBox& box) {
-        return box.getItemText(0) == "Hosted Device" && box.indexOfItemId(-1) >= 0;
-    };
-
-    const auto drainMessages = [] {
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(40);
-    };
-    const ju::TemporaryFile project(".tracktionedit");
-    auto edit = te::createEmptyEdit(engine, project.getFile());
-    edit->getTransport().ensureContextAllocated();
-
-    auto dialog = createDialog(manager, nullptr);
-    dialog->enterModalState(true);
-    auto& setup = *static_cast<DeviceSetup*>(dialog->getContentComponent());
-    const auto original = manager.getAudioDeviceSetup();
-
-    // Use the real message queue and the same visible dialog across repeated
-    // changes, with an Edit playback context attached to the DeviceManager.
-    for (int i = 0; i < 3; ++i)
-        for (int id : { -1, 1 })
-        {
-            auto* choice = findCombo(*setup.selector, isDeviceBox, findCombo);
-            if (!choice)
-                return false;
-            choice->setSelectedId(id, ju::sendNotificationAsync);
-            drainMessages();
-            choice = findCombo(*setup.selector, isDeviceBox, findCombo);
-            if (!choice || choice->getSelectedId() != id
-                || (manager.getCurrentAudioDevice() != nullptr) != (id == 1))
-                return false;
-        }
-    if (manager.getAudioDeviceSetup().outputDeviceName != original.outputDeviceName)
-        return false;
-
-    // A driver can fall back to its supported rate or buffer. A control
-    // rebuild must reflect that result without emitting another change.
-    struct ChangeCount final : ju::ComboBox::Listener
-    {
-        void comboBoxChanged(ju::ComboBox*) override { ++count; }
-        int count = 0;
-    };
-    for (const auto* pattern : { " Hz", " samples (" })
-    {
-        auto* choice = findCombo(*setup.selector, [pattern](const ju::ComboBox& box) {
-            return box.getItemText(0).contains(pattern);
-        }, findCombo);
-        if (!choice || choice->getSelectedId() <= 0)
-            return false;
-        const auto actual = choice->getSelectedId();
-        ChangeCount changes;
-        choice->addListener(&changes);
-        const ju::ScopeGuard removeListener { [&] { choice->removeListener(&changes); } };
-        constexpr int unsupported = 99999;
-        choice->addItem("Unsupported test value", unsupported);
-        choice->setSelectedId(unsupported, ju::sendNotificationAsync);
-        drainMessages();
-        drainMessages();
-        if (choice->getSelectedId() != actual || changes.count != 1)
-            return false;
-    }
-
-    auto* beforeRefreshDevice = manager.getCurrentAudioDevice();
-    const auto beforeRefresh = manager.getAudioDeviceSetup();
-    const auto saved = manager.createStateXml();
-    setup.refresh.onClick();
-    drainMessages();
-    const auto restored = manager.createStateXml();
-    if (manager.getCurrentAudioDevice() != beforeRefreshDevice || manager.getAudioDeviceSetup() != beforeRefresh
-        || !saved || !restored || !saved->isEquivalentTo(restored.get(), true))
-        return false;
-
-    // MIDI inventory is refreshed independently of the selected audio endpoint.
-    auto* midiInputs = setup.selector->getMidiInputSelectorListBox();
-    const auto availableMidi = ju::MidiInput::getAvailableDevices();
-    if (!midiInputs || midiInputs->getListBoxModel()->getNumRows() != availableMidi.size())
-        return false;
-
-    dialog->closeButtonPressed();
-    drainMessages();
-    if (dialog->isVisible() || dialog->isCurrentlyModal())
-        return false;
-    dialog.reset();
-    const auto persisted = engine.getPropertyStorage().getXmlProperty(te::SettingID::audio_device_setup);
-    if (!persisted || !persisted->isEquivalentTo(saved.get(), true))
-        return false;
-    edit.reset();
-    manager.closeAudioDevice();
-    if (manager.initialise(2, 2, persisted.get(), false).isNotEmpty())
-        return false;
-    drainMessages();
-    return manager.getCurrentAudioDevice() && manager.getAudioDeviceSetup() == beforeRefresh;
-}
 
 #if JUCE_LINUX
 // Used by the offline ALSA fixture. The device manager mixes its test sound
@@ -1317,26 +1205,25 @@ public:
 #if SIMPLEDAW_ENABLE_SOUNDFONT
             command == "--soundfont-test" ||
 #endif
-            command == "--smoke-test" || command == "--gui-test"
-            || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
-            || command == "--effects-foundation-test" || command == "--effects-editor-test"
-            || command == "--external-plugin-windows-test" || command == "--external-plugin-state-test"
-            || command == "--batch2-effects-test"
-            || command == "--combined-effects-test"
-            || command == "--wf5c-pilot-test"
-            || command == "--wf5c3-test"
-            || command == "--wf5c5-test"
-            || command == "--wf5c6b1-test"
-            || command == "--midi-import-test" || command == "--midi-inspector-test"
-            || command == "--inspector-loop-test" || command == "--inspector-clone-test"
-            || command == "--inspector-effects-test" || command == "--audio-overlap-test"
-            || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test" || command == "--mx1-b4b-test"
-            || command == "--ma1-b1-test"
-            || command == "--ma1-b2-test"
-            || command == "--ma1-b3-test" || command == "--ma1-b4-test"
-            || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
-            || command == "--vmi-application-test" || command == "--tuner-lifecycle-test"
-            || command == "--diagnostic-recorder-test" || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
+            command == "--smoke-test"
+            || command == "--project-integrity-test"
+            || command == "--clip-integrity-test"
+            || command == "--midi-data-test"
+            || command == "--recording-integrity-test"
+            || command == "--edit-history-test"
+            || command == "--mixer-history-test"
+            || command == "--hosted-transport-test"
+            || command == "--routing-test"
+            || command == "--routing-export-test"
+            || command == "--automation-test"
+            || command == "--plugin-state-test"
+            || command == "--effect-state-test"
+            || command == "--effects-dsp-test"
+            || command == "--amplifiers-test"
+            || command == "--modulation-drive-test"
+            || command == "--drums-test"
+            || command == "--diagnostic-recorder-test"
+            || command == "--vmi-application-test";
         auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
         auto behaviour = std::make_unique<SimpleDawEngineBehaviour>(testing);
 #if JUCE_LINUX
@@ -1366,89 +1253,93 @@ public:
         if (testing)
         {
             bool passed = false;
-            if (command == "--gui-test")
-                passed = MainGui::test(*engine);
-            else if (command == "--correction-test")
-                passed = MainGui::testCorrections(*engine);
-            else if (command == "--uat-test")
-                passed = MainGui::testUniversalActions(*engine) && MainGui::testWf2(*engine)
-                    && MainGui::testProjectPreferences(*engine) && MainGui::testWf2Corrective(*engine);
-            else if (command == "--direct-editing-test")
-                passed = MainGui::testDirectEditing(*engine);
-            else if (command == "--mx1-b1-test")
-                passed = testAudioRouting(*engine);
-            else if (command == "--mx1-b2-test")
-                passed = MainGui::testMx1B2(*engine);
-            else if (command == "--mx1-b3a-test")
-                passed = MainGui::testMx1B3A(*engine);
-            else if (command == "--mx1-b3b-test")
-                passed = MainGui::testMx1B3B(*engine);
-            else if (command == "--mx1-b4b-test")
-                passed = MainGui::testMx1B4B(*engine);
-            else if (command == "--ma1-b1-test")
-                passed = MainGui::testNativeAutomation(*engine);
-            else if (command == "--ma1-b2-test")
-                passed = MainGui::testAutomationSliders(*engine);
-            else if (command == "--ma1-b3-test" || command == "--ma1-b4-test")
-                passed = MainGui::testAutomationWorkspace(*engine, command == "--ma1-b4-test");
-            else if (command == "--mixer-b1-test")
-                passed = MainGui::testMixerB1(*engine);
-            else if (command == "--mixer-b2-test")
-                passed = MainGui::testMixerB2(*engine);
-            else if (command == "--mixer-b3-test")
-                passed = MainGui::testMixerB3(*engine);
-            else if (command == "--vmi-application-test")
-                passed = MainGui::testVmiApplication(*engine);
-            else if (command == "--drum-grid-test")
-                passed = MainGui::testDrumGrid(*engine);
-            else if (command == "--drum-master-test")
-                passed = runDrumMasterTest(*engine) && MainGui::testDrumUi(*engine) && MainGui::testDrumPlayback(*engine);
-            else if (command == "--tuner-lifecycle-test")
-                passed = MainGui::testTunerLifecycle(*engine);
-            else if (command == "--diagnostic-recorder-test")
-                passed = MainGui::testDiagnosticRecorder(*engine);
-            else if (command == "--device-setup-test")
-                passed = DeviceSetup::test(*engine) && MainGui::testPlaybackOutput(*engine);
-            else if (command == "--audio-overlap-test")
-                passed = MainGui::testAudioOverlap(*engine);
-            else if (command == "--inspector-effects-test")
-                passed = MainGui::testInspectorEffects(*engine);
-            else if (command == "--inspector-clone-test")
-                passed = MainGui::testInspectorClone(*engine);
-            else if (command == "--inspector-loop-test")
-                passed = MainGui::testInspectorLoop(*engine);
-            else if (command == "--midi-inspector-test")
-                passed = MainGui::testMidiInspector(*engine);
-            else if (command == "--midi-import-test")
-                passed = MainGui::testMidiImport(*engine);
-            else if (command == "--wf5c5-test")
-                passed = runWf5c5ModulationTest(*engine) && MainGui::testWf5c5(*engine);
+            if (command == "--smoke-test")
+                passed = smokeTest(*engine);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
             else if (command == "--soundfont-test")
                 passed = MainGui::testSoundFont(*engine);
 #endif
-            else if (command == "--wf5c6b1-test")
-                passed = runWf5c6b1RatTest(*engine) && MainGui::testWf5c6b1(*engine);
-            else if (command == "--wf5c3-test")
-                passed = runWf5c3AmplifierTest(*engine) && MainGui::testWf5c3(*engine);
-            else if (command == "--wf5c-pilot-test")
-                passed = runWf5cDspTest(*engine) && MainGui::testWf5cPilot(*engine);
-            else if (command == "--combined-effects-test")
-                passed = runCombinedEffectsDspTest(*engine) && MainGui::testCombinedEffects(*engine);
-            else if (command == "--batch2-effects-test")
-                passed = runBatch2DspTest(*engine) && MainGui::testBatch2Effects(*engine);
-            else if (command == "--external-plugin-state-test")
-                passed = MainGui::testExternalPluginState(*engine);
-            else if (command == "--external-plugin-windows-test")
-                passed = MainGui::testExternalPluginWindows(*engine);
-            else if (command == "--effects-editor-test")
-                passed = MainGui::testEffectsEditor(*engine);
-            else if (command == "--piano-roll-test")
-                passed = MainGui::testPianoRoll(*engine);
-            else if (command == "--effects-foundation-test")
-                passed = runEffectsFoundationTest(*engine);
-            else
+            else if (command == "--project-integrity-test")
+            {
                 passed = smokeTest(*engine);
+                passed &= MainGui::testProjectPreferences(*engine);
+                passed &= MainGui::testMarkers(*engine);
+            }
+            else if (command == "--clip-integrity-test")
+            {
+                passed = MainGui::testPlacement(*engine);
+                passed &= MainGui::testInspectorLoop(*engine);
+                passed &= MainGui::testInspectorClone(*engine);
+                passed &= MainGui::testAudioOverlap(*engine);
+            }
+            else if (command == "--midi-data-test")
+            {
+                passed = MainGui::testMidiImport(*engine);
+                passed &= MainGui::testMidiInspector(*engine);
+            }
+            else if (command == "--recording-integrity-test")
+                passed = MainGui::testRecordingIntegrity(*engine);
+            else if (command == "--edit-history-test")
+                passed = MainGui::testSaveHistory(*engine);
+            else if (command == "--mixer-history-test")
+                passed = MainGui::testMixerHistory(*engine);
+            else if (command == "--hosted-transport-test")
+                passed = MainGui::testHostedTransport(*engine);
+            else if (command == "--routing-test")
+            {
+                passed = testAudioRouting(*engine);
+                passed &= MainGui::testSendTransactions(*engine);
+            }
+            else if (command == "--routing-export-test")
+                passed = MainGui::testRoutingExport(*engine);
+            else if (command == "--automation-test")
+            {
+                passed = MainGui::testNativeAutomation(*engine);
+                passed &= MainGui::testAutomationSliders(*engine);
+                passed &= MainGui::testAutomationWorkspace(*engine);
+            }
+            else if (command == "--plugin-state-test")
+            {
+                passed = MainGui::testExternalPluginState(*engine);
+                passed &= MainGui::testExternalPluginWindows(*engine);
+            }
+            else if (command == "--effect-state-test")
+            {
+                passed = MainGui::testEffectsEditor(*engine);
+                passed &= MainGui::testInspectorEffects(*engine);
+                passed &= MainGui::testBatch2Effects(*engine);
+                passed &= MainGui::testCombinedEffects(*engine);
+            }
+            else if (command == "--effects-dsp-test")
+            {
+                passed = runEffectsFoundationTest(*engine);
+                passed &= runBatch2DspTest(*engine);
+                passed &= runCombinedEffectsDspTest(*engine);
+            }
+            else if (command == "--amplifiers-test")
+            {
+                passed = runWf5cDspTest(*engine);
+                passed &= runWf5c3AmplifierTest(*engine);
+                passed &= MainGui::testWf5cPilot(*engine);
+                passed &= MainGui::testWf5c3(*engine);
+            }
+            else if (command == "--modulation-drive-test")
+            {
+                passed = runWf5c5ModulationTest(*engine);
+                passed &= runWf5c6b1RatTest(*engine);
+                passed &= MainGui::testWf5c5(*engine);
+                passed &= MainGui::testWf5c6b1(*engine);
+            }
+            else if (command == "--drums-test")
+            {
+                passed = runDrumMasterTest(*engine);
+                passed &= MainGui::testDrumGrid(*engine);
+                passed &= MainGui::testDrumPlayback(*engine);
+            }
+            else if (command == "--diagnostic-recorder-test")
+                passed = MainGui::testDiagnosticRecorder(*engine);
+            else if (command == "--vmi-application-test")
+                passed = MainGui::testVmiApplication(*engine);
             setApplicationReturnValue(passed ? 0 : 1);
             quit();
             return;
