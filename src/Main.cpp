@@ -675,6 +675,16 @@ private:
     bool hasProjectChanges()
     {
         edit->getUndoManager().dispatchPendingMessages();
+        if (differsFromCheckpoint())
+            return true;
+
+        // Vendor edits can change only the processor's private state. Check at
+        // project close or replacement, outside the periodic title refresh.
+        for (auto* plugin : te::getAllPlugins(*edit, false))
+            if (auto* external = dynamic_cast<te::ExternalPlugin*>(plugin);
+                external && external->isVST3() && external->getAudioPluginInstance())
+                external->flushPluginStateToValueTree();
+
         return differsFromCheckpoint();
     }
 
@@ -1297,7 +1307,7 @@ public:
             command == "--smoke-test" || command == "--gui-test"
             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
-            || command == "--external-plugin-windows-test"
+            || command == "--external-plugin-windows-test" || command == "--external-plugin-state-test"
             || command == "--batch2-effects-test"
             || command == "--combined-effects-test"
             || command == "--wf5c-pilot-test"
@@ -1414,6 +1424,8 @@ public:
                 passed = runCombinedEffectsDspTest(*engine) && MainGui::testCombinedEffects(*engine);
             else if (command == "--batch2-effects-test")
                 passed = runBatch2DspTest(*engine) && MainGui::testBatch2Effects(*engine);
+            else if (command == "--external-plugin-state-test")
+                passed = MainGui::testExternalPluginState(*engine);
             else if (command == "--external-plugin-windows-test")
                 passed = MainGui::testExternalPluginWindows(*engine);
             else if (command == "--effects-editor-test")

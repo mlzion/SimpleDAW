@@ -1149,6 +1149,7 @@ public:
     #include "../tests/DrumGrid.inc"
     #include "../tests/TunerLifecycle.inc"
     #include "../tests/ExternalPluginWindows.inc"
+    #include "../tests/ExternalPluginState.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
     {
@@ -8259,17 +8260,6 @@ private:
             for (auto* plugin : effects)
                 if (ids.contains(plugin->itemID))
                     removing.emplace_back(plugin);
-            // Capture pending VST state before the removal transaction, so undo
-            // restores it even after Tracktion evicts the detached instance.
-            for (const auto& plugin : removing)
-                if (dynamic_cast<te::ExternalPlugin*>(plugin.get()))
-                {
-                    const EffectTiming flush(diagnostics, DiagnosticRecorder::effects, "Pending VST3 state flush");
-                    if (diagnostics.enabled(DiagnosticRecorder::effects))
-                        flush.detail = " plugin=" + plugin->getName() + " [VST3] destination="
-                            + (track ? track->getName() : ju::String("Master"));
-                    edit->flushPluginStateIfNeeded(*plugin);
-                }
             const EffectTiming removal(diagnostics, DiagnosticRecorder::effects, "Detach effect group");
             undo.beginNewTransaction("Remove effects");
             for (const auto& plugin : removing)
