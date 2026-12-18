@@ -2808,6 +2808,10 @@ public:
 
     static bool testSoundFont(te::Engine& engine)
     {
+        const auto fail = [](const char* reason) {
+            std::fprintf(stderr, "WF3B soundfont_application FAIL: %s\n", reason);
+            return false;
+        };
         const auto path = ju::SystemStats::getEnvironmentVariable("SIMPLEDAW_TEST_SF2", {});
         if (!ju::File::isAbsolutePath(path))
             return false;
@@ -2886,15 +2890,18 @@ public:
         };
         gui.openSoundFontEditor(*track);
         if (!gui.pendingFontEditor)
-            return false;
+            return fail("restored editor verification was not queued");
         // A closed editor must never reopen on late verification.
         gui.closeSoundFontEditor();
         if (gui.pendingFontEditor || gui.soundFontPanel)
-            return false;
+            return fail("close retained a pending editor or panel");
         gui.openSoundFontEditor(*track);
-        if (!waitForFontEditor(gui) || !verifiedOffGui->load() || !gui.soundFontPanel->getViewedComponent()
-            || gui.fontMetadata->stamp.file != relocated || gui.fontMetadata->presets.empty())
-            return false;
+        if (!waitForFontEditor(gui) || !gui.soundFontPanel->getViewedComponent())
+            return fail("relocated editor did not open");
+        if (!verifiedOffGui->load())
+            return fail("relocated library verification did not run off the GUI thread");
+        if (gui.fontMetadata->stamp.file != relocated || gui.fontMetadata->presets.empty())
+            return fail("relocated library path or preset metadata missing");
         gui.closeSoundFontEditor();
 
         const auto peak = [](const ju::File& file) {
@@ -2939,31 +2946,34 @@ public:
         gui.selectTrack(gui.visibleTracks().indexOf(track));
         auto& reuseTransport = gui.edit->getTransport();
         reuseTransport.ensureContextAllocated();
-        const auto waitForLive = [&] {
+        const auto waitForLive = [&](bool awaitPlayback = false) {
             ju::AudioBuffer<float> audio(2, params.blockSize);
             ju::MidiBuffer midi;
-            for (int retry = 0; retry < 2000 && gui.soundFontLoadsPending(); ++retry)
+            const auto pending = [&] {
+                return gui.soundFontLoadsPending() || (awaitPlayback && gui.pendingSoundFontPlay);
+            };
+            for (int retry = 0; retry < 2000 && pending(); ++retry)
             {
                 audio.clear();
                 midi.clear();
                 host.processBlock(audio, midi);
                 ju::MessageManager::getInstance()->runDispatchLoopUntil(2);
             }
-            return !gui.soundFontLoadsPending();
+            return !pending();
         };
         const auto display = track->soundFontDisplay;
         if (!waitForLive() || !display->request.load() || display->active.load() != display->request.load())
-            return false;
+            return fail("restored live patch did not activate");
         const auto loads = display->libraryLoads.load();
         const auto preparations = display->patchPreparations.load();
         const auto originalReuses = display->runtimeReuses.load();
         if (loads != 1 || preparations != 1)
-            return false;
+            return fail("cold restore expected one library load and one patch preparation");
         const auto restoredGeneration = display->request.load();
         gui.openSoundFontEditor(*track);
         if (!waitForFontEditor(gui) || display->request.load() != restoredGeneration
             || display->libraryLoads.load() != loads || display->patchPreparations.load() != preparations)
-            return false;
+            return fail("editor reopen failed or reloaded the live patch");
         gui.closeSoundFontEditor();
 
         gui.addTrack(false);
@@ -2984,14 +2994,14 @@ public:
         reuseTransport.ensureContextAllocated(true);
         if (display->libraryLoads.load() != loads || display->patchPreparations.load() != preparations
             || display->runtimeReuses.load() <= originalReuses)
-            return false;
+            return fail("effect history failed to reuse the prepared runtime");
 
         // Freeing the context releases its runtime. A new context loads once.
         reuseTransport.freePlaybackContext();
         reuseTransport.ensureContextAllocated();
         if (!waitForLive() || display->active.load() != display->request.load()
             || display->libraryLoads.load() != loads + 1 || display->patchPreparations.load() != preparations + 1)
-            return false;
+            return fail("recreated context did not activate exactly one fresh preparation");
         if (!testSoundFontCorrectiveEditor(gui, host, folder.getChildFile("corrective.tracktionedit")))
             return false;
         const auto recordedProject = folder.getChildFile("recorded.tracktionedit");
@@ -3056,11 +3066,13 @@ public:
         };
         gui.openSoundFontEditor(*recorder);
         if (!waitForFontEditor(gui))
-            return false;
+            return fail("recording editor did not open");
         auto* liveEditor = gui.soundFontPanel ? gui.soundFontPanel->getViewedComponent() : nullptr;
         auto* liveMeter = liveEditor ? dynamic_cast<LevelMeter*>(liveEditor->findChildWithID("sf-meter")) : nullptr;
-        if (!liveMeter || !waitForLive())
-            return false;
+        if (!liveMeter)
+            return fail("recording meter missing");
+        if (!waitForLive())
+            return fail("recording preparation timed out");
         gui.record();
         for (int i = 0; i < 16; ++i)
             process();
@@ -3111,7 +3123,7 @@ public:
         }
         auto* recorded = dynamic_cast<te::MidiClip*>(recorder->getClips().getFirst());
         if (!recorded)
-            return false;
+            return fail("reopened recording was not a MIDI clip");
         const auto playback = recorded->getSequence().exportToPlaybackMidiSequence(
             *recorded, te::MidiList::TimeBase::seconds, false);
         for (const auto& wanted : performance)
@@ -3132,9 +3144,23 @@ public:
         }
         gui.seek(0, false);
         gui.play();
+        // Cold restore activates on an audio block. The GUI timer then resumes
+        // deferred Play. Give the recorded note its full block window after both.
+        const auto replayDisplay = recorder->soundFontDisplay;
+        if (!waitForLive(true) || !replayDisplay->request.load()
+            || replayDisplay->active.load() != replayDisplay->request.load())
+        {
+            std::fprintf(stderr, "WF3B replay preparation FAIL: pendingPlay=%d request=%u active=%u failed=%u\n",
+                         int(gui.pendingSoundFontPlay), unsigned(replayDisplay->request.load()),
+                         unsigned(replayDisplay->active.load()), unsigned(replayDisplay->failed.load()));
+            gui.stop();
+            return false;
+        }
         for (int i = 0; i < 256 && recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) == 0; ++i)
             process();
         const bool playbackHighlighted = (recorder->soundFontDisplay->struck[1].load(std::memory_order_relaxed) & 2) != 0;
+        std::fprintf(stderr, "WF3B recorded MIDI note 65 playback highlight — %s (playing=%d)\n",
+                     playbackHighlighted ? "PASS" : "FAIL", int(gui.edit->getTransport().isPlaying()));
         gui.stop();
         return playbackHighlighted;
     }

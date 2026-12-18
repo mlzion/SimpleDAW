@@ -2,7 +2,13 @@
     {
         for (int retry = 0; retry < 2000 && gui.pendingFontEditor; ++retry)
             ju::MessageManager::getInstance()->runDispatchLoopUntil(2);
-        return !gui.pendingFontEditor && gui.soundFontPanel != nullptr;
+        if (gui.pendingFontEditor || !gui.soundFontPanel)
+        {
+            std::fprintf(stderr, "WF3B editor restore FAIL: pending=%d panel=%d\n",
+                         int(gui.pendingFontEditor != nullptr), int(gui.soundFontPanel != nullptr));
+            return false;
+        }
+        return true;
     }
 
     static bool testSoundFontCorrectiveEditor(MainGui& gui, te::HostedAudioDeviceInterface& host,
@@ -270,7 +276,7 @@
             render(1);
             pump(2);
         }
-        if (gui.soundFontLoadsPending())
+        if (!check(!gui.soundFontLoadsPending(), "live patches ready for loop playback"))
             return false;
         press(*meter, {8, 8}, true);
         gui.play();
