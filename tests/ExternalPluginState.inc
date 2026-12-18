@@ -6,10 +6,10 @@
         using Payload = std::array<uint8_t, 6>;
         struct Processor final : ju::AudioPluginInstance
         {
-            explicit Processor(const ju::PluginDescription& info)
+            Processor(const ju::PluginDescription& info, unsigned instanceNumber)
                 : AudioPluginInstance(BusesProperties().withInput("Input", ju::AudioChannelSet::stereo(), true)
                                                        .withOutput("Output", ju::AudioChannelSet::stereo(), true)),
-                  description(info) {}
+                  description(info), instanceNumber(instanceNumber) {}
 
             void fillInPluginDescription(ju::PluginDescription& result) const override { result = description; }
             const ju::String getName() const override { return description.name; }
@@ -30,11 +30,15 @@
             void setStateInformation(const void* data, int size) override
             {
                 if (size == static_cast<int>(payload.size()))
+                {
                     std::memcpy(payload.data(), data, payload.size());
+                    ++restoreCount;
+                }
             }
 
             ju::PluginDescription description;
             Payload payload {};
+            unsigned instanceNumber, restoreCount = 0;
         };
 
         const auto check = [](bool condition, const char* message) {
@@ -64,10 +68,11 @@
         manager.knownPluginList.addType(synth);
         manager.knownPluginList.addType(effect);
         const auto factory = manager.createPluginInstance;
+        unsigned nextInstance = 0;
         manager.createPluginInstance = [&](const auto& info, double rate, int blockSize, ju::String& error)
             -> std::unique_ptr<ju::AudioPluginInstance> {
             if (info.fileOrIdentifier == synth.fileOrIdentifier || info.fileOrIdentifier == effect.fileOrIdentifier)
-                return std::make_unique<Processor>(info);
+                return std::make_unique<Processor>(info, ++nextInstance);
             return factory(info, rate, blockSize, error);
         };
         const ju::ScopeGuard restoreFactory { [&] {
@@ -108,6 +113,8 @@
         if (!check(processor(original), "assign original VST3 instrument"))
             return false;
         const auto instrumentID = original->itemID;
+        const auto instrumentTree = original->state;
+        const auto originalInstance = processor(original)->instanceNumber;
         processor(original)->payload = firstState;
         auto insert = gui.loadBrowserPlugin(effect);
         auto added = insert ? track->pluginList.insertPlugin(insert->state, audioInsertIndex(*track)) : te::Plugin::Ptr{};
@@ -118,19 +125,54 @@
         insert = nullptr;
         added = nullptr;
 
+        // Let Tracktion finish the track and clip sorts queued by fixture setup.
+        // Cache retirement pumps messages and would otherwise run them mid-test.
+        auto* messages = ju::MessageManager::getInstance();
+        const auto setupDispatched = std::make_shared<bool>(false);
+        if (!check(ju::MessageManager::callAsync([setupDispatched] { *setupDispatched = true; }),
+                   "queue a marker after the fixture's pending setup"))
+            return false;
+        const auto setupDeadline = ju::Time::getMillisecondCounterHiRes() + 4000.0;
+        while (!*setupDispatched && ju::Time::getMillisecondCounterHiRes() < setupDeadline
+               && messages->runDispatchLoopUntil(20)) {}
+        if (!check(*setupDispatched, "dispatch the fixture's pending setup before testing history"))
+            return false;
+
         const auto retire = [&](te::EditItemID id) {
             auto& edit = *gui.edit;
             edit.getTransport().freePlaybackContext();
             const auto deadline = ju::Time::getMillisecondCounterHiRes() + 4000.0;
             while (edit.getPluginCache().getPluginFor(id) && ju::Time::getMillisecondCounterHiRes() < deadline)
-                ju::MessageManager::getInstance()->runDispatchLoopUntil(20);
+                messages->runDispatchLoopUntil(20);
             return edit.getPluginCache().getPluginFor(id) == nullptr;
         };
         auto& history = gui.edit->getUndoManager();
         gui.selectTrackInstrument(*track, InstrumentKind::fourOsc);
-        if (!check(instrumentKind(*track) == InstrumentKind::fourOsc && retire(instrumentID)
-                   && history.undo() && hasPayload(trackSynth(*track), firstState),
-                   "FA-01 Undo restores opaque state after external-to-native replacement and cache retirement"))
+        if (!check(instrumentKind(*track) == InstrumentKind::fourOsc && !instrumentTree.getParent().isValid(),
+                   "FA-01 replacement detaches the original instrument"))
+            return false;
+        ju::MemoryBlock captured;
+        if (!check(captured.fromBase64Encoding(instrumentTree[te::IDs::state].toString())
+                       && captured == ju::MemoryBlock(firstState.data(), firstState.size()),
+                   "FA-01 detached tree contains the exact opaque snapshot"))
+            return false;
+        if (!check(retire(instrumentID) && !gui.edit->getPluginCache().getPluginFor(instrumentTree),
+                   "FA-01 original instrument retires from the cache by ID and tree"))
+            return false;
+        if (!check(history.getUndoDescription() == "Select track instrument",
+                   "FA-01 instrument replacement is the next Undo transaction")
+            || !check(history.undo(), "FA-01 Undo replays the instrument replacement transaction"))
+            return false;
+        auto* restoredSynth = trackSynth(*track);
+        const auto* restoredProcessor = processor(restoredSynth);
+        if (!check(restoredSynth && restoredSynth->state == instrumentTree && restoredSynth->itemID == instrumentID,
+                   "FA-01 Undo reattaches the captured instrument tree"))
+            return false;
+        if (!check(restoredProcessor && restoredProcessor->instanceNumber != originalInstance
+                       && restoredProcessor->restoreCount != 0,
+                   "FA-01 Undo reconstructs the processor and calls setStateInformation"))
+            return false;
+        if (!check(hasPayload(restoredSynth, firstState), "FA-01 reconstructed processor has the exact opaque payload"))
             return false;
 
         processor(trackSynth(*track))->payload = secondState;
