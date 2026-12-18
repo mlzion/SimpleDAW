@@ -64,6 +64,7 @@ ju::String clipDisplayName(const ju::String& name)
 
 #include "PianoRoll.h"
 #include "DrumPattern.h"
+#include "ExternalPluginWindow.h"
 
 constexpr int maxTracks = 24;
 constexpr const char* applicationTitle = "SimpleDAW v" SIMPLEDAW_RELEASE_VERSION;
@@ -72,6 +73,15 @@ class SimpleDawUIBehaviour final : public te::UIBehaviour
 {
 public:
     inline static thread_local WorkMonitor* exportMonitor = nullptr;
+
+    std::unique_ptr<ju::Component> createPluginWindow(te::PluginWindowState& state) override
+    {
+        if (auto* window = dynamic_cast<te::Plugin::WindowState*>(&state))
+            if (auto* plugin = dynamic_cast<te::ExternalPlugin*>(&window->plugin); plugin && plugin->isVST3())
+                if (auto* processor = plugin->getWrappedAudioProcessor())
+                    return ExternalPluginWindow::create(*window, *processor);
+        return {};
+    }
 
     void runTaskWithProgressBar(te::ThreadPoolJobWithProgress& job) override
     {
@@ -1287,6 +1297,7 @@ public:
             command == "--smoke-test" || command == "--gui-test"
             || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
             || command == "--effects-foundation-test" || command == "--effects-editor-test"
+            || command == "--external-plugin-windows-test"
             || command == "--batch2-effects-test"
             || command == "--combined-effects-test"
             || command == "--wf5c-pilot-test"
@@ -1403,6 +1414,8 @@ public:
                 passed = runCombinedEffectsDspTest(*engine) && MainGui::testCombinedEffects(*engine);
             else if (command == "--batch2-effects-test")
                 passed = runBatch2DspTest(*engine) && MainGui::testBatch2Effects(*engine);
+            else if (command == "--external-plugin-windows-test")
+                passed = MainGui::testExternalPluginWindows(*engine);
             else if (command == "--effects-editor-test")
                 passed = MainGui::testEffectsEditor(*engine);
             else if (command == "--piano-roll-test")

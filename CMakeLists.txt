@@ -183,6 +183,7 @@ if(BUILD_TESTING)
     add_test(NAME inspector_effects COMMAND SimpleDAW --inspector-effects-test)
     add_test(NAME audio_overlap COMMAND SimpleDAW --audio-overlap-test)
     add_test(NAME effects_editor COMMAND SimpleDAW --effects-editor-test)
+    add_test(NAME external_plugin_windows COMMAND SimpleDAW --external-plugin-windows-test)
     add_test(NAME batch2_effects COMMAND SimpleDAW --batch2-effects-test)
     add_test(NAME combined_effects COMMAND SimpleDAW --combined-effects-test)
     add_test(NAME wf5c_pilot COMMAND SimpleDAW --wf5c-pilot-test)
@@ -207,7 +208,7 @@ if(BUILD_TESTING)
     add_test(NAME mixer_b3 COMMAND SimpleDAW --mixer-b3-test)
     add_test(NAME piano_roll COMMAND SimpleDAW --piano-roll-test)
     set_tests_properties(project_round_trip main_gui gui_corrections universal_actions direct_editing
-        effects_foundation effects_editor midi_import midi_inspector inspector_loop inspector_clone
+        effects_foundation effects_editor external_plugin_windows midi_import midi_inspector inspector_loop inspector_clone
         inspector_effects audio_overlap device_setup diagnostic_recorder drum_master drum_grid piano_roll ma1_b1 ma1_b2 ma1_b3 ma1_b4
         mixer_b1 mixer_b2 mixer_b3 mx1_b1 mx1_b2 mx1_b3a mx1_b3b mx1_b4b
         vmi_application PROPERTIES TIMEOUT 60)

@@ -491,8 +491,8 @@ public:
                 }
 #endif
                 if (instrumentKind(*track) == InstrumentKind::external)
-                    if (auto* synth = trackSynth(*track))
-                        synth->showWindowExplicitly();
+                    if (auto* synth = dynamic_cast<te::ExternalPlugin*>(trackSynth(*track)))
+                        openExternalPluginEditor(*synth);
             }
         };
         drumEditor.addChildComponent(drumPopup);
@@ -854,6 +854,9 @@ public:
     bool openEffectsEditor(te::EditItemID trackID, te::EditItemID pluginID)
     {
         const DiagnosticRecorder::Scope timing(diagnostics, DiagnosticRecorder::effects, "Open or refresh effect editor");
+        if (auto* plugin = dynamic_cast<te::ExternalPlugin*>(effectsEditor.resolve({ trackID, pluginID }).second))
+            return openExternalPluginEditor(*plugin);
+
         const auto outgoing = effectsSnapshot();
         const bool sameTarget = effectsEditor.target && effectsEditor.target->track == trackID
             && effectsEditor.target->plugin == pluginID;
@@ -1145,6 +1148,7 @@ public:
     #include "../tests/Mx1B4B.inc"
     #include "../tests/DrumGrid.inc"
     #include "../tests/TunerLifecycle.inc"
+    #include "../tests/ExternalPluginWindows.inc"
     #include "../tests/DrumPlayback.inc"
     static bool testPlaybackOutput(te::Engine& engine)
     {
@@ -7652,6 +7656,18 @@ private:
         if (auto* synth = trackSynth(track))
             return dynamic_cast<te::FourOscPlugin*>(synth) ? InstrumentKind::fourOsc : InstrumentKind::external;
         return InstrumentKind::none;
+    }
+
+    bool openExternalPluginEditor(te::ExternalPlugin& plugin)
+    {
+        if (plugin.isVST3())
+        {
+            plugin.showWindowExplicitly();
+            if (plugin.windowState->isWindowShowing())
+                return true;
+        }
+        report("Original editor is unavailable for " + plugin.getName());
+        return false;
     }
 
     #include "BrowserWorkspace.inc"
