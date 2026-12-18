@@ -20,6 +20,12 @@ if(NOT graph_text MATCHES "#include \"SoundFontLibrary.h\"")
     endif()
 endif()
 simpledaw_patch_midi("${soundfont_graph}" [=[
+#include "SoundFontLibrary.h"
+#include <thread>]=] [=[
+#include "SoundFontLibrary.h"
+#include <mutex>
+#include <thread>]=])
+simpledaw_patch_midi("${soundfont_graph}" [=[
 std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at, const CreateNodeParams& params)
 {
     CRASH_TRACER]=] [=[
@@ -74,7 +80,9 @@ simpledaw_patch_midi("${soundfont_graph}" [=[
 #endif
     auto params = originalParams;
     auto& playHeadState = params.processState.playHeadState;]=])
-simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
+file(READ "${tracktion_SOURCE_DIR}/modules/tracktion_engine/model/tracks/tracktion_AudioTrack.h" soundfont_track_header)
+if(NOT soundfont_track_header MATCHES "struct SoundFontDisplay")
+    simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
     AudioTrack (Edit&, const juce::ValueTree&);]=] [=[
     AudioTrack (Edit&, const juce::ValueTree&);
     struct SoundFontDisplay
@@ -93,7 +101,17 @@ simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
         std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };
     };
     const std::shared_ptr<SoundFontDisplay> soundFontDisplay = std::make_shared<SoundFontDisplay>();]=])
+endif()
 simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;]=] [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=])
+
+simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
+        std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };]=] [=[
+        std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };
+        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };]=])
+simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
+    std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=] [=[
+    std::shared_ptr<const juce::File> simpleDawSoundFontRoot;
+    std::function<void(const juce::String&, double)> simpleDawSoundFontReporter;]=])

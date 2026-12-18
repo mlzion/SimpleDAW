@@ -112,3 +112,5 @@ A worker prepares the newest selected patch. Once ready, the audio graph adopts 
 ## Pre-v1.0 project compatibility policy
 
 See the [project-wide compatibility policy](../../AGENTS.md#pre-v10-project-compatibility).
+
+[CB3 restored SoundFont lifecycle audit](../audits/v0.33.0-b2-z1-cb3-soundfont.md)

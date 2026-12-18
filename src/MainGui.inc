@@ -834,6 +834,7 @@ public:
 
     ~MainGui() override
     {
+        diagnostics.stop();
         stopTimer();
         closeTuner();
         pianoRoll.clearProject();
@@ -2913,6 +2914,46 @@ public:
         manager.dispatchPendingUpdates();
         manager.deviceManager.dispatchPendingMessages();
         ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        // A new Edit simulates reopening from disk with no retained runtime.
+        gui.setProject(te::loadEditFromFile(engine, project), project);
+        track = gui.trackForID(id);
+        if (!track)
+            return false;
+        gui.selectTrack(gui.visibleTracks().indexOf(track));
+        auto& reuseTransport = gui.edit->getTransport();
+        reuseTransport.ensureContextAllocated();
+        const auto display = track->soundFontDisplay;
+        const auto loads = display->libraryLoads.load();
+        const auto preparations = display->patchPreparations.load();
+        const auto originalReuses = display->runtimeReuses.load();
+        if (loads != 1 || preparations != 1)
+            return false;
+
+        gui.addTrack(false);
+        if (!gui.actionTrack())
+            return false;
+        gui.editInspectorEffect(0, 1);
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        const auto effects = gui.inspectorEffectsList();
+        if (effects.size() != 1)
+            return false;
+        gui.actionSelection.effects = { effects.front()->itemID };
+        gui.editInspectorEffect(1);
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        gui.useHistory(false);
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        gui.useHistory(true);
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        reuseTransport.ensureContextAllocated(true);
+        if (display->libraryLoads.load() != loads || display->patchPreparations.load() != preparations
+            || display->runtimeReuses.load() <= originalReuses)
+            return false;
+
+        // Freeing the context releases its runtime. A new context loads once.
+        reuseTransport.freePlaybackContext();
+        reuseTransport.ensureContextAllocated();
+        if (display->libraryLoads.load() != loads + 1 || display->patchPreparations.load() != preparations + 1)
+            return false;
         if (!testSoundFontCorrectiveEditor(gui, host, folder.getChildFile("corrective.tracktionedit")))
             return false;
         const auto recordedProject = folder.getChildFile("recorded.tracktionedit");
@@ -8201,6 +8242,11 @@ private:
         edit = std::move(next);
         edit->getTransport().addListener(this);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
+        edit->simpleDawSoundFontReporter = [recorder = std::weak_ptr<DiagnosticRecorder>(diagnosticOwner)](
+                                               const ju::String& message, double duration) {
+            if (auto live = recorder.lock())
+                live->event(DiagnosticRecorder::effects, message, duration);
+        };
         std::atomic_store(&edit->simpleDawSoundFontRoot,
                           std::make_shared<const ju::File>(configuredFolder(DefaultFolder::soundFonts)));
 #endif
