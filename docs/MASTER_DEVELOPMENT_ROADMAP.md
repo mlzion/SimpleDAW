@@ -34,7 +34,7 @@ Outstanding cleanup: [Z register](Z-register.md). Z-010 icon refinement and Z-01
 | v0.52.0 | Track management and parent/child routing |
 | v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
 | v0.58.0 | Advanced automation and LFO — deferred UAT integration and copy/paste qualification, other extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
-| v0.59.0 | Finished song export |
+| v0.59.0 | Advanced Audio Export — WAV/MP3, combined project/track/clip/time-window filters, processed mix and individual track/clip files, mute/solo honored, automatic audio tails; native MIDI and dry export deferred. [IDEA-009 design](https://github.com/mlzion/SimpleDAW/blob/design-sandbox/SIMPLEDAW_IDEAS.md#idea-009--advanced-audio-export-2026-12-17); technical audit and specification promotion pending |
 | v0.60.0 | Project safety and workflow refinement; Inspector Explode delivered in v0.32.0; review advanced mixed takes and MIDI editing during playback |
 | v0.61.0 | Performance audit and optimization |
 | v0.62.0 | Advanced MIDI Control — deferred VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
