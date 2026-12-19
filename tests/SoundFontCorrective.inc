@@ -25,6 +25,9 @@
         gui.setVisible(true);
         pump();
         gui.setProject(te::createEmptyEdit(gui.engine, project), project);
+        gui.edit->simpleDawSoundFontReporter = [](const ju::String& event, double ms) {
+            std::fprintf(stderr, "WF3B %s (%.1f ms)\n", event.toRawUTF8(), ms);
+        };
         gui.addTrack(true);
         auto* track = gui.actionTrack();
         if (!track)
@@ -136,6 +139,13 @@
             }
 
             const auto* context = gui.edit->getCurrentPlaybackContext();
+            const auto editorRequest = [&] {
+                const ju::ScopedLock lock(display.requestLock);
+                return display.editorRequest;
+            }();
+            std::fprintf(stderr, "WF3B editor request=%u loads=%u preparations=%u runtime reuses=%u\n",
+                         unsigned(editorRequest), display.libraryLoads.load(),
+                         display.patchPreparations.load(), display.runtimeReuses.load());
             std::fprintf(stderr, "WF3B: patch activation failed for bank %d program %d (request=%llu, active=%llu, "
                          "failed=%llu, playback context=%d)\n",
                          int(track->state.getProperty("simpleDawSoundFontBank", -1)),

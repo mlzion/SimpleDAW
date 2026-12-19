@@ -2255,6 +2255,24 @@ public:
         if (!waitForFontEditor(gui) || display->request.load() != restoredGeneration
             || display->libraryLoads.load() != loads || display->patchPreparations.load() != preparations)
             return fail("editor reopen failed or reloaded the live patch");
+        // Ordinary fader history must leave the open instrument and its runtime alone.
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        const auto reuses = display->runtimeReuses.load();
+        const auto* panel = gui.soundFontPanel.get();
+        auto* fader = audioRouting::fader(*track);
+        if (!fader)
+            return fail("missing track fader");
+        const auto before = fader->getVolumeDb();
+        gui.edit->getUndoManager().beginNewTransaction("Track volume");
+        fader->setVolumeDb(-6.0f);
+        gui.useHistory(false);
+        if (std::abs(fader->getVolumeDb() - before) > 0.01f || !gui.edit->getUndoManager().canRedo())
+            return fail("fader undo or redo availability");
+        gui.useHistory(true);
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        if (std::abs(fader->getVolumeDb() + 6.0f) > 0.01f || gui.soundFontPanel.get() != panel
+            || display->request.load() != restoredGeneration || display->runtimeReuses.load() != reuses)
+            return fail("fader history disturbed the open instrument or rebuilt its graph");
         gui.closeSoundFontEditor();
 
         gui.addTrack(false);
@@ -2312,8 +2330,8 @@ public:
         const auto distortion = pedal->getAutomatableParameterByID("distortion");
         if (!editor.open(trackID, pedal->itemID) || editor.controls.size() != 3 || editor.presets.size() != 3
             || !editor.applyPreset(editor.presets.back()) || distortion->getCurrentExplicitValue() != 9.3f
-            || !EffectsEditor::applyHistory(*gui.edit, false) || distortion->getCurrentExplicitValue() != 4
-            || !EffectsEditor::applyHistory(*gui.edit, true) || distortion->getCurrentExplicitValue() != 9.3f
+            || !gui.replayHistory(false) || distortion->getCurrentExplicitValue() != 4
+            || !gui.replayHistory(true) || distortion->getCurrentExplicitValue() != 9.3f
             || !editor.saveCurrentPreset("User RAT pilot"))
             return false;
         editor.close();
@@ -2493,9 +2511,9 @@ public:
         const auto adopted = cabinetIR::fileFor(amp->edit, id);
         if (!cabinetIR::isUser(id) || !adopted.existsAsFile() || !adopted.hasIdenticalContentTo(original))
             return fail("content-addressed project adoption");
-        if (!EffectsEditor::applyHistory(*gui.edit, false)
+        if (!gui.replayHistory(false)
             || cabinetIR::selected(amp->state) != cabinetIR::defaultCabinet
-            || !EffectsEditor::applyHistory(*gui.edit, true) || cabinetIR::selected(amp->state) != id)
+            || !gui.replayHistory(true) || cabinetIR::selected(amp->state) != id)
             return fail("Undo and Redo retain selection");
         gui.effectsEditor.cabinetBypass.onClick();
         if (!static_cast<bool>(amp->state.getProperty(cabinetIR::bypass, false)) || !amp->isEnabled()
@@ -2685,12 +2703,12 @@ public:
             const auto value = i == 0 ? 810.0f : -12.0f;
             control.value.setText(i == 0 ? "810 Hz" : "-12.0 dB", ju::sendNotificationSync);
             if (std::abs(parameter->getCurrentExplicitValue() - value) > 0.0001f
-                || !EffectsEditor::applyHistory(*gui.edit, false)
+                || !gui.replayHistory(false)
                 || std::abs(parameter->getCurrentExplicitValue() - defaultValue) > 0.0001f
-                || !EffectsEditor::applyHistory(*gui.edit, true)
+                || !gui.replayHistory(true)
                 || std::abs(parameter->getCurrentExplicitValue() - value) > 0.0001f)
                 return fail("direct entry, default undo and redo");
-            if (!editor.applyPreset(editor.presets[1]) || !EffectsEditor::applyHistory(*gui.edit, false)
+            if (!editor.applyPreset(editor.presets[1]) || !gui.replayHistory(false)
                 || std::abs(parameter->getCurrentExplicitValue() - value) > 0.0001f
                 || !editor.saveCurrentPreset("Batch 2 test preset"))
                 return fail("factory preset undo and per-effect user preset save");
@@ -4589,6 +4607,161 @@ private:
         std::optional<double> start;
     };
 
+    bool replayHistory(bool redo)
+    {
+        // Observe just the native transaction. Parameter synchronisation below must
+        // neither extend the transaction nor be mistaken for another structural edit.
+        struct Changes final : ju::ValueTree::Listener
+        {
+            void valueTreePropertyChanged(ju::ValueTree& tree, const ju::Identifier& property) override
+            {
+                if (tree.hasType(te::IDs::PLUGIN))
+                {
+                    changes.emplace_back(tree, property);
+                    return;
+                }
+                if (property == te::IDs::lastSignificantChange || tree.hasType(te::IDs::AUTOMATIONCURVE)
+                    || tree.hasType(te::IDs::POINT))
+                    return;
+                if (tree.hasType(te::IDs::TRACK))
+                {
+                    if (property == te::IDs::mute || property == te::IDs::solo || property == te::IDs::soloIsolate)
+                        return;
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+                    if (property.toString().startsWith("simpleDawSoundFont"))
+                        fonts.insert(te::EditItemID::fromID(tree));
+#endif
+                }
+                // The Edit watcher owns clip timing and MIDI changes.
+                if (te::Clip::isClipState(tree) && (property == te::IDs::start || property == te::IDs::length
+                                                   || property == te::IDs::offset))
+                    return;
+                if (tree.hasType(te::IDs::NOTE) || tree.hasType(te::IDs::CONTROL) || tree.hasType(te::IDs::SYSEX))
+                    return;
+                needsRestart = true;
+            }
+
+            void childChanged(const ju::ValueTree& child)
+            {
+                if (child.hasType(te::IDs::PLUGIN) || child.hasType(te::IDs::TRACK))
+                    nativeRestart = true;
+                else if (!te::Clip::isClipState(child) && !child.hasType(te::IDs::NOTE)
+                         && !child.hasType(te::IDs::CONTROL) && !child.hasType(te::IDs::SYSEX)
+                         && !child.hasType(te::IDs::AUTOMATIONCURVE) && !child.hasType(te::IDs::POINT))
+                    needsRestart = true;
+            }
+
+            void valueTreeChildAdded(ju::ValueTree&, ju::ValueTree& child) override { childChanged(child); }
+            void valueTreeChildRemoved(ju::ValueTree&, ju::ValueTree& child, int) override
+            {
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+                if (child.hasType(te::IDs::TRACK) && child.hasProperty("simpleDawSoundFontFile"))
+                    fonts.insert(te::EditItemID::fromID(child));
+#endif
+                childChanged(child);
+            }
+            void valueTreeChildOrderChanged(ju::ValueTree& parent, int, int) override
+            {
+                if (!parent.hasType(te::IDs::AUTOMATIONCURVE))
+                    needsRestart = true;
+            }
+
+            bool nativeRestart = false, needsRestart = false;
+            std::vector<std::pair<ju::ValueTree, ju::Identifier>> changes;
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            ItemSelection fonts;
+#endif
+        } observed;
+
+        auto& project = *edit;
+        {
+            project.state.addListener(&observed);
+            const ju::ScopeGuard detach { [&] { project.state.removeListener(&observed); } };
+            auto& history = project.getUndoManager();
+            if (!(redo ? history.redo() : history.undo()))
+                return false;
+        }
+
+        // Attached properties alone do not restore explicit parameter values.
+        te::Plugin::Ptr plugin;
+        for (auto& [state, property] : observed.changes)
+        {
+            if (!plugin || plugin->state != state)
+                plugin = te::findPluginForState(project, state);
+            const auto* definitions = plugin ? EffectsEditor::parameterDefinitions(*plugin) : nullptr;
+            ju::String parameterID;
+            if (definitions)
+                for (const auto& definition : *definitions)
+                    if (definition.property == property)
+                        parameterID = definition.id;
+            if (dynamic_cast<te::EqualiserPlugin*>(plugin.get()))
+            {
+                const std::array properties { te::IDs::loGain, te::IDs::midGain1, te::IDs::hiGain };
+                for (size_t index = 0; index < properties.size(); ++index)
+                    if (properties[index] == property)
+                        parameterID = eqGainIDs[index];
+            }
+            if (dynamic_cast<te::VolumeAndPanPlugin*>(plugin.get()))
+            {
+                // The Master plugin uses distinct parameter IDs for the same state properties.
+                const bool isMaster = plugin.get() == project.getMasterVolumePlugin().get();
+                if (property == te::IDs::volume)
+                    parameterID = isMaster ? "master volume" : "volume";
+                else if (property == te::IDs::pan)
+                    parameterID = isMaster ? "master pan" : "pan";
+            }
+            if (property == te::IDs::auxSendSliderPos && dynamic_cast<te::AuxSendPlugin*>(plugin.get()))
+                parameterID = "send level";
+            if (parameterID.isEmpty())
+            {
+                // Tracktion handles bypass. Keep the fallback for opaque plugin state,
+                // routing and resource changes such as a cabinet impulse replacement.
+                if (property != te::IDs::enabled)
+                    observed.needsRestart = true;
+                continue;
+            }
+            if (auto parameter = plugin->getAutomatableParameterByID(parameterID))
+            {
+                // Undo of a first edit removes the property. Temporarily materialize the native
+                // default so refreshing the parameter cannot create an undo step and discard Redo.
+                const auto defaultValue = state.hasProperty(property) ? std::nullopt : parameter->getDefaultValue();
+                if (defaultValue)
+                    state.setProperty(property, *defaultValue, nullptr);
+                // With a playback context Tracktion's explicit setter also
+                // writes a sole point through Undo. Make that write a no-op
+                // during history replay so the restored point and Redo survive.
+                auto& curve = parameter->getCurve();
+                const bool mixer = dynamic_cast<te::VolumeAndPanPlugin*>(plugin.get())
+                                || dynamic_cast<te::AuxSendPlugin*>(plugin.get());
+                if (mixer && curve.getNumPoints() == 1)
+                {
+                    auto point = curve.state.getChild(0);
+                    const auto restored = point.getProperty(te::IDs::v);
+                    point.setProperty(te::IDs::v, static_cast<float>(state[property]), nullptr);
+                    parameter->updateFromAttachedValue();
+                    point.setProperty(te::IDs::v, restored, nullptr);
+                }
+                else
+                    parameter->updateFromAttachedValue();
+                if (defaultValue)
+                    state.removeProperty(property, nullptr);
+            }
+        }
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        for (auto id : observed.fonts)
+            if (auto* track = trackForID(id))
+                track->soundFontDisplay->controlsChanged.store(false, std::memory_order_release);
+        const auto affected = [&](te::EditItemID id) {
+            return observed.fonts.contains(id) || !trackForID(id);
+        };
+        if ((soundFontPanel && affected(soundFontPanelTrack)) || (pendingFontEditor && affected(pendingFontEditor->id)))
+            closeSoundFontEditor();
+#endif
+        if (observed.needsRestart && !observed.nativeRestart && !project.getTransport().isPlaying())
+            requestGraphRestart(project);
+        return true;
+    }
+
     void useHistory(bool redoAction)
     {
         if (!canUseHistory(redoAction))
@@ -4596,30 +4769,23 @@ private:
         WorkMonitor::Operation operation(monitor, redoAction ? "Restoring redo" : "Restoring undo");
         const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, redoAction ? "Redo" : "Undo");
         automationEditor.resetSelection();
-        if (autoEditing && edit->getTransport().isPlaying())
-        {
-            if (EffectsEditor::applyHistory(*edit, redoAction))
-                mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition(), true);
-            updateControls();
-            return;
-        }
-        const auto* primary = trackAt(selection);
+        const bool liveAutomation = autoEditing && edit->getTransport().isPlaying();
+        const auto* primary = liveAutomation ? nullptr : trackAt(selection);
         const auto primaryID = primary ? primary->itemID : te::EditItemID{};
-        const auto drumNotes = selectedDrumNoteIDs();
-        const auto* previous = selectedClip();
+        const auto drumNotes = liveAutomation ? std::vector<ju::ValueTree>{} : selectedDrumNoteIDs();
+        const auto* previous = liveAutomation ? nullptr : selectedClip();
         const auto group = previous ? previous->state["simpleDawTakeGroup"].toString() : ju::String{};
         // A paused effective property can equal the Undo target, suppressing
-        // the property change used by applyHistory to refresh explicit values.
-        if (paused)
+        // the property change used by replayHistory to refresh explicit values.
+        if (paused && !liveAutomation)
             mixerAutomation::followTransport(*edit, false, {});
-        bool pluginListChanged = false;
         const bool applied = [&] {
             const EffectTiming replay(diagnostics, DiagnosticRecorder::effects, "History transaction and parameter restore");
-            return EffectsEditor::applyHistory(*edit, redoAction, &pluginListChanged);
+            return replayHistory(redoAction);
         }();
         if (applied || paused)
-            mixerAutomation::followTransport(*edit, paused, edit->getTransport().getPosition(), applied);
-        if (applied)
+            mixerAutomation::followTransport(*edit, liveAutomation || paused, edit->getTransport().getPosition(), applied);
+        if (applied && !liveAutomation)
         {
             if (group.isNotEmpty() && (!selectedClip() || !visibleTake(*selectedClip())))
                 for (auto* track : te::getAudioTracks(*edit))
@@ -4631,16 +4797,6 @@ private:
                         }
             restoreDrumNoteSelection(drumNotes);
             selection = visibleTracks().indexOf(trackForID(primaryID));
-#if SIMPLEDAW_ENABLE_SOUNDFONT
-            closeSoundFontEditor();
-            for (auto* track : te::getAudioTracks(*edit))
-            {
-                track->soundFontDisplay->controlsChanged.store(false, std::memory_order_release);
-            }
-#endif
-            // Tracktion's Edit tree watcher already requested a restart for insert/remove.
-            if (!pluginListChanged)
-                requestGraphRestart(*edit);
         }
         updateControls();
     }
@@ -6916,6 +7072,7 @@ private:
         hidePianoRoll();
         hideDrumEditor();
         setMixerOpen(false);
+        soundFontPanelTrack = trackID;
         soundFontPanel = std::make_unique<ju::Viewport>();
         soundFontPanel->setViewedComponent(editor.release(), true);
         soundFontPanel->setTitle("SoundFont Player");
@@ -10739,6 +10896,7 @@ private:
     #include "Mixer.inc"
     #include "VmiRemote.inc"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
+    te::EditItemID soundFontPanelTrack;
     std::unique_ptr<ju::Viewport> soundFontPanel;
     bool pendingSoundFontPlay = false, pendingSoundFontRecord = false;
 #endif

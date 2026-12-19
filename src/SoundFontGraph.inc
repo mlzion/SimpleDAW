@@ -518,6 +518,9 @@ private:
                 program = display.program;
             }
             runtime.prepared = generation;
+            if (report)
+                report("SoundFont worker accepted" + track.identity + " generation=" + juce::String(generation)
+                       + (restoring ? " restore" : " editor"), -1);
             const auto start = juce::Time::getMillisecondCounterHiRes();
             FileStamp stamp;
             juce::String hash;
@@ -572,6 +575,8 @@ private:
                 freeSlot->generation = generation;
                 freeSlot->state.store(ready, std::memory_order_release);
             }
+            if (report)
+                report("SoundFont worker published ready" + track.identity + " generation=" + juce::String(generation), -1);
         }
     };
 

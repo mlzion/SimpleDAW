@@ -130,6 +130,7 @@
         const auto left = ju::ModifierKeys::leftButtonModifier;
         const auto right = ju::ModifierKeys::rightButtonModifier;
         leader->mouseDown(mouse(*leader, left));
+        leader->mouseUp(mouse(*leader, 0));
         peer->volume.mouseDown(mouse(peer->volume, right));
         if (!check(gui.actionSelection.tracks == ItemSelection { firstID, secondID }
                    && leader->selected && peer->selected, "R16 left select and right add without modifiers"))
@@ -237,6 +238,7 @@
 
         traceEQ("switch Undo");
         leader->mouseDown(mouse(*leader, left));
+        leader->mouseUp(mouse(*leader, 0));
         traceEQ("leader selected");
         gui.mixerButton->onClick();
         traceEQ("arrangement");
