@@ -86,7 +86,7 @@
         gui.setProject(te::createEmptyEdit(engine, project), project);
         gui.addTrack(true);
         auto* track = gui.actionTrack();
-        if (!check(track && gui.browserDestination(true), "prepare MIDI Inspector"))
+        if (!check(track && gui.browserDestination(gui.resolveInspectorChannel(), true), "prepare MIDI Inspector"))
             return false;
         const auto trackID = track->itemID;
         auto clip = te::insertMIDIClip(*track, "Keep MIDI",
@@ -116,14 +116,12 @@
         const auto instrumentTree = original->state;
         const auto originalInstance = processor(original)->instanceNumber;
         processor(original)->payload = firstState;
-        auto insert = gui.loadBrowserPlugin(effect);
-        auto added = insert ? track->pluginList.insertPlugin(insert->state, audioInsertIndex(*track)) : te::Plugin::Ptr{};
-        if (!check(added && processor(added.get()), "add downstream VST3 effect"))
+        gui.applyBrowserEntry({ {}, effect.name, {}, 0, false, effect });
+        const auto downstreamEffects = audioInserts(track);
+        if (!check(downstreamEffects.size() == 1 && processor(downstreamEffects.front()), "add downstream VST3 effect"))
             return false;
-        const auto effectID = added->itemID;
-        processor(added.get())->payload = effectState;
-        insert = nullptr;
-        added = nullptr;
+        const auto effectID = downstreamEffects.front()->itemID;
+        processor(downstreamEffects.front())->payload = effectState;
 
         // Let Tracktion finish the track and clip sorts queued by fixture setup.
         // Cache retirement pumps messages and would otherwise run them mid-test.
@@ -187,8 +185,8 @@
             return false;
 
         gui.actionSelection.effects = { effectID };
-        gui.editInspectorEffect(5);
-        gui.editInspectorEffect(0, 8);
+        gui.editInspectorEffect(UniversalAction::copy);
+        gui.editInspectorEffect(UniversalAction::paste);
         auto effects = audioInserts(track);
         if (!check(effects.size() == 2 && effects[0]->itemID == effectID && effects[1]->itemID != effectID
                    && hasPayload(effects[0], effectState) && hasPayload(effects[1], effectState)
@@ -198,7 +196,7 @@
         processor(effects[1])->payload = firstState;
         toggleEffectBypass(*effects[1]);
         gui.actionSelection.effects = { effectID, copyID };
-        gui.editInspectorEffect(1);
+        gui.editInspectorEffect(UniversalAction::remove);
         if (!check(audioInserts(track).empty() && retire(effectID) && retire(copyID) && history.undo(),
                    "Undo restores a retired group of VST3 effects"))
             return false;

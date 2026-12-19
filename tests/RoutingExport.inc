@@ -176,7 +176,7 @@
             gui.inspectorVolume.setValue(-4.0 - i, ju::sendNotificationSync);
             gui.inspectorPan.setValue(10.0 + i * 10.0, ju::sendNotificationSync);
             gui.inspectorEQ[0].setValue(2.0 + i, ju::sendNotificationSync);
-            gui.editInspectorEffect(0, 1);
+            gui.addInspectorEffect(gui.resolveInspectorChannel(), 1);
             const auto effects = gui.inspectorEffectsList();
             auto* reverb = effects.size() == 1 ? dynamic_cast<te::ReverbPlugin*>(effects.front()) : nullptr;
             if (!reverb)
@@ -205,9 +205,10 @@
         for (size_t i = 0; i < effectIDs.size(); ++i)
         {
             chooseBus(i);
-            auto volume = gui.inspectorChannelVolume();
-            auto* eq = channelEQ(gui.inspectorChannelPlugins());
-            const auto effects = gui.inspectorEffectsList();
+            const auto target = gui.resolveInspectorChannel();
+            auto volume = target.fader;
+            auto* eq = channelEQ(target.plugins);
+            const auto effects = gui.inspectorEffectsList(target);
             auto* reverb = effects.size() == 1 ? dynamic_cast<te::ReverbPlugin*>(effects.front()) : nullptr;
             if (!check(volume && near(volume->getVolumeDb(), -4.0 - i) && near(volume->getPan(), 0.1 + i * 0.1)
                        && eq && near(eq->loGainValue.get(), 2.0 + i)

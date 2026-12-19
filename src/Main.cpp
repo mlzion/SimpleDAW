@@ -20,6 +20,7 @@
 #include <numeric>
 #include <set>
 #include <thread>
+#include <type_traits>
 
 namespace te = tracktion;
 namespace ju = juce;
@@ -174,18 +175,44 @@ bool insertAudio(te::AudioTrack& track, const ju::File& file, te::TimePosition s
     return true;
 }
 
-template<typename PluginType>
-bool insertBuiltIn(te::PluginList& list, bool synth = false, int index = 0)
+constexpr int firstLibraryEffectChoice = 9;
+
+// Choice numbers are persisted in Browser favourites.
+template<typename Function>
+void forEachNativeEffect(Function&& effect)
 {
-    auto plugin = list.getEdit().getPluginCache().createNewPlugin(PluginType::xmlTypeName,
+    effect.template operator()<te::ReverbPlugin>(1, "Reverb", "Reverb");
+    effect.template operator()<te::CompressorPlugin>(2, "Compressor", "Dynamics");
+    effect.template operator()<batch2::Equaliser>(5, batch2::Equaliser::getPluginName(), "EQ");
+    effect.template operator()<batch2::Limiter>(6, batch2::Limiter::getPluginName(), "Dynamics");
+    effect.template operator()<batch2::NoiseGate>(7, batch2::NoiseGate::getPluginName(), "Dynamics");
+    libraryFx::forEachType([&]<typename Effect> {
+        constexpr auto kind = Effect::effectKind;
+        const auto category = kind == libraryFx::delay ? "Delay"
+            : (kind >= libraryFx::boost && kind <= libraryFx::fuzz) || kind == libraryFx::rat
+                ? "Drive" : "Modulation";
+        effect.template operator()<Effect>(firstLibraryEffectChoice + kind, Effect::getPluginName(), category);
+    });
+    const auto amp = firstLibraryEffectChoice + libraryFx::count;
+    effect.template operator()<americanClean::Insert>(amp, americanClean::Insert::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::BritishPlexi>(amp + 1, americanClean::BritishPlexi::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::BritishClassA>(amp + 2, americanClean::BritishClassA::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::ModernHighGain>(amp + 3, americanClean::ModernHighGain::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::VintageBass>(amp + 4, americanClean::VintageBass::getPluginName(), "Amplifier");
+}
+
+template<typename PluginType>
+te::Plugin::Ptr createBuiltIn(te::Edit& edit, bool synth = false)
+{
+    return edit.getPluginCache().createNewPlugin(PluginType::xmlTypeName,
         te::PluginManager::createBuiltInPluginDescription<PluginType>(synth));
-    return plugin != nullptr && list.insertPlugin(plugin->state, index) != nullptr;
 }
 
 template<typename PluginType>
 bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
 {
-    return insertBuiltIn<PluginType>(track.pluginList, synth, index);
+    auto plugin = createBuiltIn<PluginType>(track.edit, synth);
+    return plugin && track.pluginList.insertPlugin(plugin->state, index) != nullptr;
 }
 
 bool exportWave(te::Edit& edit, const ju::File& destination, bool paused = false)
@@ -1244,15 +1271,11 @@ public:
 #endif
         engine->getPluginManager().createBuiltInType<drumMaster::Sampler>();
         engine->getPluginManager().createBuiltInType<audioRouting::BusSoloGate>();
-        engine->getPluginManager().createBuiltInType<batch2::Equaliser>();
-        engine->getPluginManager().createBuiltInType<batch2::Limiter>();
-        engine->getPluginManager().createBuiltInType<batch2::NoiseGate>();
-        libraryFx::forEachType([&]<typename Effect> { engine->getPluginManager().createBuiltInType<Effect>(); });
-        engine->getPluginManager().createBuiltInType<americanClean::Insert>();
-        engine->getPluginManager().createBuiltInType<americanClean::BritishPlexi>();
-        engine->getPluginManager().createBuiltInType<americanClean::BritishClassA>();
-        engine->getPluginManager().createBuiltInType<americanClean::ModernHighGain>();
-        engine->getPluginManager().createBuiltInType<americanClean::VintageBass>();
+        forEachNativeEffect([&]<typename Effect>(int, const char*, const char*) {
+            // Tracktion registers its own built-ins.
+            if constexpr (!std::is_same_v<Effect, te::ReverbPlugin> && !std::is_same_v<Effect, te::CompressorPlugin>)
+                engine->getPluginManager().createBuiltInType<Effect>();
+        });
         if (testing)
         {
             bool passed = false;

@@ -9,6 +9,9 @@ inline void toggleEffectBypass(te::Plugin& plugin)
     plugin.edit.getUndoManager().beginNewTransaction();
 }
 
+inline constexpr std::array<const char*, 3> eqFrequencyIDs {
+    "Low-pass freq", "Mid freq 1", "High-pass freq"
+};
 inline constexpr std::array<const char*, 3> eqGainIDs {
     "Low-pass gain", "Mid gain 1", "High-pass gain"
 };
@@ -409,10 +412,15 @@ private:
 
     struct Definition
     {
-        const char* id;
+        ju::String id;
         ju::Identifier property;
         Display display = Display::native;
         const char* title = nullptr;
+
+        static Definition fromProperty(const ju::Identifier& key, Display display, const char* title = nullptr)
+        {
+            return { key.toString(), key, display, title };
+        }
     };
 
     static const std::vector<Definition>* parameterDefinitions(te::Plugin& plugin)
@@ -427,28 +435,28 @@ private:
             { "attack", te::IDs::attack }, { "release", te::IDs::release }, { "output gain", te::IDs::outputDb }
         };
         static const std::vector<Definition> equaliser {
-            { "Low-pass freq", te::IDs::loFreq, Display::frequency, "Low Hz" },
-            { "Low-pass gain", te::IDs::loGain, Display::decibels, "Low Gain" },
+            { eqFrequencyIDs[0], te::IDs::loFreq, Display::frequency, "Low Hz" },
+            { eqGainIDs[0], te::IDs::loGain, Display::decibels, "Low Gain" },
             { "Low-pass Q", te::IDs::loQ, Display::q, "Low Q" },
-            { "Mid freq 1", te::IDs::midFreq1, Display::frequency, "Low Mid Hz" },
-            { "Mid gain 1", te::IDs::midGain1, Display::decibels, "Low Mid Gain" },
+            { eqFrequencyIDs[1], te::IDs::midFreq1, Display::frequency, "Low Mid Hz" },
+            { eqGainIDs[1], te::IDs::midGain1, Display::decibels, "Low Mid Gain" },
             { "Mid Q 1", te::IDs::midQ1, Display::q, "Low Mid Q" },
             { "Mid freq 2", te::IDs::midFreq2, Display::frequency, "High Mid Hz" },
             { "Mid gain 2", te::IDs::midGain2, Display::decibels, "High Mid Gain" },
             { "Mid Q 2", te::IDs::midQ2, Display::q, "High Mid Q" },
-            { "High-pass freq", te::IDs::hiFreq, Display::frequency, "High Hz" },
-            { "High-pass gain", te::IDs::hiGain, Display::decibels, "High Gain" },
+            { eqFrequencyIDs[2], te::IDs::hiFreq, Display::frequency, "High Hz" },
+            { eqGainIDs[2], te::IDs::hiGain, Display::decibels, "High Gain" },
             { "High-pass Q", te::IDs::hiQ, Display::q, "High Q" }
         };
         static const std::vector<Definition> limiter {
-            { "threshold", batch2::threshold, Display::decibels, "Threshold" },
-            { "release", batch2::release, Display::milliseconds }
+            Definition::fromProperty(batch2::threshold, Display::decibels, "Threshold"),
+            Definition::fromProperty(batch2::release, Display::milliseconds)
         };
         static const std::vector<Definition> gate {
-            { "threshold", batch2::threshold, Display::decibels },
-            { "ratio", batch2::ratio, Display::directRatio },
-            { "attack", batch2::attack, Display::milliseconds },
-            { "release", batch2::release, Display::milliseconds }
+            Definition::fromProperty(batch2::threshold, Display::decibels),
+            Definition::fromProperty(batch2::ratio, Display::directRatio),
+            Definition::fromProperty(batch2::attack, Display::milliseconds),
+            Definition::fromProperty(batch2::release, Display::milliseconds)
         };
         static const auto libraryDefinitions = [] {
             std::array<std::vector<Definition>, libraryFx::count> result;
@@ -471,7 +479,7 @@ private:
                     }
                     const auto* title = libraryFx::hasSync(static_cast<libraryFx::Kind>(i)) && &spec == &libraryFx::definitions[i].parameters.front()
                         ? (i == libraryFx::delay ? "Free Time" : "Free Rate") : nullptr;
-                    result[i].push_back({ spec.id, ju::Identifier(spec.id), display, title });
+                    result[i].push_back(Definition::fromProperty(ju::Identifier(spec.id), display, title));
                 }
             return result;
         }();
@@ -479,9 +487,9 @@ private:
             std::array<std::vector<Definition>, 5> result;
             for (size_t i = 0; i < result.size(); ++i)
                 for (const auto& parameter : americanClean::Insert::definitionsFor(static_cast<americanClean::Model>(i)))
-                    result[i].push_back({ parameter.id, ju::Identifier(parameter.id),
+                    result[i].push_back(Definition::fromProperty(ju::Identifier(parameter.id),
                         parameter.units == libraryFx::Units::db ? Display::decibels :
-                        parameter.high == 1 ? Display::toggle : Display::dial });
+                        parameter.high == 1 ? Display::toggle : Display::dial));
             return result;
         }();
         if (auto* amp = dynamic_cast<americanClean::Insert*>(&plugin))
@@ -533,7 +541,7 @@ private:
                 slider.setParameterScale(range.getStart(), range.getEnd(), (definition.display == Display::frequency || definition.display == Display::rateHz)
                     ? ParameterSlider::Scale::logarithmic : range.getStart() < 0 && range.getEnd() > 0
                     ? ParameterSlider::Scale::bipolar : ParameterSlider::Scale::linear);
-            if (definition.display == Display::native && ju::String(definition.id) == "threshold")
+            if (definition.display == Display::native && definition.id == "threshold")
                 slider.setSkewFactorFromMidPoint(0.1);
             if (const auto defaultValue = parameter.getDefaultValue())
                 slider.setDoubleClickReturnValue(true, mapRatio(*defaultValue));
@@ -555,7 +563,7 @@ private:
 
         std::optional<float> parse(ju::String text) const
         {
-            const ju::String id(definition.id);
+            const auto& id = definition.id;
             text = text.trim().toLowerCase();
             if (definition.display == Display::choice)
             {
@@ -621,7 +629,7 @@ private:
         {
             if (definition.display == Display::percent)
                 return ju::String(native * 100.0f, 1) + "%";
-            const ju::String id(definition.id);
+            const auto& id = definition.id;
             if (id == "wet level" || id == "dry level")
                 return native <= 0.0f ? ju::String("Mute")
                     : ju::String(ju::Decibels::gainToDecibels(native * (id == "wet level" ? 3.0f : 2.0f)), 1) + " dB";
@@ -641,7 +649,7 @@ private:
                     return names[static_cast<size_t>(ju::jlimit(0, static_cast<int>(names.size()) - 1, ju::roundToInt(native)))];
                 }
                 case Display::dial: return ju::String(native, 1);
-                case Display::toggle: if (ju::String(definition.id) == "bright") return native >= .5f ? "On" : "Off"; break;
+                case Display::toggle: if (definition.id == "bright") return native >= .5f ? "On" : "Off"; break;
                 default: break;
             }
             return parameter.valueToString(native);

@@ -22,29 +22,17 @@
         return inspectorBus == InspectorBus::fx1 ? audioRouting::Bus::fx1 : audioRouting::Bus::fx2;
     }
 
-    te::AudioTrack* inspectorChannelTrack() const
+    MixerTarget resolveInspectorChannel() const
     {
-        if (!panels.mixerOpen)
-            return inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-        const auto bus = selectedFxBus();
-        return edit && bus ? audioRouting::returnTrack(*edit, *bus) : nullptr;
-    }
-
-    te::PluginList* inspectorChannelPlugins() const
-    {
-        if (auto* track = inspectorChannelTrack())
-            return &track->pluginList;
-        return edit && panels.mixerOpen && !selectedFxBus() ? &edit->getMasterPluginList() : nullptr;
-    }
-
-    te::VolumeAndPanPlugin::Ptr inspectorChannelVolume() const
-    {
-        if (auto* track = inspectorChannelTrack())
-            return audioRouting::fader(*track);
-        if (edit && panels.mixerOpen && !selectedFxBus())
-            return edit->getMasterVolumePlugin();
+        if (panels.mixerOpen)
+            return resolveMixerChannel(inspectorBus);
+        if (inspectorContext == EditingArea::tracks)
+            if (auto* track = actionTrack())
+                return mixerTarget(*track);
         return {};
     }
+
+    te::AudioTrack* inspectorChannelTrack() const { return resolveInspectorChannel().track; }
 
     Meter* inspectorMeterSource() const
     {
@@ -91,8 +79,8 @@
 
     bool inspectorBusMuted() const
     {
-        return edit && (inspectorChannelTrack() || !selectedFxBus())
-            && busMuteValue(inspectorChannelTrack()).value_or(false);
+        auto* track = inspectorChannelTrack();
+        return edit && (track || !selectedFxBus()) && busMuteValue(track).value_or(false);
     }
 
     void setBusMuted(te::AudioTrack* returnTrack, bool mute)
@@ -137,8 +125,9 @@
 
     void useBusSettings(bool apply)
     {
-        auto* list = inspectorChannelPlugins();
-        auto volume = inspectorChannelVolume();
+        const auto target = resolveInspectorChannel();
+        auto* list = target.plugins;
+        auto volume = target.fader;
         if (!editingStopped() || !list || !volume)
             return;
         if (!apply)
@@ -152,26 +141,12 @@
         }
         else if (busSettings)
         {
-            TrackSettingsApply item { inspectorChannelTrack(), &busSettings->processing, {}, {}, true };
-            if (!prepareTrackPlugins(item))
-                return report("Bus settings are incompatible with the selected bus");
-            auto& history = edit->getUndoManager();
-            history.beginNewTransaction("Apply bus settings");
-            for (auto* plugin : list->getPlugins())
-                if (isBusSettingsPlugin(*plugin))
-                    plugin->removeFromParent();
-            int index = audioInsertIndex(*list, volume.get());
-            for (const auto& plugin : item.plugins)
-                if (!list->insertPlugin(plugin->state, index++))
-                {
-                    history.undoCurrentTransactionOnly();
-                    return report("Could not apply bus settings");
-                }
-            updateInspectorAutomationReferences(item);
-            const auto target = resolveMixerChannel(inspectorBus);
+            TrackSettingsApply item { target.track, &busSettings->processing, {}, {}, true };
+            if (!applyPluginSettings(item, volume.get()))
+                return;
             setMixerParameter(target, MixerStrip::gain, busSettings->volume);
             setMixerParameter(target, MixerStrip::balance, busSettings->pan * 100.0);
-            history.beginNewTransaction();
+            edit->getUndoManager().beginNewTransaction();
         }
         updateControls();
     }

@@ -45,12 +45,12 @@ public:
 
     explicit Dynamics(te::PluginCreationInfo info) : Plugin(info)
     {
-        thresholdDb = { *this, "threshold", threshold, "Threshold", isGate ? -48.0f : -1.0f, { isGate ? -80.0f : -24.0f, 0.0f } };
-        releaseMs = { *this, "release", release, "Release", isGate ? 120.0f : 100.0f, { isGate ? 5.0f : 10.0f, isGate ? 1000.0f : 500.0f } };
+        thresholdDb = { *this, threshold.toString(), threshold, "Threshold", isGate ? -48.0f : -1.0f, { isGate ? -80.0f : -24.0f, 0.0f } };
+        releaseMs = { *this, release.toString(), release, "Release", isGate ? 120.0f : 100.0f, { isGate ? 5.0f : 10.0f, isGate ? 1000.0f : 500.0f } };
         if constexpr (isGate)
         {
-            attackMs = { *this, "attack", attack, "Attack", 2.0f, { 0.1f, 100.0f } };
-            expansion = { *this, "ratio", ratio, "Ratio", 10.0f, { 1.0f, 20.0f } };
+            attackMs = { *this, attack.toString(), attack, "Attack", 2.0f, { 0.1f, 100.0f } };
+            expansion = { *this, ratio.toString(), ratio, "Ratio", 10.0f, { 1.0f, 20.0f } };
         }
     }
 
