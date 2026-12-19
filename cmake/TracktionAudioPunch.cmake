@@ -59,7 +59,15 @@ simpledaw_patch_midi("${punch_wave}" [=[
 
 # Use half-open sample intervals. Never enter the native silence insertion
 # branch for a late callback, late trigger or negative record adjustment.
-set(punch_input_clock [=[
+simpledaw_patch_midi("${punch_wave}" [=[
+                recordingContext->muteTargetNow = recordingContext->muteTimes.overlaps (blockRange);
+
+                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=] [=[
+                recordingContext->muteTargetNow = recordingContext->muteTimes.overlaps (blockRange);
+
+                if (recordingContext->boundedPunch)
+                {
+                    auto& rc = *recordingContext;
                     // Input runs before fillNextNodeBlock advances the reference
                     // range and process() applies the pending seek at its new start.
                     // Map this input timestamp back from that same sync point.
@@ -73,23 +81,13 @@ set(punch_input_clock [=[
                                            + tracktion::graph::timeToSample (streamTime, rc.sampleRate) - sync;
                             }
 
-                    const auto block = inputFrame - rc.adjustSamples;]=])
-# Upgrade a dependency tree already patched by B4 without inserting a second
-# bounded Punch branch ahead of the native overlap check.
-file(READ "${tracktion_SOURCE_DIR}/modules/tracktion_engine/${punch_wave}" punch_source)
-if(punch_source MATCHES "recordingContext->boundedPunch")
-    simpledaw_patch_midi("${punch_wave}" [=[
-                    // Input precedes dispatch of the pending start position in
-                    // NodePlaybackContext::process on the first playing block.
-                    const auto time = rc.firstRecCallback ? context.getPendingPositionChange().value_or (blockStart)
-                                                          : blockStart;
-                    const int64_t block = tracktion::toSamples (time, rc.sampleRate) - rc.adjustSamples;]=] "${punch_input_clock}")
-else()
-    string(CONFIGURE [=[
-                if (recordingContext->boundedPunch)
-                {
-                    auto& rc = *recordingContext;
-@punch_input_clock@
+                    const auto block = inputFrame - rc.adjustSamples;
+                    // Also terminate a pass that never reached its trigger.
+                    if (block >= rc.endFrame)
+                    {
+                        rc.finishedPunch.store (true);
+                        continue;
+                    }
                     const auto first = std::max (block, rc.nextFrame);
                     const auto last = std::min (block + numSamples, rc.endFrame);
                     if (first >= last)
@@ -114,14 +112,12 @@ else()
 
                     rc.addBlockToRecord (inputBuffer, offset, count);
                     rc.nextFrame = last;
+                    if (last == rc.endFrame)
+                        rc.finishedPunch.store (true);
                     continue;
                 }
 
-                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=] punch_callback @ONLY)
-    simpledaw_patch_midi("${punch_wave}" [=[
-                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=] "${punch_callback}")
-endif()
-unset(punch_source)
+                if (recordingContext->recordingBlockRange.overlaps (blockRange))]=])
 
 # Resolve actual file coverage before project registration. Insert directly
 # at the visible position so overlap processing never sees hidden material.
@@ -204,17 +200,3 @@ simpledaw_patch_midi("${punch_wave}" [=[
         EditPlaybackContext& editPlaybackContext;]=] [=[
         std::atomic<bool> finishedPunch { false };
         EditPlaybackContext& editPlaybackContext;]=])
-simpledaw_patch_midi("${punch_wave}" [=[
-                    const auto first = std::max (block, rc.nextFrame);]=] [=[
-                    // Also terminate a pass that never reached its trigger.
-                    if (block >= rc.endFrame)
-                    {
-                        rc.finishedPunch.store (true);
-                        continue;
-                    }
-                    const auto first = std::max (block, rc.nextFrame);]=])
-simpledaw_patch_midi("${punch_wave}" [=[
-                    rc.nextFrame = last;]=] [=[
-                    rc.nextFrame = last;
-                    if (last == rc.endFrame)
-                        rc.finishedPunch.store (true);]=])

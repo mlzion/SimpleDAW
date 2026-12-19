@@ -1,37 +1,31 @@
 # Apply the selector fixes to the pinned JUCE source, including offline source builds.
 set(selector "${juce_SOURCE_DIR}/modules/juce_audio_utils/gui/juce_AudioDeviceSelectorComponent.cpp")
-file(READ "${selector}" selector_source)
-string(REPLACE "\r\n" "\n" selector_source "${selector_source}")
-if(NOT selector_source MATCHES "SimpleDAW selector refresh")
-    function(replace_selector_anchor before after)
-        string(FIND "${selector_source}" "${before}" anchor)
-        if(anchor EQUAL -1)
-            message(FATAL_ERROR "Device selector refresh requires the pinned JUCE selector")
-        endif()
-        string(REPLACE "${before}" "${after}" updated "${selector_source}")
-        set(selector_source "${updated}" PARENT_SCOPE)
-    endfunction()
-
-    replace_selector_anchor([=[            deviceManager.setMidiInputDeviceEnabled (identifier, ! deviceManager.isMidiInputDeviceEnabled (identifier));]=] [=[
+simpledaw_patch_source("${selector}" [=[            deviceManager.setMidiInputDeviceEnabled (identifier, ! deviceManager.isMidiInputDeviceEnabled (identifier));]=] [=[
             deviceManager.setMidiInputDeviceEnabled (identifier, ! deviceManager.isMidiInputDeviceEnabled (identifier));
             repaintRow (row); // SimpleDAW selector refresh
 ]=])
-    replace_selector_anchor([=[        deviceManager.setCurrentAudioDeviceType (type->getTypeName(), true);]=] [=[
+simpledaw_patch_source("${selector}" [=[        deviceManager.setCurrentAudioDeviceType (type->getTypeName(), true);]=] [=[
         type->scanForDevices();
         deviceManager.setCurrentAudioDeviceType (type->getTypeName(), true);
 ]=])
-    replace_selector_anchor([=[            updateSelectedInput();
+simpledaw_patch_source("${selector}" [=[            error = setup.manager->setAudioDeviceSetup (config, true);
+
+            updateSelectedInput();
             updateSelectedOutput();
             updateControlPanelButton();
             resized();
-]=] "")
-    replace_selector_anchor([=[        if (error.isNotEmpty())
+        }
+        else if (updateSampleRate)]=] [=[            error = setup.manager->setAudioDeviceSetup (config, true);
+
+        }
+        else if (updateSampleRate)]=])
+simpledaw_patch_source("${selector}" [=[        if (error.isNotEmpty())
             messageBox = AlertWindow::showScopedAsync]=] [=[
-        updateAllControls();
+        triggerAsyncUpdate();
 
         if (error.isNotEmpty())
             messageBox = AlertWindow::showScopedAsync]=])
-    replace_selector_anchor([=[                setup.manager->setAudioDeviceSetup (config, true);
+simpledaw_patch_source("${selector}" [=[                setup.manager->setAudioDeviceSetup (config, true);
             }
         }
 
@@ -43,40 +37,21 @@ if(NOT selector_source MATCHES "SimpleDAW selector refresh")
         }
 
         static void flipBit]=])
-    file(WRITE "${selector}" "${selector_source}")
-endif()
 
 # Rebuild controls after the current ComboBox callback has unwound. In
 # particular, a rate/buffer refresh must not clear or replace its own callback.
-if(NOT selector_source MATCHES "SimpleDAW deferred device refresh")
-    function(replace_device_refresh_anchor before after)
-        string(FIND "${selector_source}" "${before}" anchor)
-        if(anchor EQUAL -1)
-            message(FATAL_ERROR "Deferred device refresh requires the pinned JUCE selector")
-        endif()
-        string(REPLACE "${before}" "${after}" updated "${selector_source}")
-        set(selector_source "${updated}" PARENT_SCOPE)
-    endfunction()
-
-    replace_device_refresh_anchor([=[class AudioDeviceSettingsPanel : public Component,
+simpledaw_patch_source("${selector}" [=[class AudioDeviceSettingsPanel : public Component,
                                  private ChangeListener]=] [=[
 class AudioDeviceSettingsPanel : public Component,
                                  private ChangeListener,
                                  private AsyncUpdater // SimpleDAW deferred device refresh]=])
-    replace_device_refresh_anchor([=[    ~AudioDeviceSettingsPanel() override
+simpledaw_patch_source("${selector}" [=[    ~AudioDeviceSettingsPanel() override
     {
         setup.manager->removeChangeListener (this);]=] [=[    ~AudioDeviceSettingsPanel() override
     {
         cancelPendingUpdate();
         setup.manager->removeChangeListener (this);]=])
-    replace_device_refresh_anchor([=[        updateAllControls();
-
-        if (error.isNotEmpty())
-            messageBox = AlertWindow::showScopedAsync]=] [=[        triggerAsyncUpdate();
-
-        if (error.isNotEmpty())
-            messageBox = AlertWindow::showScopedAsync]=])
-    replace_device_refresh_anchor([=[    void changeListenerCallback (ChangeBroadcaster*) override
+simpledaw_patch_source("${selector}" [=[    void changeListenerCallback (ChangeBroadcaster*) override
     {
         updateAllControls();
     }]=] [=[    void changeListenerCallback (ChangeBroadcaster*) override
@@ -88,9 +63,7 @@ class AudioDeviceSettingsPanel : public Component,
     {
         updateAllControls();
     }]=])
-    foreach(dropdown sampleRateDropDown bufferSizeDropDown)
-        replace_device_refresh_anchor("            ${dropdown}->clear();\n            ${dropdown}->onChange = nullptr;"
+foreach(dropdown sampleRateDropDown bufferSizeDropDown)
+    simpledaw_patch_source("${selector}" "            ${dropdown}->clear();\n            ${dropdown}->onChange = nullptr;"
                                       "            ${dropdown}->clear (dontSendNotification);")
-    endforeach()
-    file(WRITE "${selector}" "${selector_source}")
-endif()
+endforeach()

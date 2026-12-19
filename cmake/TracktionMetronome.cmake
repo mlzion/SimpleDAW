@@ -23,15 +23,7 @@ simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     } simpleDawCountIn;
 
     juce::ValueTree inputDeviceState;        ///< The ValueTree of the input device states.]=])
-simpledaw_patch_midi("model/edit/tracktion_Edit.cpp" [=[
-    if (auto out = dm.findOutputDeviceWithName (clickTrackDevice))
-        return out == &dev;
-
-    if (clickTrackDevice == DeviceManager::getDefaultMidiOutDeviceName (false))
-        return dm.getDefaultMidiOutDeviceID() == dev.getDeviceID();
-
-    return dm.getDefaultWaveOutDeviceID() == dev.getDeviceID();]=] [=[
-    return dm.getDefaultWaveOutDeviceID() == dev.getDeviceID();]=])
+# Native Edit::isClickTrackDevice already selects the default wave output as fallback.
 simpledaw_patch_midi("playback/graph/tracktion_ClickNode.cpp" [=[
     if (isMutedAtTime (editTime.getEnd()))
         return;
@@ -45,7 +37,7 @@ simpledaw_patch_midi("playback/graph/tracktion_ClickNode.cpp" [=[
 
     const bool emphasis = edit.simpleDawMetronome.accent.load (std::memory_order_relaxed);]=])
 simpledaw_patch_midi("playback/graph/tracktion_ClickNode.cpp"
-    "auto gain = edit.getClickTrackVolume();" "auto gain = edit.simpleDawMetronome.gain.load (std::memory_order_relaxed);")
+    "auto gain = edit.getClickTrackVolume();" "auto gain = edit.simpleDawMetronome.gain.load (std::memory_order_relaxed);" 2)
 simpledaw_patch_midi("playback/graph/tracktion_ClickNode.cpp" [=[
     const bool clickEnabled = edit.clickTrackEnabled.get();
 

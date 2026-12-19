@@ -1,30 +1,20 @@
 set(soundfont_graph playback/graph/tracktion_EditNodeBuilder.cpp)
-set(graph_path "${tracktion_SOURCE_DIR}/modules/tracktion_engine/${soundfont_graph}")
-file(READ "${graph_path}" graph_text)
-if(NOT graph_text MATCHES "#include \"SoundFontLibrary.h\"")
-    if(graph_text MATCHES "#include \"SoundFontRenderContext.h\"")
-        simpledaw_patch_midi("${soundfont_graph}" [=[#include "SoundFontRenderContext.h"]=] [=[
-#include "SoundFontRenderContext.h"
-#include <juce_cryptography/juce_cryptography.h>
-#include "SoundFontLibrary.h"
-#include <thread>]=])
-    else()
-        simpledaw_patch_midi("${soundfont_graph}" [=[#include "MidiPlaybackNotes.h"]=] [=[
+simpledaw_patch_midi("${soundfont_graph}" [=[
+#include "MidiPlaybackNotes.h"
+
+
+namespace tracktion { inline namespace engine]=] [=[
 #include "MidiPlaybackNotes.h"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
 #include "SoundFontRenderContext.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include "SoundFontLibrary.h"
-#include <thread>
-#endif]=])
-    endif()
-endif()
-simpledaw_patch_midi("${soundfont_graph}" [=[
-#include "SoundFontLibrary.h"
-#include <thread>]=] [=[
-#include "SoundFontLibrary.h"
 #include <mutex>
-#include <thread>]=])
+#include <thread>
+#endif
+
+
+namespace tracktion { inline namespace engine]=])
 simpledaw_patch_midi("${soundfont_graph}" [=[
 std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at, const CreateNodeParams& params)
 {
@@ -80,10 +70,9 @@ simpledaw_patch_midi("${soundfont_graph}" [=[
 #endif
     auto params = originalParams;
     auto& playHeadState = params.processState.playHeadState;]=])
-file(READ "${tracktion_SOURCE_DIR}/modules/tracktion_engine/model/tracks/tracktion_AudioTrack.h" soundfont_track_header)
-if(NOT soundfont_track_header MATCHES "struct SoundFontDisplay")
-    simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
-    AudioTrack (Edit&, const juce::ValueTree&);]=] [=[
+simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
+    AudioTrack (Edit&, const juce::ValueTree&);
+    ~AudioTrack() override;]=] [=[
     AudioTrack (Edit&, const juce::ValueTree&);
     struct SoundFontDisplay
     {
@@ -99,18 +88,16 @@ if(NOT soundfont_track_header MATCHES "struct SoundFontDisplay")
         juce::String fingerprint;
         int bank = 0, program = 0;
         std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };
+        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };
+        uint32_t editorRequest = 0;
     };
-    const std::shared_ptr<SoundFontDisplay> soundFontDisplay = std::make_shared<SoundFontDisplay>();]=])
-endif()
+    const std::shared_ptr<SoundFontDisplay> soundFontDisplay = std::make_shared<SoundFontDisplay>();
+    ~AudioTrack() override;]=])
 simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;]=] [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=])
 
-simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
-        std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };]=] [=[
-        std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };
-        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };]=])
 simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=] [=[
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;
@@ -124,7 +111,3 @@ simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     std::function<juce::String(const juce::File&)> simpleDawSoundFontHash;]=] [=[
     std::function<juce::String(const juce::File&)> simpleDawSoundFontHash;
     std::function<bool()> simpleDawSoundFontDiagnosticsEnabled;]=])
-simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
-        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };]=] [=[
-        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };
-        uint32_t editorRequest = 0;]=])
