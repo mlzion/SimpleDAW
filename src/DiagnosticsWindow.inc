@@ -169,6 +169,11 @@ public:
             return false;
         recorder.event(DiagnosticRecorder::project, "filtered-marker");
         recorder.event(DiagnosticRecorder::selection, "visible-marker");
+        recorder.setChecked(DiagnosticRecorder::selection, false);
+        {
+            const EffectTiming operation(recorder, DiagnosticRecorder::effects, "Effect timing test");
+            gui.updateControls();
+        }
         // No message loop runs here. The independent watchdog must still report.
         std::this_thread::sleep_for(std::chrono::milliseconds(230));
         recorder.heartbeat();
@@ -187,6 +192,8 @@ public:
             return false;
         const auto log = recorder.logFile().loadFileAsString();
         if (!log.contains("Diagnostic test") || !log.contains("visible-marker") || log.contains("filtered-marker")
+            || !log.contains("Controls refresh including Mixer") || !log.contains("Inspector refresh")
+            || !log.contains("Mixer refresh")
             || !log.contains("stall detected") || !log.contains("recovered"))
             return false;
         const auto copy = directory.getChildFile("export.log");

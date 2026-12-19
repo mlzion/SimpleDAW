@@ -34,7 +34,7 @@ public:
         else mask.fetch_and(~(1u << category));
     }
 
-    // Producers are message-thread operations and the watchdog. Never call from audio callbacks.
+    // Message thread, graph preparation, SoundFont workers and watchdog only. Never enqueue from audio callbacks.
     void event(Category category, const ju::String& label, double duration = -1)
     {
         if (!enabled(category))

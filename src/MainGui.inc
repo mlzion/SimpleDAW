@@ -381,7 +381,7 @@ public:
         tempo.setFont(ju::FontOptions(16.0f, ju::Font::bold));
         tempo.setTitle("Tempo");
         tempo.setTooltip("Tempo in BPM. Press Enter to apply.");
-        tempo.onFocusLost = [this] { updateControls(); };
+        tempo.onFocusLost = [this] { refreshControls(); };
         tempo.onReturnKey = [this] { applyTempo(); };
         combo(signature, { "2/4", "3/4", "4/4", "5/4", "6/8", "7/8", "9/8", "12/8" }, "Time signature");
         signature.onChange = [this] {
@@ -424,7 +424,7 @@ public:
             control.setTooltip(control.getTitle());
             control.setRadioGroupId(1);
             control.setClickingTogglesState(true);
-            control.onClick = [this] { updateControls(); };
+            control.onClick = [this] { refreshControls(); };
             addAndMakeVisible(control);
         }
         setTimelineSnap(snapBar);
@@ -682,7 +682,7 @@ public:
             slider.getProperties().set("solidMixerThumb", true);
             slider.onValueChange = [this, index, bus] {
                 changeInspectorParameter(inspectorSends[index], bus == audioRouting::Bus::fx1 ? "FX1 send" : "FX2 send");
-                updateControls();
+                refreshControls();
             };
             inspectorControls.addChildComponent(slider);
         }
@@ -693,7 +693,7 @@ public:
                 for (auto* member : cloneMembers(*clip))
                     if (auto* audio = dynamic_cast<te::AudioClipBase*>(member))
                         audio->setGainDB(static_cast<float>(inspectorGain.getValue()));
-                updateControls();
+                refreshControls();
             }
         };
         for (auto* slider : { &inspectorVelocity, &inspectorTranspose })
@@ -4570,17 +4570,25 @@ private:
     // Optional message-thread timings. Excludes later graph work and deferred destruction.
     struct EffectTiming
     {
-        EffectTiming(DiagnosticRecorder& recorder, DiagnosticRecorder::Category group, const char* operation, bool record = true)
-            : diagnostics(recorder), category(group), label(operation), integrate(record)
+        EffectTiming(DiagnosticRecorder& recorder, DiagnosticRecorder::Category group, const char* operation, double minimum = 0)
+            : diagnostics(recorder), category(group), label(operation), minimumMs(minimum)
         {
             static const bool enabled = ju::SystemStats::getEnvironmentVariable("SIMPLEDAW_EFFECT_TIMING", {}) == "1";
-            terminal = enabled;
-            if ((terminal || (integrate && diagnostics.enabled(category))) && label)
+            terminal = enabled && (group != DiagnosticRecorder::selection || depth > 0);
+            if (terminal || diagnostics.enabled(category))
             {
-                ++depth;
+                if (category == DiagnosticRecorder::effects)
+                    ++depth;
                 start = ju::Time::getMillisecondCounterHiRes();
             }
         }
+
+        // Keep standalone refreshes in selection diagnostics. Include nested
+        // refreshes in effects-only recordings without duplicating events.
+        EffectTiming(DiagnosticRecorder& recorder, const char* operation, bool periodic)
+            : EffectTiming(recorder, depth && !recorder.enabled(DiagnosticRecorder::selection)
+                               ? DiagnosticRecorder::effects : DiagnosticRecorder::selection,
+                           operation, periodic ? 10 : 0) {}
 
         ~EffectTiming() { finish(); }
 
@@ -4588,11 +4596,12 @@ private:
         {
             if (!start)
                 return;
-            --depth;
+            if (category == DiagnosticRecorder::effects)
+                --depth;
             const auto duration = ju::Time::getMillisecondCounterHiRes() - *start;
             if (terminal)
                 std::fprintf(stderr, "SimpleDAW %s: %.3f ms\n", label, duration);
-            if (integrate && diagnostics.enabled(category))
+            if (duration >= minimumMs && diagnostics.enabled(category))
                 diagnostics.event(category, ju::String(label) + detail, duration);
             start.reset();
         }
@@ -4601,7 +4610,7 @@ private:
         DiagnosticRecorder& diagnostics;
         DiagnosticRecorder::Category category;
         const char* label;
-        bool integrate;
+        double minimumMs;
         bool terminal = false;
         mutable ju::String detail;
         std::optional<double> start;
@@ -6974,11 +6983,13 @@ private:
             request->generation = track.soundFontDisplay->request.load();
             fontWorker.addJob([weak = std::weak_ptr<FontEditorRequest>(request), cache = fontMetadata,
                                hash = edit->simpleDawSoundFontHash,
+                               enabled = edit->simpleDawSoundFontDiagnosticsEnabled,
                                log = edit->simpleDawSoundFontReporter] {
                 const auto request = weak.lock();
                 if (!request)
                     return;
-                const auto start = ju::Time::getMillisecondCounterHiRes();
+                const bool trace = enabled && enabled();
+                const auto start = trace ? ju::Time::getMillisecondCounterHiRes() : 0;
                 simpleDaw::SoundFontStamp verified;
                 const auto file = simpleDaw::resolveSoundFontLibrary(request->root, request->relative,
                     request->path, request->expected, [&](const ju::File& candidate) {
@@ -6993,19 +7004,21 @@ private:
                 }
                 if (stamp.bytes >= 0 && stamp != cache->stamp)
                 {
-                    const auto readStart = ju::Time::getMillisecondCounterHiRes();
+                    const auto readStart = trace ? ju::Time::getMillisecondCounterHiRes() : 0;
                     auto presets = simpleDaw::readSoundFontPresets(file);
-                    log("SoundFont worker preset headers file=" + file.getFileName(),
-                        ju::Time::getMillisecondCounterHiRes() - readStart);
+                    if (trace)
+                        log("SoundFont worker preset headers file=" + file.getFileName(),
+                            ju::Time::getMillisecondCounterHiRes() - readStart);
                     if (stamp == simpleDaw::SoundFontStamp::read(file))
                         *cache = {stamp, std::move(presets)};
                 }
-                else if (stamp.bytes >= 0)
+                else if (trace && stamp.bytes >= 0)
                     log("SoundFont worker preset cache hit file=" + file.getFileName(), -1);
                 if (stamp.bytes >= 0 && stamp == cache->stamp)
                     request->result = *cache;
-                log("SoundFont editor worker resolution completed file=" + file.getFileName(),
-                    ju::Time::getMillisecondCounterHiRes() - start);
+                if (trace)
+                    log("SoundFont editor worker resolution completed file=" + file.getFileName(),
+                        ju::Time::getMillisecondCounterHiRes() - start);
                 request->ready.store(true, std::memory_order_release);
             });
             return;
@@ -7172,14 +7185,14 @@ private:
         return true;
     }
 
-    void reorderEffects(int slot)
+    bool reorderEffects(int slot)
     {
         const auto target = resolveInspectorChannel();
         auto effects = inspectorEffectsList(target);
         if (!editingStopped() || slot < 0 || slot > static_cast<int>(effects.size()) || effects.empty())
-            return;
+            return false;
         if (auto* track = target.track; track && track->isFrozen(te::Track::anyFreeze))
-            return;
+            return false;
         auto parent = effects.front()->state.getParent();
         std::vector<te::Plugin*> moving, remaining;
         size_t insertion = 0;
@@ -7187,7 +7200,7 @@ private:
         {
             auto* plugin = effects[i];
             if (plugin->state.getParent() != parent)
-                return;
+                return false;
             if (actionSelection.effects.contains(plugin->itemID))
                 moving.push_back(plugin);
             else
@@ -7199,7 +7212,7 @@ private:
         }
         remaining.insert(remaining.begin() + insertion, moving.begin(), moving.end());
         if (remaining == effects)
-            return;
+            return false;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Reorder effects");
         // Swap only insert slots, even if protected children are interleaved.
@@ -7216,6 +7229,7 @@ private:
             std::iter_swap(effects.begin() + i, found);
         }
         finishPluginEdit(true);
+        return true;
     }
 
     void beginEffectGesture(const ju::MouseEvent& event)
@@ -7274,7 +7288,7 @@ private:
         {
             // JUCE may apply its native selection on release after a right-click.
             if (inspectorEffects.isParentOf(event.eventComponent))
-                updateControls();
+                refreshControls();
             return;
         }
         const int slot = effectSlotAt(event);
@@ -7282,10 +7296,10 @@ private:
             actionSelection.effects = { effectDragAnchor };
         effectDragAnchor = {};
         effectDropSlot = -1;
-        if (slot >= 0)
-            reorderEffects(slot);
+        const bool reordered = slot >= 0 && reorderEffects(slot);
         inspectorEffects.repaint();
-        updateControls();
+        if (!reordered) // finishPluginEdit already refreshed successful drops.
+            refreshControls();
     }
 
     void addInspectorEffect(MixerTarget target, int choice, const pluginBrowser::Entry* external = nullptr)
@@ -7550,8 +7564,12 @@ private:
         edit = std::move(next);
         edit->getTransport().addListener(this);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        edit->simpleDawSoundFontReporter = [recorder = std::weak_ptr<DiagnosticRecorder>(diagnosticOwner)](
-                                               const ju::String& message, double duration) {
+        const std::weak_ptr<DiagnosticRecorder> recorder = diagnosticOwner;
+        edit->simpleDawSoundFontDiagnosticsEnabled = [recorder] {
+            const auto live = recorder.lock();
+            return live && live->enabled(DiagnosticRecorder::effects);
+        };
+        edit->simpleDawSoundFontReporter = [recorder](const ju::String& message, double duration) {
             if (auto live = recorder.lock())
                 live->event(DiagnosticRecorder::effects, message, duration);
         };
@@ -7559,18 +7577,22 @@ private:
         // Only the single preparation worker accesses this per-project cache.
         using HashEntry = std::pair<simpleDaw::SoundFontStamp, ju::String>;
         edit->simpleDawSoundFontHash = [cache = std::make_shared<std::vector<HashEntry>>(),
+                                         enabled = edit->simpleDawSoundFontDiagnosticsEnabled,
                                          log = edit->simpleDawSoundFontReporter](const ju::File& file) {
-            const auto start = ju::Time::getMillisecondCounterHiRes();
+            const bool trace = enabled && enabled();
+            const auto start = trace ? ju::Time::getMillisecondCounterHiRes() : 0;
             const auto stamp = simpleDaw::SoundFontStamp::read(file);
             for (const auto& entry : *cache)
                 if (entry.first == stamp)
                 {
-                    log("SoundFont worker fingerprint hit file=" + file.getFileName(), -1);
+                    if (trace)
+                        log("SoundFont worker fingerprint hit file=" + file.getFileName(), -1);
                     return entry.second;
                 }
             const auto hash = simpleDaw::soundFontFingerprint(file);
-            log("SoundFont worker fingerprint miss file=" + file.getFileName() + " bytes=" + ju::String(stamp.bytes),
-                ju::Time::getMillisecondCounterHiRes() - start);
+            if (trace)
+                log("SoundFont worker fingerprint miss file=" + file.getFileName() + " bytes=" + ju::String(stamp.bytes),
+                    ju::Time::getMillisecondCounterHiRes() - start);
             if (hash.isEmpty() || simpleDaw::SoundFontStamp::read(file) != stamp)
                 return ju::String{};
             std::erase_if(*cache, [&](const auto& entry) { return entry.first.file == file; });
@@ -10201,30 +10223,39 @@ private:
         const DiagnosticRecorder::Scope timing(diagnostics, DiagnosticRecorder::selection, "Live MIDI target synchronization", 2);
         if (!edit)
             return;
+        auto& target = edit->simpleDawLiveMidiTarget;
+        const auto publish = [&](uint64_t id) {
+            if (target.load(std::memory_order_relaxed) != id)
+                target.store(id, std::memory_order_relaxed);
+        };
+        // Tracktion stores recording enablement on each input destination.
+        // Read current instances so device and graph replacements need no cache invalidation.
         te::EditItemID armed;
-        const auto& inputs = edit->getAllInputDevices();
-        for (auto* track : te::getAudioTracks(*edit))
+        for (auto* input : edit->getAllInputDevices())
         {
-            if (trackType(*track) != TrackType::midi || drumMaster::isDrum(*track))
+            auto& device = input->getInputDevice();
+            if (!isHybridMidiInput(device) || !device.isEnabled())
                 continue;
-            for (auto* input : inputs)
+            for (auto* destination : input->destinations)
             {
-                if (isHybridMidiInput(input->getInputDevice()) && isArmed(*input, track->itemID))
+                if (!destination->recordEnabled || !destination->targetID.isValid() || destination->targetID == armed)
+                    continue;
+                auto* track = te::findAudioTrackForID(*edit, destination->targetID);
+                if (!track || trackType(*track) != TrackType::midi || drumMaster::isDrum(*track))
+                    continue;
+                if (armed.isValid())
                 {
-                    if (armed.isValid() && armed != track->itemID)
-                    {
-                        edit->simpleDawLiveMidiTarget.store(std::numeric_limits<uint64_t>::max(), std::memory_order_relaxed);
-                        return;
-                    }
-                    armed = track->itemID;
+                    publish(std::numeric_limits<uint64_t>::max());
+                    return;
                 }
+                armed = track->itemID;
             }
         }
         auto* selected = actionTrack();
         const auto preferred = armed.isValid() ? armed
             : selected && trackType(*selected) == TrackType::midi && !drumMaster::isDrum(*selected)
                 ? selected->itemID : te::EditItemID{};
-        edit->simpleDawLiveMidiTarget.store(preferred.getRawID(), std::memory_order_relaxed);
+        publish(preferred.getRawID());
         if (preferred.isValid() && edit->getCurrentPlaybackContext() == nullptr
             && engine.getDeviceManager().deviceManager.getCurrentAudioDevice() != nullptr)
         {
@@ -10242,9 +10273,13 @@ private:
 
     void updateControls(bool periodic = false)
     {
-        const DiagnosticRecorder::Scope refresh(diagnostics, DiagnosticRecorder::selection, "Controls refresh including Mixer", periodic ? 10 : 0);
-        const EffectTiming refreshTiming(diagnostics, DiagnosticRecorder::selection, EffectTiming::depth ? "Controls refresh including Mixer" : nullptr, false);
         updateLiveMidiTarget();
+        refreshControls(periodic);
+    }
+
+    void refreshControls(bool periodic = false)
+    {
+        const EffectTiming refreshTiming(diagnostics, "Controls refresh including Mixer", periodic);
         if (effectsEditor.isOpen() && !refreshDiagnosticEffectEditor())
         {
             hideEffectsEditor();
@@ -10255,8 +10290,9 @@ private:
         loopButton->setToggleState(edit && loopEnabled(), ju::dontSendNotification);
         clickButton->setToggleState(settings.getBoolValue("metronomeEnabled"), ju::dontSendNotification);
         countButton->setToggleState(settings.getBoolValue("countInEnabled"), ju::dontSendNotification);
+        const bool allowCreation = editingStopped() && canAddTrack();
         for (auto* control : trackCreationButtons)
-            control->setEnabled(editingStopped() && canAddTrack());
+            control->setEnabled(allowCreation);
         recordButton->setToggleState(recordActive(), ju::dontSendNotification);
         inspectorButton->setToggleState(inspectorVisible(), ju::dontSendNotification);
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
@@ -10277,10 +10313,13 @@ private:
                     else
                         actionSelection.clips.erase(clip->itemID);
                 }
-            const auto visible = arrangementAndMixerTracks();
-            std::erase_if(actionSelection.tracks, [this, &visible](auto id) {
-                return !visible.contains(trackForID(id));
-            });
+            if (!actionSelection.tracks.empty())
+            {
+                const auto visible = arrangementAndMixerTracks();
+                std::erase_if(actionSelection.tracks, [this, &visible](auto id) {
+                    return !visible.contains(trackForID(id));
+                });
+            }
         }
         const auto heightTargets = trackHeightTargets();
         heightButton->setEnabled(!heightTargets.empty());
@@ -10318,8 +10357,7 @@ private:
                 resized();
         }
 
-        DiagnosticRecorder::Scope inspectorRefresh(diagnostics, DiagnosticRecorder::selection, "Inspector refresh", periodic ? 10 : 0);
-        EffectTiming inspectorTiming(diagnostics, DiagnosticRecorder::selection, EffectTiming::depth ? "Inspector refresh" : nullptr, false);
+        EffectTiming inspectorTiming(diagnostics, "Inspector refresh", periodic);
         ju::String description;
         ju::String inspectorDetails;
         if (inspectorContext == EditingArea::tracks)
@@ -10493,14 +10531,20 @@ private:
         if (inspectorTrack)
         {
             ju::StringArray assigned;
+            bool armed = false;
             for (auto* input : edit->getAllInputDevices())
+            {
+                // Tracktion getTargets() excludes disabled devices.
                 if (input->getTargets().contains(inspectorTrack->itemID))
+                {
+                    armed |= isArmed(*input, inspectorTrack->itemID);
                     assigned.add(inputRouteLabel(input->getInputDevice()));
+                }
+            }
             static_cast<ju::Button*>(trackInputButtons[0])->setButtonText(
                 assigned.isEmpty() ? ju::String("INPUT") : assigned.joinIntoString(", "));
-            static_cast<ju::Button*>(trackInputButtons[1])->setToggleState(trackIsArmed(*inspectorTrack),
-                                                                           ju::dontSendNotification);
-            trackInputButtons[1]->setEnabled(canEditInspector && !isDrum && trackHasEnabledInput(*inspectorTrack));
+            static_cast<ju::Button*>(trackInputButtons[1])->setToggleState(armed, ju::dontSendNotification);
+            trackInputButtons[1]->setEnabled(canEditInspector && !isDrum && !assigned.isEmpty());
         }
         const auto* eq = channelEQ(channelList);
         for (size_t index = 0; index < inspectorEQ.size(); ++index)
@@ -10625,7 +10669,6 @@ private:
             : inspectorTrack && canApplyInspectorSettings(*inspectorTrack)));
         inspector.setActive(edit && active == EditingArea::inspector);
         inspectorTiming.finish();
-        inspectorRefresh.finish();
         effectsEditor.setActive(edit && effectsEditor.isVisible() && active == EditingArea::window);
         for (const auto& slot : actionButtons)
         {
@@ -10693,8 +10736,7 @@ private:
         }
         if (!periodic || panels.mixerOpen)
         {
-            const DiagnosticRecorder::Scope mixerRefresh(diagnostics, DiagnosticRecorder::selection, "Mixer refresh", periodic ? 10 : 0);
-            const EffectTiming mixerTiming(diagnostics, DiagnosticRecorder::selection, EffectTiming::depth ? "Mixer refresh" : nullptr, false);
+            const EffectTiming mixerTiming(diagnostics, "Mixer refresh", periodic);
             refreshMixer();
         }
 
@@ -10901,7 +10943,7 @@ private:
     bool pendingSoundFontPlay = false, pendingSoundFontRecord = false;
 #endif
     ju::ImageComponent outgoingEditor;
-    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { updateControls(); } };
+    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { refreshControls(); } };
     pluginBrowser::Browser browser { engine.getPluginManager(), settings };
     PianoRoll pianoRoll;
     DrumEditorSurface drumEditor { *this };

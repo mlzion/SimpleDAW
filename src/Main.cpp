@@ -611,12 +611,16 @@ private:
 
         // Vendor edits can change only the processor's private state. Check at
         // project close or replacement, outside the periodic title refresh.
+        bool flushed = false;
         for (auto* plugin : te::getAllPlugins(*edit, false))
             if (auto* external = dynamic_cast<te::ExternalPlugin*>(plugin);
                 external && external->isVST3() && external->getAudioPluginInstance())
+            {
                 external->flushPluginStateToValueTree();
+                flushed = true;
+            }
 
-        return differsFromCheckpoint();
+        return flushed && differsFromCheckpoint();
     }
 
     void setSavedProjectCheckpoint()

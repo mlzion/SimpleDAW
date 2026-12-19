@@ -23,6 +23,18 @@ public:
     };
 
     using Reporter = std::function<void(const juce::String&, double)>;
+    struct Diagnostics
+    {
+        std::function<bool()> enabled;
+        Reporter send;
+
+        // Sample once per preparation or accepted request, never per audio block.
+        const Reporter& current() const
+        {
+            static const Reporter disabled;
+            return enabled && enabled() ? send : disabled;
+        }
+    };
 
     struct Runtime
     {
@@ -97,9 +109,11 @@ public:
 
     void prepareToPlay(const graph::PlaybackInitialisationInfo& info) override
     {
-        const auto start = juce::Time::getMillisecondCounterHiRes();
+        const auto& report = diagnostics.current();
+        const auto start = report ? juce::Time::getMillisecondCounterHiRes() : 0;
         const juce::ScopeGuard completed { [&] {
-            emit("SoundFont graph preparation completed", juce::Time::getMillisecondCounterHiRes() - start);
+            if (report)
+                report("SoundFont graph preparation completed", juce::Time::getMillisecondCounterHiRes() - start);
         } };
         stopWorker();
         const auto* previous = [&]() -> const SimpleDawSoundFontGraph* {
@@ -144,15 +158,17 @@ public:
                     && track.bank == old->bank && track.program == old->program
                     && track.initialRequest == old->initialRequest;
                 ++track.display->runtimeReuses;
-                emit("SoundFont graph runtime hit" + track.identity + " loads="
-                     + juce::String(track.display->libraryLoads.load()) + " preparations="
-                     + juce::String(track.display->patchPreparations.load()), -1);
+                if (report)
+                    report("SoundFont graph runtime hit" + track.identity + " loads="
+                           + juce::String(track.display->libraryLoads.load()) + " preparations="
+                           + juce::String(track.display->patchPreparations.load()), -1);
                 continue;
             }
 
-            emit(juce::String("SoundFont graph runtime miss: ")
-                 + (previous ? "track, resource or patch changed" : "first graph or audio configuration changed")
-                 + track.identity, -1);
+            if (report)
+                report(juce::String("SoundFont graph runtime miss: ")
+                       + (previous ? "track, resource or patch changed" : "first graph or audio configuration changed")
+                       + track.identity, -1);
             track.runtime = std::make_shared<Runtime>();
             auto& runtime = *track.runtime;
             runtime.initialGeneration = runtime.prepared = track.initialRequest;
@@ -176,7 +192,7 @@ public:
                                       [&](const auto& item) { return item.first == track.library; });
             if (found == resolved.end())
             {
-                resolved.emplace_back(track.library, resolve(track));
+                resolved.emplace_back(track.library, resolve(track, report));
                 found = std::prev(resolved.end());
             }
             auto& slot = runtime.slots.front();
@@ -203,7 +219,7 @@ public:
                 return;
             job->rate = rate;
             job->blockSize = blockSize;
-            job->report = report;
+            job->diagnostics = diagnostics;
             job->hashFile = hashFile;
             retired = std::make_shared<std::atomic<bool>>(false);
             worker->addJob(std::function<juce::ThreadPoolJob::JobStatus()>(
@@ -220,7 +236,7 @@ public:
         }
     }
 
-    Reporter report;
+    Diagnostics diagnostics;
 
     void process(ProcessContext& context) override
     {
@@ -365,23 +381,18 @@ private:
         renderer.setShaping(0, controls[1], controls[2], controls[3], controls[4]);
     }
 
-    void emit(const juce::String& message, double duration) const
-    {
-        if (report)
-            report(message, duration);
-    }
-
-    FileStamp resolve(const Track& track) const
+    FileStamp resolve(const Track& track, const Reporter& report) const
     {
         const auto matches = [&](const FileStamp& candidate) {
             if (candidate.bytes < 0)
                 return false;
             if (track.library.fingerprint.isEmpty())
                 return true;
-            const auto start = juce::Time::getMillisecondCounterHiRes();
+            const auto start = report ? juce::Time::getMillisecondCounterHiRes() : 0;
             const auto hash = simpleDaw::soundFontFingerprint(candidate.file);
-            emit("SoundFont graph fingerprint" + track.identity + " file=" + candidate.file.getFileName()
-                 + " bytes=" + juce::String(candidate.bytes), juce::Time::getMillisecondCounterHiRes() - start);
+            if (report)
+                report("SoundFont graph fingerprint" + track.identity + " file=" + candidate.file.getFileName()
+                       + " bytes=" + juce::String(candidate.bytes), juce::Time::getMillisecondCounterHiRes() - start);
             return hash == track.library.fingerprint;
         };
         if (matches(track.library.relative))
@@ -431,22 +442,22 @@ private:
                        + " bytes=" + juce::String(file.bytes) + " bank=" + juce::String(bank)
                        + " program=" + juce::String(program), juce::Time::getMillisecondCounterHiRes() - start);
         };
-        const auto initialisation = juce::Time::getMillisecondCounterHiRes();
+        const auto initialisation = report ? juce::Time::getMillisecondCounterHiRes() : 0;
         try
         {
             auto engine = std::make_unique<Renderer>(rate, blockSize, 256, true);
             event("SoundFont renderer initialization", initialisation);
-            const auto load = juce::Time::getMillisecondCounterHiRes();
+            const auto load = report ? juce::Time::getMillisecondCounterHiRes() : 0;
             if (display)
                 ++display->libraryLoads;
             double enumerationMs = 0;
-            const int id = engine->loadLibrary(file.file.getFullPathName().toStdString(), &enumerationMs);
+            const int id = engine->loadLibrary(file.file.getFullPathName().toStdString(), report ? &enumerationMs : nullptr);
             event("SoundFont FluidSynth bank load including presets", load);
             if (id >= 0 && report)
                 report("SoundFont preset enumeration and sort" + identity, enumerationMs);
             if (id < 0)
                 return {};
-            const auto patch = juce::Time::getMillisecondCounterHiRes();
+            const auto patch = report ? juce::Time::getMillisecondCounterHiRes() : 0;
             if (display)
                 ++display->patchPreparations;
             const bool selected = engine->select(0, {id, bank, program});
@@ -474,7 +485,7 @@ private:
         std::vector<Item> items;
         double rate;
         int blockSize;
-        Reporter report;
+        Diagnostics diagnostics;
         Hash hashFile;
 
         void serviceRequest(Item& track)
@@ -518,10 +529,11 @@ private:
                 program = display.program;
             }
             runtime.prepared = generation;
+            const auto& report = diagnostics.current();
             if (report)
                 report("SoundFont worker accepted" + track.identity + " generation=" + juce::String(generation)
                        + (restoring ? " restore" : " editor"), -1);
-            const auto start = juce::Time::getMillisecondCounterHiRes();
+            const auto start = report ? juce::Time::getMillisecondCounterHiRes() : 0;
             FileStamp stamp;
             juce::String hash;
             if (restoring)
@@ -698,7 +710,8 @@ public:
         if (!source)
         {
             source = std::make_shared<SimpleDawSoundFontGraph>(playHeadState);
-            source->report = track.edit.simpleDawSoundFontReporter;
+            source->diagnostics = {track.edit.simpleDawSoundFontDiagnosticsEnabled,
+                                   track.edit.simpleDawSoundFontReporter};
             if (!offline)
             {
                 source->worker = track.edit.simpleDawSoundFontWorker;
