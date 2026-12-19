@@ -73,13 +73,13 @@
             const auto gate = masterSend(input);
             std::fprintf(stderr, "Routing export %s render=%d peaks=(%.9g,%.9g) direct=%d sendsDb=(%g,%g) "
                          "returnPan=(%g,%g) (-1 peak unavailable)\n", stage, int(ok),
-                         ok ? audio.getMagnitude(0, audio.getNumSamples()) : -1.0f,
-                         ok ? audio.getMagnitude(1, audio.getNumSamples()) : -1.0f,
+                         ok ? audio.getMagnitude(0, 0, audio.getNumSamples()) : -1.0f,
+                         ok ? audio.getMagnitude(1, 0, audio.getNumSamples()) : -1.0f,
                          gate ? int(*gate) : -1, sendLevel(input, Bus::fx1).value_or(-999),
                          sendLevel(input, Bus::fx2).value_or(-999), fader(*left)->getPan(), fader(*right)->getPan());
             return ok;
         };
-        if (!check(renderPath("fresh", *source, original) && original.getMagnitude(0, original.getNumSamples()) > 0.02f
+        if (!check(renderPath("fresh", *source, original) && original.getMagnitude(0, 0, original.getNumSamples()) > 0.02f
                    && gui.save(), "export and save fresh project"))
             return false;
         auto saved = te::loadEditFromFile(engine, projectFile);
@@ -102,14 +102,14 @@
         fader(*fx2)->setPan(1.0f);
         setMasterSend(*source, false);
         setSendLevel(*source, Bus::fx1, -3.0f);
-        if (!check(renderPath("fx1Only", *source, fx1Only) && fx1Only.getMagnitude(0, fx1Only.getNumSamples()) > 0.01f
-                   && fx1Only.getMagnitude(1, fx1Only.getNumSamples()) < 0.00002f,
+        if (!check(renderPath("fx1Only", *source, fx1Only) && fx1Only.getMagnitude(0, 0, fx1Only.getNumSamples()) > 0.01f
+                   && fx1Only.getMagnitude(1, 0, fx1Only.getNumSamples()) < 0.00002f,
                    "FX1-only export carries the left-panned return and suppresses direct audio"))
             return false;
         setSendLevel(*source, Bus::fx1, silentSendDb);
         setSendLevel(*source, Bus::fx2, -9.0f);
-        if (!check(renderPath("fx2Only", *source, fx2Only) && fx2Only.getMagnitude(1, fx2Only.getNumSamples()) > 0.01f
-                   && fx2Only.getMagnitude(0, fx2Only.getNumSamples()) < 0.00002f,
+        if (!check(renderPath("fx2Only", *source, fx2Only) && fx2Only.getMagnitude(1, 0, fx2Only.getNumSamples()) > 0.01f
+                   && fx2Only.getMagnitude(0, 0, fx2Only.getNumSamples()) < 0.00002f,
                    "FX2-only export carries the right-panned return and suppresses direct audio"))
             return false;
         setMasterSend(*source, true);
@@ -159,8 +159,8 @@
         source->setMute(true);
         setMasterSend(*drum, false);
         setSendLevel(*drum, Bus::fx2, 0.0f);
-        if (!check(renderPath("drums", *drum, drums) && drums.getMagnitude(1, drums.getNumSamples()) > 0.01f
-                   && drums.getMagnitude(0, drums.getNumSamples()) < 0.00002f,
+        if (!check(renderPath("drums", *drum, drums) && drums.getMagnitude(1, 0, drums.getNumSamples()) > 0.01f
+                   && drums.getMagnitude(0, 0, drums.getNumSamples()) < 0.00002f,
                    "Drum Master exports its lanes through FX2 with direct Master disabled"))
             return false;
         source->setMute(false);

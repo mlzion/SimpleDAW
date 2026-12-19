@@ -25,6 +25,8 @@
         gui.setVisible(true);
         pump();
         gui.setProject(te::createEmptyEdit(gui.engine, project), project);
+        // The fixture reports to stderr independently of GUI recorder settings.
+        gui.edit->simpleDawSoundFontDiagnosticsEnabled = [] { return true; };
         gui.edit->simpleDawSoundFontReporter = [](const ju::String& event, double ms) {
             std::fprintf(stderr, "WF3B %s (%.1f ms)\n", event.toRawUTF8(), ms);
         };
@@ -143,6 +145,9 @@
                 const ju::ScopedLock lock(display.requestLock);
                 return display.editorRequest;
             }();
+            std::fprintf(stderr, "WF3B graph allocated=%d worker jobs=%d track=%lld\n",
+                         int(context && context->isPlaybackGraphAllocated()), gui.fontWorker.getNumJobs(),
+                         static_cast<long long>(track->itemID.getRawID()));
             std::fprintf(stderr, "WF3B editor request=%u loads=%u preparations=%u runtime reuses=%u\n",
                          unsigned(editorRequest), display.libraryLoads.load(),
                          display.patchPreparations.load(), display.runtimeReuses.load());

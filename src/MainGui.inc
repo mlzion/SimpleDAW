@@ -1853,15 +1853,22 @@ public:
         if (!linkedNotes(*gui.edit, 61))
             return fail(__LINE__);
         checkpoint("move linked child, Undo and Redo");
-        const auto move = gui.movePlan({ clone }, 1, duration);
-        if (!gui.applyClipChanges(move, "Move clone") || clone->getTrack() != gui.trackAt(sourceRow + 1)
-            || source->getPosition().getStart() != start || !gui.movePlan({ clone }, 1, {}).empty())
+        // Undo detaches the clip tree before adding it back. The track may
+        // release the last Clip::Ptr between those actions.
+        const auto childOnRow = [&](int row) {
+            clone = te::findClipForID(*gui.edit, cloneID);
+            return clone && clone->getTrack() == gui.trackAt(row)
+                && gui.cloneRole(*clone) == CloneRole::child && linkedNotes(*gui.edit, 61);
+        };
+        if (!gui.applyClipChanges(gui.movePlan({ clone }, 1, duration), "Move clone")
+            || !childOnRow(sourceRow + 1) || source->getPosition().getStart() != start
+            || !gui.movePlan({ clone }, 1, {}).empty())
             return fail(__LINE__);
         gui.useHistory(false);
-        if (clone->getTrack() != gui.trackAt(sourceRow))
+        if (!childOnRow(sourceRow))
             return fail(__LINE__);
         gui.useHistory(true);
-        if (clone->getTrack() != gui.trackAt(sourceRow + 1))
+        if (!childOnRow(sourceRow + 1))
             return fail(__LINE__);
         checkpoint("apply linked Inspector velocity, colour and mute");
         gui.setMidiInspectorValue(midiVelocityProperty, 50, 100, "Velocity");
@@ -2488,12 +2495,14 @@ public:
             std::fprintf(stderr, "WF5C editor: %s\n", message);
             return false;
         };
-        const auto project = folder.getChildFile("pilot.tracktionedit");
         const auto settings = folder.getChildFile("gui.settings");
         MainGui gui(engine, settings);
-        gui.setProject(te::createEmptyEdit(engine, project), project);
-        gui.addTrack(false);
-        auto* track = gui.actionTrack();
+        auto* track = gui.createManagedFixture(folder.getChildFile("pilot.tracktionedit"));
+        if (!track)
+            return fail("create managed cabinet project");
+        const auto project = gui.projectFile;
+        const auto trackID = track->itemID;
+        gui.selectTrack(gui.visibleTracks().indexOf(track));
         gui.addInspectorEffect(gui.resolveInspectorChannel(), firstLibraryEffectChoice + libraryFx::count);
         const auto effects = audioInserts(track);
         if (effects.size() != 1)
@@ -2523,7 +2532,9 @@ public:
         if (!gui.saveProjectAsFile(folder.getChildFile("fork.tracktionedit")))
             return fail("Save As with user cabinet");
         auto& fork = *gui.edit;
-        if (!cabinetIR::fileFor(fork, id).existsAsFile())
+        const auto copiedIR = cabinetIR::fileFor(fork, id);
+        if (!gui.managedProject() || !copiedIR.isAChildOf(gui.projectFile.getParentDirectory())
+            || copiedIR == adopted || !copiedIR.existsAsFile() || !copiedIR.hasIdenticalContentTo(original))
             return fail("Save As carries original cabinet media");
         if (!adopted.deleteFile())
             return fail("create missing cabinet fixture");
@@ -2531,7 +2542,10 @@ public:
         if (!missing)
             return fail("reopen source after missing WAV");
         gui.setProject(std::move(missing), project);
-        track = audioRouting::arrangementTracks(*gui.edit).getLast();
+        track = gui.trackForID(trackID);
+        if (!track)
+            return fail("reopen original cabinet track");
+        gui.selectTrack(gui.visibleTracks().indexOf(track));
         const auto reopened = audioInserts(track);
         if (reopened.size() != 1)
             return fail("restore amp and persisted reference");
@@ -2541,14 +2555,12 @@ public:
             || !gui.effectsEditor.importCabinet(*restored, original))
             return fail("display missing file and relink through editor");
 
-        const auto newPath = folder.getChildFile("other").getChildFile("other.tracktionedit");
-        if (newPath.getParentDirectory().createDirectory().failed())
-            return false;
         MainGui other(engine, settings);
-        other.setProject(te::createEmptyEdit(engine, newPath), newPath);
-        other.addTrack(false);
+        auto* otherTrack = other.createManagedFixture(folder.getChildFile("other.tracktionedit"));
+        if (!otherTrack)
+            return fail("create managed preset destination");
+        other.selectTrack(other.visibleTracks().indexOf(otherTrack));
         other.addInspectorEffect(other.resolveInspectorChannel(), firstLibraryEffectChoice + libraryFx::count);
-        auto* otherTrack = other.actionTrack();
         const auto otherEffects = audioInserts(otherTrack);
         if (otherEffects.size() != 1 || !other.effectsEditor.open(otherTrack->itemID, otherEffects.front()->itemID)
             || other.effectsEditor.presets.size() != 4 || !other.effectsEditor.applyPreset(other.effectsEditor.presets.back())
@@ -3213,13 +3225,20 @@ private:
                 wave->setEnabled(true);
         manager.deviceManager.dispatchPendingMessages();
         manager.dispatchPendingUpdates();
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
 
         MainGui gui(engine, directory.getChildFile("routes.settings"));
         const auto path = directory.getChildFile("routes.tracktionedit");
         auto project = te::createEmptyEdit(engine, path);
-        ensureTypedAudioTracks(*project, 2);
+        // The initial track supplied by Tracktion also needs an explicit
+        // type for the production track Copy command.
+        project->ensureNumberOfAudioTracks(2);
+        for (auto* track : te::getAudioTracks(*project))
+            track->state.setProperty(trackTypeProperty, "Audio", nullptr);
         gui.setProject(std::move(project), path);
+        // Creating tracks schedules Tracktion's MIDI inventory update.
+        // Finish device setup before retaining any input instances.
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        manager.dispatchPendingUpdates();
         auto& routeEdit = gui.edit;
         auto& transport = routeEdit->getTransport();
         transport.ensureContextAllocated();
@@ -3267,10 +3286,15 @@ private:
         if (toggleInput(input, first).failed() || isArmed(input, first.itemID)
             || !isArmed(input, second.itemID) || toggleInput(input, first).failed())
             return false;
+        std::fprintf(stderr, "Checking hosted track copy and route history\n");
         using Action = UniversalAction;
         gui.selectTrack(0);
+        if (gui.actionTrack() != &first || !gui.canDispatch(Action::copy))
+            return false;
         gui.dispatchAction(Action::copy);
         gui.selectTrack(1);
+        if (gui.actionTrack() != &second || !gui.canDispatch(Action::paste))
+            return false;
         gui.dispatchAction(Action::paste);
         auto* clone = gui.trackAt(2);
         if (!clone || !isArmed(input, clone->itemID) || !isArmed(input, first.itemID)

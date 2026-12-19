@@ -58,15 +58,6 @@
             std::fprintf(stderr, "Hosted transport: stage 1: reopen hosted device: %s\n", reopenError.toRawUTF8());
             return false;
         }
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
-        manager.dispatchPendingUpdates();
-        auto* device = audioDevices.getCurrentAudioDevice();
-        if (!check(device && audioDevices.getCurrentAudioDeviceType() == "Hosted Device"
-                   && device->getActiveOutputChannels().countNumberOfSetBits() == 2
-                   && device->getCurrentBufferSizeSamples() == parameters.blockSize,
-                   "stage 1: confirm the active hosted stereo device and block size"))
-            return false;
-
         const auto directory = ju::File::getSpecialLocation(ju::File::tempDirectory)
             .getNonexistentChildFile("SimpleDAW-mixer-b3", {});
         if (directory.createDirectory().failed())
@@ -98,7 +89,9 @@
         gui.settings.setValue("countInEnabled", false);
         const auto file = directory.getChildFile("mixer.tracktionedit");
         auto project = te::createEmptyEdit(engine, file);
-        ensureTypedAudioTracks(*project, 2);
+        project->ensureNumberOfAudioTracks(2);
+        for (auto* track : te::getAudioTracks(*project))
+            track->state.setProperty(trackTypeProperty, "Audio", nullptr);
         const auto ordinary = te::getAudioTracks(*project);
         auto* audio = ordinary[0];
         auto* live = ordinary[1];
@@ -118,6 +111,17 @@
         pattern->getSequence().addNote(36, te::BeatPosition::fromBeats(0.25), te::BeatDuration::fromBeats(0.1),
                                        127, 0, nullptr);
         gui.setProject(std::move(project), file);
+        // AudioTrack construction changes virtual MIDI input enablement.
+        // Drain its deferred device scan before starting the measured graph.
+        ju::MessageManager::getInstance()->runDispatchLoopUntil(100);
+        manager.dispatchPendingUpdates();
+        auto* device = audioDevices.getCurrentAudioDevice();
+        if (!check(device && audioDevices.getCurrentAudioDeviceType() == "Hosted Device"
+                   && device->getActiveOutputChannels().countNumberOfSetBits() == 2
+                   && device->getCurrentBufferSizeSamples() == parameters.blockSize,
+                   "stage 1: confirm the active hosted stereo device and block size"))
+            return false;
+
         auto& transport = gui.edit->getTransport();
         transport.looping = false;
 
@@ -164,6 +168,7 @@
         gui.pollMeters();
         gui.seek(0.0, false);
         const auto start = transport.getPosition();
+        const int midiInputsAtStart = manager.getNumMidiInDevices();
         gui.play();
         const bool startedWithAudio = transport.isPlaying() && waitFor([&] {
             return transport.isPlaying() && transport.getPosition() > start
@@ -174,6 +179,9 @@
         {
             const auto* context = gui.edit->getCurrentPlaybackContext();
             const auto* head = context ? context->getNodePlayHead() : nullptr;
+            std::fprintf(stderr, "Hosted transport: MIDI inputs at start=%d now=%d, graph allocated=%d, pending play=%d\n",
+                         midiInputsAtStart, manager.getNumMidiInDevices(),
+                         int(context && context->isPlaybackGraphAllocated()), int(context && context->isPlayPending()));
             std::fprintf(stderr, "Hosted transport: position %.3f s, output %.4f/%.4f, transport playing=%d, graph playing=%d, "
                          "count-in pending=%d, status=%s\n", transport.getPosition().inSeconds(),
                          block.getMagnitude(0, 0, block.getNumSamples()), block.getMagnitude(1, 0, block.getNumSamples()),
