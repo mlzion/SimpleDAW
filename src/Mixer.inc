@@ -620,6 +620,7 @@
             finishParameterGesture(*parameterGesture);
         if (open)
         {
+            hideExport();
             arrangementInspectorScroll = inspectorViewport.getViewPositionY();
             arrangementInspectorArea = actionSelection.requestedArea;
         }

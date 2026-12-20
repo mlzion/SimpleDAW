@@ -5,9 +5,14 @@ namespace audioExport
 {
 enum class Mode { mix, tracks, clips };
 
+constexpr std::array bitrates { 96, 128, 160, 192, 224, 256, 320 };
+constexpr std::array mp3Rates { 32000, 44100, 48000 };
+
 struct Options
 {
     Mode mode = Mode::mix;
+    bool mp3 = false;
+    int bitrate = 320;
     bool selectedTracks = false, selectedClips = false, window = false;
     std::optional<bool> tails;
     int silenceTenths = 20;
@@ -100,7 +105,7 @@ std::vector<Job> plan(te::Edit& edit, const Selection& selection, const Options&
                 do
                 {
                     const auto suffix = number == 1 ? ju::String{} : " (" + ju::String(number) + ")";
-                    job.file = target.getSiblingFile(name + suffix + ".wav");
+                    job.file = target.getSiblingFile(name + suffix + (options.mp3 ? ".mp3" : ".wav"));
                     ++number;
                 } while (job.file.exists() || std::any_of(jobs.begin(), jobs.end(),
                     [&](const Job& other) { return other.file == job.file; }));
@@ -184,7 +189,7 @@ Frame schedule(te::Edit& edit, te::TimeRange time, double rate, const Options& o
 // Stream the float render once. Mix clicks after Master, measure before
 // integer quantisation, and keep both the native tail and padding click-free.
 bool finish(te::Edit& edit, const Job& job, const Options& options, int bars,
-            const ju::File& rendered, const ju::File& output, bool& clipped)
+            const ju::File& rendered, const ju::File& output, bool& clipped, ExportProgress& progress)
 {
     ju::WavAudioFormat wav;
     std::unique_ptr<ju::AudioFormatReader> reader(wav.createReaderFor(rendered.createInputStream().release(), true));
@@ -212,7 +217,7 @@ bool finish(te::Edit& edit, const Job& job, const Options& options, int bars,
     if (!stream)
         return false;
     std::unique_ptr<ju::AudioFormatWriter> writer(wav.createWriterFor(stream.get(), rate, reader->numChannels,
-                                                                    options.depth, {}, 0));
+                                                                    options.mp3 ? 32 : options.depth, {}, 0));
     if (!writer)
         return false;
     stream.release();
@@ -223,6 +228,8 @@ bool finish(te::Edit& edit, const Job& job, const Options& options, int bars,
     size_t next = 0;
     for (Frame first = 0; first < total; first += block)
     {
+        if (!progress.step(ExportProgress::finishing, static_cast<float>(first) / total))
+            return false;
         const auto stop = std::min(first + block, total);
         const auto count = static_cast<int>(stop - first);
         buffer.clear();
@@ -252,8 +259,54 @@ bool finish(te::Edit& edit, const Job& job, const Options& options, int bars,
     return writer->flush();
 }
 
+ju::File encoder()
+{
+    return ju::File::getSpecialLocation(ju::File::currentExecutableFile).getSiblingFile("lame");
+}
+
+ju::Result encode(const ju::File& pcm, const ju::File& output, int bitrate, int rate, ExportProgress& progress)
+{
+#if JUCE_LINUX
+    // Never invoke a shell or search PATH. Use explicit rate to prevent LAME
+    // from downsampling at lower bitrates. Both paths are private temporaries.
+    std::string args[] { encoder().getFullPathName().toStdString(), "--silent", "--noreplaygain",
+                         "--cbr", "-b", std::to_string(bitrate), "--resample", std::to_string(rate),
+                         pcm.getFullPathName().toStdString(), output.getFullPathName().toStdString() };
+    std::vector<char*> argv;
+    for (auto& arg : args)
+        argv.push_back(arg.data());
+    argv.push_back(nullptr);
+    pid_t pid {};
+    if (::posix_spawn(&pid, argv.front(), nullptr, nullptr, argv.data(), environ) != 0)
+        return ju::Result::fail("Cannot start bundled LAME encoder");
+    ju::WavAudioFormat wav;
+    std::unique_ptr<ju::AudioFormatReader> reader(wav.createReaderFor(pcm.createInputStream().release(), true));
+    const double bytes = reader ? reader->lengthInSamples * (bitrate * 125.0 / rate) : 0;
+    int status = 0;
+    for (;;)
+    {
+        const float fraction = bytes > 0 ? static_cast<float>(output.getSize() / bytes) : 0;
+        if (!progress.step(ExportProgress::encoding, fraction))
+        {
+            ::kill(pid, SIGKILL);
+            while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
+            return ju::Result::fail("Export cancelled");
+        }
+        const auto result = ::waitpid(pid, &status, WNOHANG);
+        if (result == pid)
+            break;
+        if (result < 0 && errno != EINTR)
+            return ju::Result::fail("Cannot check MP3 encoder status");
+        ju::Thread::sleep(15);
+    }
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && output.getSize() > 0)
+        return ju::Result::ok();
+#endif
+    return ju::Result::fail("MP3 encoding failed");
+}
+
 ju::Result render(te::Edit& edit, const std::vector<Job>& jobs, const Options& options,
-                  bool paused, int bars, bool& clipped)
+                  bool paused, int bars, bool& clipped, ExportProgress progress = {})
 {
     clipped = false;
     if (jobs.empty())
@@ -264,12 +317,23 @@ ju::Result render(te::Edit& edit, const std::vector<Job>& jobs, const Options& o
     ju::WavAudioFormat wav;
     const auto deviceRate = edit.engine.getDeviceManager().getSampleRate();
     const double rate = options.rate ? options.rate : (deviceRate > 0 ? deviceRate : 44100.0);
+    if (options.mp3)
+    {
+        if (std::find(mp3Rates.begin(), mp3Rates.end(), rate) == mp3Rates.end())
+            return ju::Result::fail("MP3 requires 32, 44.1 or 48 kHz");
+        if (std::find(bitrates.begin(), bitrates.end(), options.bitrate) == bitrates.end())
+            return ju::Result::fail("Unsupported MP3 bitrate");
+        if (!encoder().existsAsFile())
+            return ju::Result::fail("Bundled LAME encoder is missing");
+    }
     if (!wav.getPossibleSampleRates().contains(static_cast<int>(rate)))
         return ju::Result::fail("Unsupported WAV sample rate");
     for (const auto& job : jobs)
         if (job.file.exists())
             return ju::Result::fail("File already exists: " + job.file.getFileName());
 
+    progress.total = static_cast<int>(jobs.size());
+    ju::ScopedValueSetter<ExportProgress*> active(SimpleDawUIBehaviour::exportMonitor, &progress);
     mixerAutomation::followTransport(edit, true, {});
     const ju::ScopeGuard restoreMix { [&] {
         mixerAutomation::followTransport(edit, paused, edit.getTransport().getPosition());
@@ -277,7 +341,11 @@ ju::Result render(te::Edit& edit, const std::vector<Job>& jobs, const Options& o
     const te::Edit::ScopedRenderStatus rendering(edit, true);
     for (const auto& job : jobs)
     {
+        ++progress.index;
+        if (!progress.step(ExportProgress::preparing, 0))
+            return ju::Result::fail("Export cancelled");
         ju::TemporaryFile output(job.file);
+        const ju::TemporaryFile pcm(".wav");
         const ju::TemporaryFile raw(".wav");
         te::Renderer::Parameters params(edit);
         params.destFile = raw.getFile();
@@ -293,8 +361,19 @@ ju::Result render(te::Edit& edit, const std::vector<Job>& jobs, const Options& o
         if (options.tails.value_or(!options.window))
             params.endAllowance = te::TimeDuration::fromSeconds(30);
         if (te::Renderer::renderToFile("Export WAV", params) != raw.getFile()
-            || !finish(edit, job, options, bars, raw.getFile(), output.getFile(), clipped))
-            return ju::Result::fail("Could not render " + job.file.getFileName());
+            || progress.cancelled
+            || !finish(edit, job, options, bars, raw.getFile(), options.mp3 ? pcm.getFile() : output.getFile(),
+                       clipped, progress))
+            return ju::Result::fail(progress.cancelled ? ju::String("Export cancelled")
+                                                       : "Could not render " + job.file.getFileName());
+        if (options.mp3)
+        {
+            auto result = encode(pcm.getFile(), output.getFile(), options.bitrate, static_cast<int>(rate), progress);
+            if (result.failed())
+                return result;
+        }
+        if (!progress.step(ExportProgress::publishing, 1))
+            return ju::Result::fail("Export cancelled");
         // Atomically publish beside the destination without replacing a file
         // created while the render was running.
 #if JUCE_LINUX

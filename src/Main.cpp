@@ -19,6 +19,10 @@
 #include <filesystem>
 #if JUCE_LINUX
 #include <fcntl.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#include <signal.h>
+#include <unistd.h>
 #endif
 #include <numeric>
 #include <set>
@@ -84,10 +88,25 @@ ju::String clipDisplayName(const ju::String& name)
 constexpr int maxTracks = 24;
 constexpr const char* applicationTitle = "SimpleDAW v" SIMPLEDAW_RELEASE_VERSION;
 
+struct ExportProgress
+{
+    enum Stage { preparing, rendering, finishing, encoding, publishing };
+    std::function<bool(Stage, float, int, int)> proceed;
+    int index = 0, total = 0;
+    bool cancelled = false;
+
+    bool step(Stage stage, float fraction)
+    {
+        if (!cancelled && proceed)
+            cancelled = !proceed(stage, ju::jlimit(0.0f, 1.0f, fraction), index, total);
+        return !cancelled;
+    }
+};
+
 class SimpleDawUIBehaviour final : public te::UIBehaviour
 {
 public:
-    inline static thread_local WorkMonitor* exportMonitor = nullptr;
+    inline static thread_local ExportProgress* exportMonitor = nullptr;
 
     std::unique_ptr<ju::Component> createPluginWindow(te::PluginWindowState& state) override
     {
@@ -102,8 +121,8 @@ public:
     {
         auto* render = exportMonitor ? dynamic_cast<te::Renderer::RenderTask*>(&job) : nullptr;
         while (job.runJob() == ju::ThreadPoolJob::jobNeedsRunningAgain)
-            if (render)
-                exportMonitor->renderProgress(render->getCurrentTaskProgress());
+            if (render && !exportMonitor->step(ExportProgress::rendering, render->getCurrentTaskProgress()))
+                job.signalJobShouldExit();
     }
 };
 
@@ -219,6 +238,7 @@ bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
 }
 
 #include "AudioExport.inc"
+#include "ExportEditor.inc"
 
 // Keep established audio regression fixtures at their original rate and length.
 bool renderFixtureWave(te::Edit& edit, const ju::File& destination)
@@ -468,8 +488,7 @@ private:
         return false;
     }
 
-    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action, DefaultFolder folder,
-                    const ju::String& suggestedName = {})
+    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action, DefaultFolder folder)
     {
         const auto directory = chooserFolder(folder);
         if (directory == ju::File{})
@@ -482,7 +501,7 @@ private:
         // The internal chooser stays in this component's peer on Linux, so
         // opening it does not map another compositor-managed X11 window.
         chooser = std::make_unique<ju::FileChooser>(title,
-            suggestedName.isEmpty() ? directory : directory.getChildFile(suggestedName), filter, false, false, this);
+            directory, filter, false, false, this);
         const ju::Component::SafePointer<MainGui> owner(this);
         chooser->launchAsync(flags, [owner, action = std::move(action)](const ju::FileChooser& dialog) {
             // The pinned JUCE implementation still holds its modal component
@@ -1182,32 +1201,120 @@ private:
         return { actionSelection.tracks, actionSelection.clips, timeSelection };
     }
 
-    ju::Result renderExport(const ju::File& target, const audioExport::Options& options, bool& clipped)
+    void hideExport()
     {
-        if (!editingStopped())
-            return ju::Result::fail("Stop transport before exporting");
-        const auto jobs = audioExport::plan(*edit, exportSelection(), options, target);
-        WorkMonitor::Operation operation(monitor, "Exporting WAV");
-        ju::ScopedValueSetter<WorkMonitor*> progress(SimpleDawUIBehaviour::exportMonitor, &monitor);
-        return audioExport::render(*edit, jobs, options, paused, settings.getIntValue("countInBars", 1), clipped);
+        editorAnimator.cancelAnimation(&exportEditor, false);
+        exportEditor.setVisible(false);
     }
 
     void exportProject()
     {
-        if (!ready())
+        if (!ready() || exportEditor.busy)
             return;
-        const auto name = projectFile.getFileNameWithoutExtension();
-        chooseFile("Export stereo WAV", "*.wav",
-            ju::FileBrowserComponent::saveMode | ju::FileBrowserComponent::canSelectFiles,
-            [this, project = edit.get()](const ju::File& file) {
-                if (edit.get() != project)
-                    return;
-                bool clipped = false;
-                const auto result = renderExport(file.withFileExtension("wav"), {}, clipped);
-                if (result.failed())
-                    return report(result.getErrorMessage());
-                report(clipped ? "WAV exported with clipping" : "WAV exported");
-            }, DefaultFolder::exports, (name.isEmpty() ? ju::String("Mix") : name) + ".wav");
+        const auto directory = chooserFolder(DefaultFolder::exports);
+        if (directory == ju::File{})
+            return;
+        setMixerOpen(false);
+        closeSoundFontEditor();
+        hidePianoRoll();
+        hideDrumEditor();
+        hideEffectsEditor();
+        slideEditorOut({});
+        exportEditor.load(settings, projectFile, directory, exportSelection());
+        exportEditor.setVisible(true);
+        exportEditor.toFront(false);
+        resized();
+        slideEditorIn(exportEditor);
+        updateControls();
+    }
+
+    void configureExport()
+    {
+        editingPanelArea.addChildComponent(exportEditor);
+        exportEditor.browse.onClick = [this] {
+            chooseFile("Export folder", "*", ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectDirectories,
+                [this, project = edit.get()](const ju::File& file) {
+                    if (project == edit.get() && file.isDirectory())
+                        exportEditor.folder.setText(file.getFullPathName(), false);
+                }, DefaultFolder::exports);
+        };
+        exportEditor.cancel.onClick = [this] {
+            if (exportEditor.busy)
+            {
+                exportEditor.cancelled = true;
+                exportEditor.message("Cancelling...");
+                return;
+            }
+            const auto snapshot = exportEditor.createComponentSnapshot(exportEditor.getLocalBounds());
+            hideExport();
+            resized();
+            slideEditorOut(snapshot);
+            updateControls();
+        };
+        exportEditor.start.onClick = [this] { runExport(); };
+    }
+
+    void runExport()
+    {
+        auto& panel = exportEditor;
+        if (panel.busy || !editingStopped())
+            return panel.message("Stop transport before exporting");
+        const auto folder = panel.destination();
+        if (!folder.isDirectory())
+            return panel.message("Choose an existing destination folder");
+        auto base = panel.name.getText().trim();
+        if (base.endsWithIgnoreCase(".wav") || base.endsWithIgnoreCase(".mp3"))
+            base = base.dropLastCharacters(4).trim();
+        if (base.isEmpty() || base == "." || base == ".." || base != ju::File::createLegalFileName(base))
+            return panel.message("Enter a valid filename or prefix");
+        const auto options = panel.options();
+        const auto target = folder.getChildFile(base + (options.mp3 ? ".mp3" : ".wav"));
+        const auto jobs = audioExport::plan(*edit, exportSelection(), options, target);
+        if (jobs.empty())
+            return panel.message("No clips match the export filters");
+
+        // Keep native Edit operations on the message thread. Dispatch between
+        // blocks with only this dock accepting input while jobs borrow the Edit.
+        panel.busy = true;
+        panel.cancelled = false;
+        panel.form.setEnabled(false);
+        panel.open.setEnabled(false);
+        panel.start.setEnabled(false);
+        panel.enterModalState(false);
+        const ju::ScopeGuard restore { [&] {
+            panel.exitModalState(0);
+            panel.form.setEnabled(true);
+            panel.open.setEnabled(true);
+            panel.start.setEnabled(true);
+            panel.busy = false;
+            updateControls();
+        } };
+        ExportProgress progress;
+        double next = 0;
+        int lastStage = -1;
+        progress.proceed = [&](ExportProgress::Stage stage, float fraction, int index, int total) {
+            const auto now = ju::Time::getMillisecondCounterHiRes();
+            if (now >= next || stage != lastStage)
+            {
+                lastStage = stage;
+                next = now + 40;
+                constexpr const char* names[] { "Preparing", "Rendering", "Finishing", "Encoding MP3", "Saving" };
+                panel.message(ju::String(index) + " / " + ju::String(total) + "    " + names[stage] + "    "
+                              + ju::String(ju::roundToInt(fraction * 100)) + "%");
+                if (!ju::MessageManager::getInstance()->runDispatchLoopUntil(4))
+                    panel.cancelled = true;
+            }
+            return !panel.cancelled;
+        };
+        bool clipped = false;
+        const auto result = audioExport::render(*edit, jobs, options, paused, settings.getIntValue("countInBars", 1),
+                                                clipped, progress);
+        if (result.wasOk())
+            panel.remember(settings, projectFile);
+        const auto text = result.failed() ? result.getErrorMessage()
+            : ju::String(clipped ? "Export complete with clipping" : "Export complete");
+        panel.message(text);
+        report(text);
     }
 
     std::unique_ptr<ju::FileChooser> chooser;

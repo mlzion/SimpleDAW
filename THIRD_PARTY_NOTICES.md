@@ -1622,3 +1622,16 @@ The archived WF5C2 build includes the MIT-licensed Airwindows LeadAmp extraction
 - math_approx headers, jatinchowdhury18, commit `0c68d4d17242d707ba07fa7f1901692b7ed72d58`, BSD-3-Clause. [Upstream source and license](https://github.com/Chowdhury-DSP/math_approx/tree/0c68d4d17242d707ba07fa7f1901692b7ed72d58)
 
 The GNU GPL v3 and GNU AGPL v3 combination is permitted by section 13 of both licenses. The original terms continue to apply to their respective parts. `LICENSES/Rat` contains the retained notices, and the matching corresponding source contains the vendored headers and the production adapter.
+
+### LAME 3.100
+
+Linux MP3 export invokes the separate [LAME](https://lame.sourceforge.io/) encoder
+([project site](https://www.mp3dev.org/)), copyright the LAME authors. The
+unmodified frontend and library are distributed under the GNU Library General
+Public License v2 or later. See usr/share/doc/LAME in the AppImage for COPYING,
+LICENSE and README. The matching source delivery includes the complete upstream
+archive under LAME and SimpleDAW/scripts/linux/build-lame.sh. To rebuild in the
+Linux builder, place the archive in /opt/simpledaw/lame and run that script with
+bash. The standalone executable includes libmp3lame. It can be replaced in an
+extracted AppDir under usr/bin/lame. Distribute the source delivery alongside
+the AppImage.

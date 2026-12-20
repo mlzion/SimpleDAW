@@ -127,6 +127,12 @@ if(SIMPLEDAW_ASIO_SDK)
     target_include_directories(SimpleDAW PRIVATE "${SIMPLEDAW_ASIO_SDK}")
 endif()
 
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/opt/simpledaw/lame/bin/lame")
+    add_custom_command(TARGET SimpleDAW POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different /opt/simpledaw/lame/bin/lame "$<TARGET_FILE_DIR:SimpleDAW>/lame"
+        VERBATIM)
+endif()
+
 add_custom_command(TARGET SimpleDAW POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/assets/Drum Samples"

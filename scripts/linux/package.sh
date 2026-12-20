@@ -31,6 +31,11 @@ mkdir -p "$app/usr/"{bin,lib,share/doc,share/applications,share/icons/hicolor/sc
 install -m644 "$build/Qualification.txt" "$app/usr/share/doc/SimpleDAW-verification.txt"
 install -m755 "$root/scripts/linux/AppRun" "$app/AppRun"
 install -m755 "$exe" "$app/usr/bin/SimpleDAW"
+lame=/opt/simpledaw/lame
+cmp "$lame/bin/lame" "$(dirname -- "$exe")/lame"
+install -m755 "$lame/bin/lame" "$app/usr/bin/lame"
+mkdir -p "$app/usr/share/doc/LAME"
+install -m644 "$lame/"{COPYING,LICENSE,README} "$app/usr/share/doc/LAME/"
 strip --strip-unneeded "$app/usr/bin/SimpleDAW"
 diff -qr "$root/assets/Drum Samples" "$(dirname -- "$exe")/Drum Samples"
 cp -a "$(dirname -- "$exe")/Drum Samples" "$app/usr/bin/"
@@ -53,6 +58,7 @@ desktop_libraries=(libX11.so.6 libXext.so.6 libXcursor.so.1 libXrandr.so.2
     libXinerama.so.1 libXrender.so.1 libXss.so.1)
 dependencies="$scratch/ldd.txt"
 ldd "$exe" > "$dependencies"
+ldd "$app/usr/bin/lame" >> "$dependencies"
 for library in "${desktop_libraries[@]}"; do
     test -f "$multiarch/$library"
     ldd "$multiarch/$library" >> "$dependencies"
@@ -90,6 +96,7 @@ done | sort -u > "$app/usr/share/doc/Linux-runtime-packages.txt"
 # Use host ALSA, its configuration and PCM plugins together. The host C++
 # runtime also serves dynamically loaded sound providers and plugins.
 patchelf --set-rpath '$ORIGIN/../lib' "$app/usr/bin/SimpleDAW"
+patchelf --set-rpath '$ORIGIN/../lib' "$app/usr/bin/lame"
 for library in "$app/usr/lib/"*.so.*; do
     patchelf --set-rpath '$ORIGIN' "$library"
 done
@@ -98,6 +105,16 @@ readelf -d "$app/usr/bin/SimpleDAW" | grep -F '(RUNPATH)'
 export ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1
 export SOURCE_DATE_EPOCH=$(git -C "$root" show -s --format=%ct "$source_commit")
 "$tools/appimagetool" --no-appstream --runtime-file "$tools/runtime-x86_64" "$app" "$scratch/$name.AppImage"
+# Exercise the extracted payload with no host encoder lookup. Keep packaging
+# independent of any desktop or audio device on the build host.
+(
+    cd "$scratch"
+    unset APPIMAGE_EXTRACT_AND_RUN
+    "$scratch/$name.AppImage" --appimage-extract >/dev/null
+    test -x squashfs-root/usr/bin/lame
+    squashfs-root/usr/bin/lame --version
+    timeout 90 xvfb-run -a squashfs-root/AppRun --routing-export-test
+)
 install -m755 "$scratch/$name.AppImage" "$out/$name.AppImage"
 install -m644 "$app/usr/share/doc/Linux-runtime-packages.txt" "$out/$name-runtime-packages.txt"
 printf 'SimpleDAW packaging commit %s\n' "$source_commit" > "$out/$name-source.txt"

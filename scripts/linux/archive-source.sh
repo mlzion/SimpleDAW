@@ -24,6 +24,11 @@ if [[ -f "$fluidsynth_archive" ]]; then
     tar -xzf "$fluidsynth_archive" --strip-components=1 -C "$scratch/FluidSynth"
     printf 'FluidSynth %s\n' "$fluidsynth_revision" >> "$scratch/SOURCE-REVISIONS.txt"
 fi
+if [[ -f /opt/simpledaw/lame/lame_3.100.orig.tar.gz ]]; then
+    mkdir "$scratch/LAME"
+    cp /opt/simpledaw/lame/lame_3.100.orig.tar.gz "$scratch/LAME/"
+    echo 'LAME 3.100 ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e' >> "$scratch/SOURCE-REVISIONS.txt"
+fi
 tar --sort=name --mtime="@$epoch" --owner=0 --group=0 --numeric-owner -C "$scratch" -cf - . |
     gzip -n > "$out/$name-source.tar.gz"
 (cd "$out" && sha256sum "$name-source.tar.gz" > "$name-source.tar.gz.sha256")

@@ -233,6 +233,73 @@
                        "mono count-in, musical click, silent padding and unchanged mute"))
                 return false;
             source->setMute(false);
+
+#if JUCE_LINUX
+            options.mp3 = true;
+            options.metronome = options.countIn = false;
+            options.mode = Mode::mix;
+            const auto mp3 = root.getChildFile("Filtered mix.mp3");
+            const auto mix = plan(edit, scope, options, mp3);
+            if (!check(mix.size() == 1 && encoder().existsAsFile()
+                       && audioExport::render(edit, mix, options, false, 1, clipped).wasOk(),
+                       "encode using adjacent LAME"))
+                return false;
+            // MPEG-1 Layer III, 320 kbps index 14, 48 kHz index 1, mono.
+            ju::FileInputStream stream(mp3);
+            unsigned char header[4] {};
+            if (!check(stream.read(header, 4) == 4 && header[0] == 0xff && (header[1] & 0xfe) == 0xfa
+                       && (header[2] & 0xfc) == 0xe4 && (header[3] & 0xc0) == 0xc0,
+                       "default MP3 header"))
+                return false;
+            const auto decoded = root.getChildFile("Decoded.wav");
+            ju::ChildProcess decoder;
+            if (!check(decoder.start(ju::StringArray { encoder().getFullPathName(), "--silent", "--decode",
+                                                       mp3.getFullPathName(), decoded.getFullPathName() })
+                       && decoder.waitForProcessToFinish(5000), "decode exported MP3"))
+                return false;
+            std::unique_ptr<ju::AudioFormatReader> decodedReader(format.createReaderFor(decoded.createInputStream().release(), true));
+            if (!check(decodedReader && decodedReader->sampleRate == 48000 && decodedReader->lengthInSamples > 12000
+                       && decodedReader->read(&click, 0, 2400, 2400, true, true) && click.getMagnitude(0, 2400) > 0.001f,
+                       "decoded MP3 contains filtered audio"))
+                return false;
+            const auto pending = root.getChildFile("Pending.mp3");
+            auto batch = mix;
+            batch.front().file = pending;
+            const auto filesBefore = root.getNumberOfChildFiles(ju::File::findFiles);
+            for (auto stopAt : { ExportProgress::rendering, ExportProgress::finishing, ExportProgress::encoding })
+            {
+                ExportProgress control;
+                control.proceed = [stopAt](auto stage, float, int, int) { return stage != stopAt; };
+                const auto result = audioExport::render(edit, batch, options, false, 1, clipped, control);
+                if (!check(result.getErrorMessage() == "Export cancelled" && !pending.exists()
+                           && root.getNumberOfChildFiles(ju::File::findFiles) == filesBefore,
+                           "cancel without publishing or leaking partial output"))
+                    return false;
+            }
+            ExportProgress race;
+            race.proceed = [&](auto stage, float, int, int) {
+                if (stage == ExportProgress::publishing)
+                    pending.replaceWithText("existing");
+                return true;
+            };
+            if (!check(audioExport::render(edit, batch, options, false, 1, clipped, race).failed()
+                       && pending.loadFileAsString() == "existing", "protect file created during encoding"))
+                return false;
+            options.mode = Mode::tracks;
+            options.bitrate = 192;
+            options.mono = false;
+            scope.tracks.insert(drum->itemID);
+            scope.clips.insert(drum->getClips().getFirst()->itemID);
+            batch = plan(edit, scope, options, root.getChildFile("Batch.mp3"));
+            ExportProgress between;
+            between.proceed = [](auto, float, int index, int) { return index < 2; };
+            if (!check(batch.size() == 2 && audioExport::render(edit, batch, options, false, 1, clipped, between)
+                       .getErrorMessage() == "Export cancelled" && batch.front().file.getSize() > 0
+                       && batch.front().file.hasFileExtension("mp3") && !batch.back().file.exists(),
+                       "batch cancellation retains only completed files"))
+                return false;
+            std::fprintf(stderr, "Bundled MP3 encode, decode, cancellation and file protection passed\n");
+#endif
         }
 
         gui.setMixerOpen(true);

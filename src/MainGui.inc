@@ -336,6 +336,7 @@ public:
         editingPanelArea.addChildComponent(outgoingEditor);
         editingPanelArea.addChildComponent(effectsEditor);
         configureBrowser();
+        configureExport();
         outgoingEditor.setInterceptsMouseClicks(false, false);
         effectsEditor.addMouseListener(this, true);
         editingPanelArea.addChildComponent(pianoRoll);
@@ -875,6 +876,7 @@ public:
         hideDrumEditor();
         actionSelection.requestedArea = EditingArea::window;
         browser.setVisible(false);
+        hideExport();
         effectsEditor.setVisible(true);
         effectsEditor.toFront(false);
         resized();
@@ -918,6 +920,11 @@ public:
 
     bool prepareToQuit()
     {
+        if (exportEditor.busy)
+        {
+            exportEditor.cancelled = true;
+            return false;
+        }
         if (edit && (edit->getTransport().isPlaying() || countInPending()))
             stop();
         return confirmProjectChanges();
@@ -1091,7 +1098,14 @@ public:
         }
         else
 #endif
-        if (browser.isVisible())
+        if (exportEditor.isVisible())
+        {
+            editorAnimator.cancelAnimation(&exportEditor, false);
+            const auto height = std::min(278, ju::roundToInt(0.68 * arrangementArea.getHeight()));
+            editingPanelArea.setBounds(arrangementArea.removeFromBottom(height));
+            exportEditor.setBounds(editingPanelArea.getLocalBounds());
+        }
+        else if (browser.isVisible())
         {
             auto timeline = area.withTrimmedLeft(headerWidth);
             editingPanelArea.setBounds(timeline.removeFromBottom(ju::roundToInt(0.8 * timeline.getHeight())));
@@ -4304,7 +4318,7 @@ private:
     void getCommandInfo(ju::CommandID id, ju::ApplicationCommandInfo& info) override
     {
         static const char* names[] = {
-            "New", "Open", "Save", "Save As", "Import Audio", "Export Audio", "Exit",
+            "New", "Open", "Save", "Save As", "Import Audio", "Export", "Exit",
             "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete",
             "Audio Track", "MIDI Track", "MIDI Item", "Audio and MIDI Devices", "About SimpleDAW",
             "Locate File", "Audio Monitoring Report", "Play / Stop", "Record", "Import MIDI", "Cancel ruler gesture"
@@ -4356,6 +4370,8 @@ private:
 
     bool perform(const InvocationInfo& invocation) override
     {
+        if (exportEditor.busy)
+            return true;
         if ((invocation.commandID == playStop || invocation.commandID == deleteItem)
             && invocation.invocationMethod == InvocationInfo::fromKeyPress)
         {
@@ -7109,6 +7125,7 @@ private:
         hidePianoRoll();
         hideDrumEditor();
         setMixerOpen(false);
+        hideExport();
         soundFontPanelTrack = trackID;
         soundFontPanel = std::make_unique<ju::Viewport>();
         soundFontPanel->setViewedComponent(editor.release(), true);
@@ -7533,6 +7550,7 @@ private:
 
     void setProject(std::unique_ptr<te::Edit> next, const ju::File& file)
     {
+        hideExport();
         browser.setVisible(false);
         ++midiClickGeneration;
         if (!audioRouting::prepare(*next))
@@ -9501,6 +9519,7 @@ private:
             selection = row;
             actionSelection.setClips({ midi->itemID });
             pianoRollClip = midi->itemID;
+            hideExport();
             pianoRoll.setVisible(true);
             pianoRoll.toFront(false);
             resized();
@@ -10782,6 +10801,10 @@ private:
 
     void timerCallback() override
     {
+        if (exportEditor.busy)
+            return;
+        if (exportEditor.isVisible())
+            exportEditor.refresh(exportSelection());
         if (panels.mixerOpen && outgoingEditor.isVisible() && !editorAnimator.isAnimating(&outgoingEditor))
         {
             outgoingEditor.setVisible(false);
@@ -10958,6 +10981,7 @@ private:
     ParameterSlider inspectorVolume, inspectorPan, inspectorGain, inspectorFadeIn, inspectorFadeOut;
     ParameterSlider inspectorVelocity, inspectorTranspose;
     ju::Component editingPanelArea;
+    audioExport::Editor exportEditor;
     #include "BusInspector.inc"
     #include "Mixer.inc"
     #include "VmiRemote.inc"

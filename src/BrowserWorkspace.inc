@@ -48,6 +48,7 @@
         hideDrumEditor();
         hideEffectsEditor();
         slideEditorOut({});
+        hideExport();
         browser.open(mode);
         browser.setVisible(true);
         browser.toFront(false);
