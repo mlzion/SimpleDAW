@@ -19,3 +19,14 @@
 | T15 | Closed from application scope — secondary SSD mount | WF4 W26 passed. External mounting issue identified by the owner. [WF4 acceptance](testing/wf4.md) |
 | T16 | Open design debt — precedence and duplication | Resolve remaining conflicts in the Master Design. Patch retirement, compatibility stubs, legacy routing and duplicate selection mechanisms can be examined in scoped phases with current-version save/restore tests. [Precedence](specifications/README.md#specification-precedence-and-open-conflicts) |
 | T17 | Open — audio editing/playback and file safety | Qualify playback proxies for long/looped/stretched media, recovery and cleanup reference graph, export cancellation and streaming. Keep real-time processing separate from disk work and verify no source media disappears from an active project. [Historical limitations](acceptance/project-status-through-cb3-publication.md#historical-limitations--v021-accepted-baseline) |
+
+## v0.33.2 carry-forward findings
+
+| ID | Status | Evidence and follow-up |
+| --- | --- | --- |
+| T18 | Deferred — overlapping SoundFont requests | C08-R1 normal sequential activation passes; rapid overlapping selection failure from run 50555312229 remains unresolved. Investigate generation eligibility and worker lifecycle when scoped; no production correction claimed. |
+| T19 | Deferred — intermittent instrument replacement crash | VST3/SoundFont switching occasionally crashed; no reliable reproduction or established cause. Preserve diagnostics and investigate if recurrence increases. |
+| T20 | Deferred — intermittent duplicate track and WAV export crashes | One-time duplicate audio track crash and intermittent export crash; subsequent owner checks passed. Capture reproducible steps and logs on recurrence. |
+| T21 | Open qualification — VMI reconnect | Musical MIDI hotplug passed with manual track input reselection; remote-port reconnection unverified. Carry into advanced MIDI control. |
+
+See [stabilization audit](audits/v0.33.1-stabilization.md) and [closure](acceptance/v0.33.2-stabilization.md). Hosted transport, recording, routing export, clip and amplifier fixture corrections passed the full consolidated suite; do not treat that as proof of all hardware or stress behavior.
