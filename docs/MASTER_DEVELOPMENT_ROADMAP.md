@@ -19,7 +19,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.32.0 | Mixer Automation Foundation | Merged via PR #66 (`f3bf8063`); B5 owner 18/18 PASS, Level 2 4/4 PASS; [acceptance](acceptance/v0.32.0-MA1.md), [design](Automation-Design.md), [plan](v0.32.0-MA1-Implementation-Plan.md) |
 | v0.33.0 | External Plugin Hosting | Suspended after accepted B3-A02-R1; remaining B3-A03/A04, B4–B9 preserved in [closure](acceptance/v0.33.2-stabilization.md). |
 | v0.33.1 | Mandatory delta audit | Closed; [audit](audits/v0.33.1-stabilization.md). |
-| v0.33.2 | Stabilization and Streamlining | Engineering and functional acceptance complete; 23/23 automated, 6/6 owner L3. Corrected release identification and final publication/integration pending. [Closure](acceptance/v0.33.2-stabilization.md). |
+| v0.33.2 | Stabilization and Streamlining | Integrated via PR #67; 23/23 automated, owner accepted; formal publication deferred. [Closure](acceptance/v0.33.2-stabilization.md). |
 
 ## Recording scope split — owner approved 2026-12-13
 
