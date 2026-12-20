@@ -21,6 +21,8 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.33.1 | Mandatory delta audit | Closed; [audit](audits/v0.33.1-stabilization.md). |
 | v0.33.2 | Stabilization and Streamlining | Integrated via PR #67; 23/23 automated, owner accepted; formal publication deferred. [Closure](acceptance/v0.33.2-stabilization.md). |
 
+| v0.34.0 | Advanced Audio Export — WAV/MP3, combined project/track/clip/time-window filters, processed mix and individual track/clip files, mute/solo honored, automatic audio tails; native MIDI and dry export deferred. [IDEA-009 design](https://github.com/mlzion/SimpleDAW/blob/design-sandbox/SIMPLEDAW_IDEAS.md#idea-009--advanced-audio-export-2026-12-17); technical audit and specification promotion pending | Selected; technical audit pending |
+
 ## Recording scope split — owner approved 2026-12-13
 
 - v0.29.0: accepted independent punch passes, persistent audio take groups, Original split/mute recovery, active take selection, Delete Active Take, Keep Active Take, Explode Takes, group editing, undo/redo and persistence. Incomplete passes discarded. Audio Combine excluded. Separate take Inspector accepted; integration and optional click-to-audition deferred. B4 owner acceptance 15 PASS, 0 FAIL, 0 unverified; Level 2 run 49401532012 passed at `1bb6f1f3b85f7fdaa0b1623c07168b98a39f8d72`; merged via PR #63 (`d5b6ca29014ce6bfa3c4d72e9dcb1abb577b52a9`).
@@ -32,14 +34,17 @@ Outstanding cleanup: [Z register](Z-register.md). Z-010 icon refinement and Z-01
 
 | Placeholder | Scope |
 | --- | --- |
-| v0.51.0 | SoundFont and drum sample resources; remaining Drum Master V2 — review live recording and SF2 integration; mixer expansion delivered in v0.31.0; combines former v0.51.0 and v0.54.0 |
+| v0.51.0 | Advanced Drum Master Recording — lower priority; detailed scope deferred |
 | v0.52.0 | Track management and parent/child routing |
 | v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
 | v0.58.0 | Advanced automation and LFO — deferred UAT integration and copy/paste qualification, other extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
-| v0.59.0 | Advanced Audio Export — WAV/MP3, combined project/track/clip/time-window filters, processed mix and individual track/clip files, mute/solo honored, automatic audio tails; native MIDI and dry export deferred. [IDEA-009 design](https://github.com/mlzion/SimpleDAW/blob/design-sandbox/SIMPLEDAW_IDEAS.md#idea-009--advanced-audio-export-2026-12-17); technical audit and specification promotion pending |
 | v0.60.0 | Project safety and workflow refinement; Inspector Explode delivered in v0.32.0; review advanced mixed takes and MIDI editing during playback |
-| v0.61.0 | Performance audit and optimization |
 | v0.62.0 | Advanced MIDI Control — deferred VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
+
+## Closed planned inventory
+
+- SoundFont sample extraction (former v0.51.0 resource scope): satisfied through Polyphone and existing WAV support.
+- v0.61.0 Performance audit and optimization: superseded by v0.33.1, v0.33.2 and mandatory delta audits; broader performance qualification remains deferred.
 
 ## Shelved inventory
 
