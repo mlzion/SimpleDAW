@@ -479,7 +479,7 @@ private:
             report("Create or open a project first");
         else if (countInPending())
             report("Stop the count-in first");
-        else if (edit->getTransport().isRecording())
+        else if (!ordinaryTransport())
             report("Stop recording first");
         else if (edit->getTransport().isPlaying())
             report("Stop playback first");
@@ -675,7 +675,7 @@ private:
         const int choice = ju::AlertWindow::showYesNoCancelBox(ju::MessageBoxIconType::QuestionIcon,
             "Unsaved changes", "Save changes to " + projectFile.getFileName() + "?",
             "Save", "Discard", "Cancel", this);
-        return choice == 2 || (choice == 1 && save());
+        return editingStopped() && (choice == 2 || (choice == 1 && save()));
     }
 
     te::AudioTrack* selectedTrack()
@@ -724,7 +724,7 @@ private:
 
     void armInput(bool midi)
     {
-        if (!edit || edit->getTransport().isRecording())
+        if (!editingStopped())
             return;
         const bool playing = edit->getTransport().isPlaying();
         if (midi && playing)
@@ -773,7 +773,7 @@ private:
         if (choice == 0)
             return;
 
-        if (!edit || edit->getTransport().isRecording())
+        if (!editingStopped())
             return;
         track = te::findAudioTrackForID(*edit, trackID);
         if (!track)
@@ -857,13 +857,35 @@ private:
 
     void record(bool restarting = false)
     {
-        if (!ready() || countInPending() || edit->getTransport().isRecording())
+        // Only the internal repeated-pass handoff may run inside the punch hold.
+        if ((!restarting && !ready()) || !edit || countInPending() || edit->getTransport().isPlaying()
+            || edit->getTransport().isRecording() || edit->getTransport().isRecordingStopping()
+            || (deviceSetupDialog && deviceSetupDialog->isVisible()))
             return;
 
         if (edit->recordingPunchInOut && (!timeSelection || timeSelection->isEmpty()))
             return report("Drag across the ruler to select the punch range");
         if (edit->recordingPunchInOut && editCursor >= timeSelection->getStart())
             return warnPunch("Place the edit cursor before the punch selection.");
+        if (!restarting)
+        {
+            if (parameterGesture)
+                finishParameterGesture(*parameterGesture);
+            mixerGestureValues.clear();
+            envelopeGesture.reset();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            pendingFontEditor.reset();
+            if (soundFontPanel)
+                static_cast<simpleDaw::SoundFontEditor*>(soundFontPanel->getViewedComponent())->transportStopped();
+#endif
+            effectsEditor.activeDrag = nullptr;
+            ++effectsEditor.targetGeneration; // Invalidate outstanding preset and IR dialogs.
+            // Vendor windows can write processor state outside our control callbacks.
+            for (auto* plugin : te::getAllPlugins(*edit, false))
+                if (dynamic_cast<te::ExternalPlugin*>(plugin) && plugin->windowState && plugin->windowState->isWindowShowing())
+                    plugin->windowState->closeWindowExplicitly();
+            edit->getUndoManager().beginNewTransaction();
+        }
         const ju::ScopedValueSetter<bool> preparing(recordingTransition, true);
         resetRulerDrag();
         markerRow.cancel();
@@ -881,11 +903,14 @@ private:
             return report("Loading SoundFont instruments...");
         }
 #endif
+        recordingTrackOutput = false;
         bool armed = false, midiArmed = false, audioArmed = false;
         for (auto* instance : edit->getAllInputDevices())
             for (auto* track : te::getAudioTracks(*edit))
                 if (isArmed(*instance, track->itemID))
                 {
+                    // Track-to-track recording can include the post-mixer signal.
+                    recordingTrackOutput |= instance->getInputDevice().isTrackDevice();
                     const auto deviceType = instance->getInputDevice().getDeviceType();
                     const auto type = deviceType == te::InputDevice::waveDevice || deviceType == te::InputDevice::trackWaveDevice
                         ? TrackType::audio : TrackType::midi;
@@ -971,6 +996,16 @@ private:
 
         const bool punching = !punchDestinations.empty();
         const bool recording = edit->getTransport().isRecording();
+        if (recording && !punching)
+        {
+            effectsEditor.activeDrag = nullptr;
+            // End the last mixer transaction before native recorded-clip insertion.
+            if (parameterGesture)
+                finishParameterGesture(*parameterGesture);
+            mixerGestureValues.clear();
+            envelopeGesture.reset();
+            edit->getUndoManager().beginNewTransaction();
+        }
         // Native flags clear before insertion and application take recovery finish.
         const ju::ScopedValueSetter<bool> finalising(recordingTransition, recordingTransition || punching || recording);
         const bool cancelled = countInPending() && pendingCountGeneration
@@ -1007,6 +1042,8 @@ private:
             edit->simpleDawMetronome.stopGeneration.fetch_add(1, std::memory_order_release);
         bool insertionFailed = false;
         const bool retained = punching ? finishPunch(!discard, &insertionFailed) : recording && !discard;
+        if (recording || punching || countInPending() || !ordinaryTransport())
+            discardProtectedVmiCommands();
         cancelCountIn();
         edit->getTransport().setPosition(editCursor);
         paused = false;

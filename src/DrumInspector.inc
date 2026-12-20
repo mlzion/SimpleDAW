@@ -78,6 +78,8 @@
 
     void toggleDrumOverlap(ju::ValueTree lane)
     {
+        if (!editingStopped())
+            return;
         auto& history = edit->getUndoManager();
         history.beginNewTransaction("Set drum overlap");
         lane.setProperty(drumMaster::overlapProperty, !static_cast<bool>(lane[drumMaster::overlapProperty]), &history);
@@ -85,6 +87,8 @@
 
     void refreshDrumLibrary()
     {
+        if (edit && !editingStopped())
+            return;
         if (edit)
             for (auto* track : te::getAudioTracks(*edit))
                 if (auto* instrument = drumMaster::sampler(*track))
@@ -131,7 +135,7 @@
 
         menu.addItem(5, "Refresh Library");
         const int choice = menu.show();
-        if (!choice || !editingStopped())
+        if (!choice || !editingStopped() || !lane.isAChildOf(edit->state))
             return;
         auto& history = edit->getUndoManager();
         if (choice == 1)
@@ -141,7 +145,7 @@
             dialog.addTextEditor("note", lane[noteProperty].toString());
             dialog.addButton("Apply", 1);
             dialog.addButton("Cancel", 0, ju::KeyPress(ju::KeyPress::escapeKey));
-            if (dialog.runModalLoop() != 1)
+            if (dialog.runModalLoop() != 1 || !editingStopped() || !lane.isAChildOf(edit->state))
                 return;
             const auto text = dialog.getTextEditorContents("note").trim();
             const auto note = text.getIntValue();

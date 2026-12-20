@@ -80,6 +80,7 @@
         }
         if (edit->simpleDawTransportStart.started.load(std::memory_order_acquire) == pendingCountGeneration)
         {
+            discardProtectedVmiCommands();
             const auto action = pendingTransport;
             pendingTransport = PendingTransport::none;
             if (action == PendingTransport::recording)

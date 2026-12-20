@@ -81,6 +81,16 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && gui.actionSelection.singleTrack() == firstID && editor.isVisible(), "effect editor owns Universal Actions"))
         return false;
 
+    {
+        const ju::ScopedValueSetter<bool> transition(gui.recordingTransition, true);
+        const bool enabled = reverb->isEnabled();
+        adjust("room size", 0.8);
+        editor.bypass.onClick();
+        if (!check(!editor.applyPreset(editor.presets.front()) && reverb->isEnabled() == enabled
+                && near(reverb->getRoomSize(), 0.25), "reject effect callbacks during recording transition"))
+            return false;
+    }
+    editor.refresh();
     if (!check(editor.applyPreset(editor.presets.front()) && near(reverb->getDamp(), 0.6)
             && near(reverb->getDry(), 0.5), "complete factory preset"))
         return false;

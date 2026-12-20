@@ -690,7 +690,7 @@ public:
         inspectorControls.addChildComponent(inspectorMasterSend);
         inspectorMasterSend.onClick = [this] {
             auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-            if (!track || !mixerLive())
+            if (!track || !canChangeMasterSend(*track, false))
                 return;
             if (const auto state = audioRouting::masterSend(*track))
             {
@@ -845,7 +845,7 @@ public:
         inspectorEffects.setWantsKeyboardFocus(false);
         inspectorControls.addChildComponent(inspectorEffects);
         eqBypass.onClick = [this] {
-            if (auto* eq = channelEQ(resolveInspectorChannel().plugins); eq && mixerLive())
+            if (auto* eq = channelEQ(resolveInspectorChannel().plugins); eq && canBypass(*eq))
                 toggleEffectBypass(*eq);
             updateControls();
         };
@@ -3517,6 +3517,8 @@ private:
             else
                 gui.play();
             const auto* context = transport.getCurrentPlaybackContext();
+            if ((bars || (recording && punch)) && gui.mixerLive())
+                return false;
             if (!context || gui.countInPending() != (bars != 0))
                 return false;
             if ((recording || bars != 0) && (gui.canNavigateTimeline() || gui.canEditMetadata()
@@ -3551,6 +3553,22 @@ private:
                     std::fprintf(stderr, "TC1 %d-bar countdown expected %d callbacks got %d\n", bars, expected, callbacks);
                     return false;
                 }
+            }
+            // Exercise the actual command paths with two armed destinations.
+            const bool exerciseMix = recording && !bars;
+            if (exerciseMix)
+            {
+                const auto selected = gui.actionSelection.tracks;
+                gui.actionSelection.tracks = { first.itemID, second.itemID };
+                const auto actions = routeEdit->getUndoManager().getNumActionsInCurrentTransaction();
+                gui.applyVmiMixerCommand({ simpleDaw::vmi::Control::mute, 127, 0 }, mixerTarget(first));
+                gui.setMixerParameter(mixerTarget(first), MixerStrip::gain, -12);
+                gui.actionSelection.tracks = selected;
+                const auto gain = gui.mixerParameterValue(mixerTarget(first), MixerStrip::gain);
+                if (gui.mixerLive() == punch || first.isMuted(false) == punch || second.isMuted(false) == punch
+                    || !gain || (std::abs(*gain + 12) < 0.01) == punch
+                    || (punch && routeEdit->getUndoManager().getNumActionsInCurrentTransaction() != actions))
+                    return false;
             }
             bool wrapped = false;
             auto last = sync->time;
@@ -3589,6 +3607,23 @@ private:
                 if (!capture || capture->getFadeInType() != te::AudioFadeCurve::sCurve
                     || capture->getFadeOutType() != te::AudioFadeCurve::sCurve)
                     return false;
+                if (exerciseMix && !punch)
+                {
+                    gui.setMixerSwitch(first, MixerStrip::mute, false);
+                    gui.setMixerSwitch(second, MixerStrip::mute, false);
+                    gui.setMixerParameter(mixerTarget(first), MixerStrip::gain, 0);
+                    // The native file must contain the original input while both outputs were muted.
+                    auto* wave = dynamic_cast<te::WaveAudioClip*>(capture);
+                    if (!wave)
+                        return false;
+                    std::unique_ptr<ju::AudioFormatReader> reader(gui.arrangement.formats.createReaderFor(wave->getOriginalFile()));
+                    ju::AudioBuffer<float> samples(1, 512);
+                    if (!reader || !reader->read(&samples, 0, 512, reader->lengthInSamples / 2, true, false))
+                        return false;
+                    for (int n = 0; n < 512; ++n)
+                        if (std::abs(std::abs(samples.getSample(0, n)) - 0.2f) > 0.0001f)
+                            return false;
+                }
                 const auto recorded = capture->getPosition().time;
                 const auto edge = std::min(0.005, recorded.getLength().inSeconds() / 2);
                 if (std::abs(capture->getFadeIn().inSeconds() - edge) > 1e-8
@@ -3826,7 +3861,7 @@ private:
                     if (!transport.isRecording() || !gui.countInPending() || transport.looping.get()
                         || gui.editCursor.inSeconds() != 0.1 || wave->isMuted() == split)
                         return fail(__LINE__);
-                    if (gui.transportPhase() != TransportPhase::punch || gui.canEditMetadata()
+                    if (gui.transportPhase() != TransportPhase::punch || gui.mixerLive() || gui.canEditMetadata()
                         || gui.canNavigateTimeline() || gui.editingStopped() || gui.canEditClips() || gui.canSelectTake())
                         return fail(__LINE__);
                     auto changed = gui.punchDestinations;
@@ -4006,7 +4041,12 @@ private:
             processBlock();
         if (!midiContext || !midiContext->isPlaying())
             return false;
+        gui.serviceCountIn();
         sendNote(60, true);
+        gui.setMixerParameter(mixerTarget(*midiTrack), MixerStrip::balance, 25);
+        const auto livePan = gui.mixerParameterValue(mixerTarget(*midiTrack), MixerStrip::balance);
+        if (!livePan || std::abs(*livePan - 25) > 0.01)
+            return false;
         for (int n = 0; n < 8; ++n)
             processBlock();
         sendNote(60, false);
@@ -4404,7 +4444,7 @@ private:
         }
         const auto name = names[id - newProject];
         info.setInfo(name, name, "SimpleDAW", 0);
-        const auto stopped = edit && !edit->getTransport().isPlaying();
+        const auto stopped = editingStopped();
         const auto* track = trackAt(selection);
         switch (id)
         {
@@ -4614,6 +4654,7 @@ private:
 
     enum class TransportPhase { idle, paused, playback, playbackCountIn, recording, punch };
     bool recordingTransition = false;
+    bool recordingTrackOutput = false;
     ju::ValueTree nameTarget, loopTarget;
 
     TransportPhase transportPhase() const
@@ -4623,6 +4664,8 @@ private:
         const auto& transport = edit->getTransport();
         // Punch owns the shared Undo transaction even between native passes.
         bool capturing = recordingTransition || recordActive() || transport.isRecordingStopping();
+        if (const auto* context = transport.getCurrentPlaybackContext())
+            capturing |= context->getNumActivelyRecordingDevices() > 0;
 #if SIMPLEDAW_ENABLE_SOUNDFONT
         capturing |= pendingSoundFontRecord;
 #endif
@@ -5547,7 +5590,7 @@ private:
     {
         slider.setChangeNotificationOnlyOnRelease(false);
         slider.onDragStart = [this, &slider] {
-            if (edit && (!clipSlider(slider) || canEditClips()))
+            if (clipSlider(slider) ? canEditClips() : mixerLive())
             {
                 parameterGesture = &slider;
                 envelopeGesture.reset();
@@ -5565,7 +5608,7 @@ private:
         {
             envelopeGesture.reset();
             parameterGesture = nullptr;
-            if (!clipSlider(slider) || canEditClips())
+            if (clipSlider(slider) ? canEditClips() : mixerLive())
                 edit->getUndoManager().beginNewTransaction();
         }
     }
@@ -7012,7 +7055,7 @@ private:
     void setChannelEQ(te::PluginList& list, te::VolumeAndPanPlugin* volume, size_t band, float gain)
     {
         auto* eq = channelEQ(&list);
-        if (!eq && gain == 0.0f)
+        if (!mixerLive() || (!eq && (!ordinaryTransport() || gain == 0.0f)))
             return;
         if (!eq)
         {
@@ -7053,6 +7096,8 @@ private:
 
     bool openExternalPluginEditor(te::ExternalPlugin& plugin)
     {
+        if (!ordinaryTransport())
+            return false;
         if (plugin.isVST3())
         {
             plugin.showWindowExplicitly();
@@ -7152,7 +7197,7 @@ private:
             return;
         auto request = std::move(pendingFontEditor);
         auto* target = edit ? trackForID(request->id) : nullptr;
-        if (!target || instrumentKind(*target) != InstrumentKind::soundFont
+        if (!ordinaryTransport() || !target || instrumentKind(*target) != InstrumentKind::soundFont
             || request->selectionAtOpen != actionSelection.singleTrack()
             || request->root != configuredFolder(DefaultFolder::soundFonts)
             || request->generation != target->soundFontDisplay->request.load()
@@ -7167,7 +7212,7 @@ private:
 
     void openSoundFontEditor(te::AudioTrack& track, const FontMetadata* prepared = nullptr)
     {
-        if (!edit || instrumentKind(track) != InstrumentKind::soundFont)
+        if (!ordinaryTransport() || instrumentKind(track) != InstrumentKind::soundFont)
             return;
         WorkMonitor::Operation operation(monitor, "Opening SoundFont");
         const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, "SoundFont editor and library resolution");
@@ -7187,7 +7232,7 @@ private:
         const auto* project = edit.get();
         const auto safe = ju::Component::SafePointer<MainGui>(this);
         const auto resolveTrack = [safe, project, trackID] () -> te::AudioTrack* {
-            return safe && safe->edit.get() == project ? safe->trackForID(trackID) : nullptr;
+            return safe && safe->edit.get() == project && safe->ordinaryTransport() ? safe->trackForID(trackID) : nullptr;
         };
         auto values = simpleDaw::SoundFontEditor::defaults;
         for (std::size_t i = 0; i < values.size(); ++i)
@@ -7585,7 +7630,7 @@ private:
             return;
         const auto target = resolveInspectorChannel();
         for (auto* plugin : inspectorEffectsList(target))
-            if (ids.contains(plugin->itemID))
+            if (ids.contains(plugin->itemID) && canBypass(*plugin))
             {
                 const EffectTiming timing(diagnostics, DiagnosticRecorder::effects,
                                           plugin->isEnabled() ? "Bypass effect command" : "Enable effect command");
@@ -8233,7 +8278,7 @@ private:
         if (!edit)
             return report("Create or open a project first");
         auto& transport = edit->getTransport();
-        if (!transport.isPlaying() && !countInPending())
+        if (!transport.isPlaying() && ordinaryTransport())
         {
             if (!hasPlaybackOutput())
                 return reportNoPlaybackOutput();
@@ -8275,7 +8320,7 @@ private:
 
     void pause()
     {
-        if (!edit || edit->getTransport().isRecording())
+        if (!ordinaryTransport())
             return;
         auto& transport = edit->getTransport();
         if (transport.isPlaying())
@@ -8311,7 +8356,7 @@ private:
 
     void setLoopEnabled(bool enabled)
     {
-        if (!edit || edit->getTransport().isRecording())
+        if (!ordinaryTransport())
             return;
         if (countInPending() || !punchDestinations.empty())
             return;
@@ -8641,6 +8686,8 @@ private:
 
     void toggleTrackMute(te::AudioTrack& track)
     {
+        if (!mixerLive())
+            return;
         edit->getUndoManager().beginNewTransaction("Mute track");
         track.setMute(!track.isMuted(false));
         updateControls();
@@ -8648,6 +8695,8 @@ private:
 
     void toggleTrackSolo(te::AudioTrack& track)
     {
+        if (!mixerLive())
+            return;
         edit->getUndoManager().beginNewTransaction("Solo track");
         track.setSolo(!track.isSolo(false));
         updateControls();
@@ -9873,6 +9922,8 @@ private:
 
     void applyTrackReorder(const TrackReorder& plan)
     {
+        if (!editingStopped())
+            return;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction(plan.rootOrder ? "Reorder tracks" : "Reorder drum lanes");
         auto parent = plan.parent;
@@ -10520,6 +10571,10 @@ private:
     void refreshControls(bool periodic = false)
     {
         const EffectTiming refreshTiming(diagnostics, "Controls refresh including Mixer", periodic);
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (soundFontPanel)
+            soundFontPanel->setEnabled(ordinaryTransport());
+#endif
         if (effectsEditor.isOpen() && !refreshDiagnosticEffectEditor())
         {
             hideEffectsEditor();
@@ -10533,8 +10588,11 @@ private:
         if (!canEditClips())
         {
             loopTarget = {};
-            if (parameterGesture && clipSlider(*parameterGesture))
+            if (parameterGesture && (clipSlider(*parameterGesture) || !mixerLive()))
+            {
+                mixerGestureValues.clear();
                 finishParameterGesture(*parameterGesture);
+            }
         }
         if (clipDragSelection && !canEditClips())
         {
@@ -10550,7 +10608,7 @@ private:
         mixerButton->setToggleState(panels.mixerOpen, ju::dontSendNotification);
         refreshAutomationWorkspace();
         const bool autoOn = !edit || mixerAutomation::enabled(*edit);
-        autoReadButton.setEnabled(edit && !edit->isRendering());
+        autoReadButton.setEnabled(ordinaryTransport() && !edit->isRendering());
         autoReadButton.setToggleState(autoOn, ju::dontSendNotification);
         autoReadButton.setButtonText(autoOn ? "Auto ON" : "Auto OFF");
         updateTransportAppearance();
@@ -10667,7 +10725,7 @@ private:
         inspector.setText(busMode ? ju::String("BUS INSPECTOR")
                           : inspectorDetails.isEmpty() ? "INSPECTOR" : "INSPECTOR\n" + inspectorDetails,
                           ju::dontSendNotification);
-        const bool liveInspector = edit && !edit->getTransport().isRecording();
+        const bool liveInspector = mixerLive();
         const bool canEditInspector = editingStopped() && (channelList || inspectorClip);
         auto* colour = static_cast<ju::Button*>(colourInspectorButtons.front());
         colour->setVisible(inspectorTrack || inspectorClip);
@@ -10692,7 +10750,7 @@ private:
         mute->setVisible(channelList != nullptr);
         solo->setVisible(busMode ? channelTrack != nullptr : inspectorTrack != nullptr);
         for (auto* button : { mute, solo })
-            button->setEnabled(busMode ? liveInspector : edit != nullptr);
+            button->setEnabled(liveInspector);
         if (busMode && channelList)
         {
             mute->setToggleState(inspectorBusMuted(), ju::dontSendNotification);
@@ -10708,7 +10766,7 @@ private:
         for (auto* control : { &inspectorVolume, &inspectorPan })
         {
             control->setVisible(volume != nullptr);
-            control->setEnabled(liveInspector);
+            control->setEnabled(volume && canMixParameter(inspectorTarget, control == &inspectorVolume ? MixerStrip::gain : MixerStrip::balance));
         }
         if (volume)
         {
@@ -10723,7 +10781,7 @@ private:
         const auto masterState = mixerSwitchValue(inspectorTarget, MixerStrip::masterSend);
         const bool sendLayoutChanged = inspectorMasterSend.isVisible() != masterState.has_value();
         inspectorMasterSend.setVisible(masterState.has_value());
-        inspectorMasterSend.setEnabled(liveInspector && masterState.has_value());
+        inspectorMasterSend.setEnabled(masterState && sendTrack && canChangeMasterSend(*sendTrack, false));
         inspectorMasterSend.setToggleState(masterState.value_or(false), ju::dontSendNotification);
         for (size_t index = 0; index < inspectorSends.size(); ++index)
         {
@@ -10731,7 +10789,7 @@ private:
             const auto level = mixerParameterValue(inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
             slider.setParameterContext(level ? sendTrack->state : ju::ValueTree{});
             slider.setVisible(level.has_value());
-            slider.setEnabled(liveInspector && level.has_value());
+            slider.setEnabled(level.has_value() && canMixParameter(inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index)));
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);
             refreshAutomationDot(slider, inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index));
@@ -10767,11 +10825,11 @@ private:
             instrumentChoice.setButtonText(kind == InstrumentKind::external ? trackSynth(*inspectorTrack)->getName()
                 : ju::String(kind == InstrumentKind::fourOsc ? "Four Oscillator"
                              : kind == InstrumentKind::soundFont ? "SoundFont Player" : "None"));
-            instrumentEdit.setEnabled(kind == InstrumentKind::external
+            instrumentEdit.setEnabled(ordinaryTransport() && (kind == InstrumentKind::external
 #if SIMPLEDAW_ENABLE_SOUNDFONT
                 || kind == InstrumentKind::soundFont
 #endif
-            );
+            ));
             instrumentEdit.setTooltip(kind == InstrumentKind::fourOsc
                 ? "The dedicated Four Oscillator editor is planned" : "Open instrument editor");
         }
@@ -10805,18 +10863,18 @@ private:
             static_cast<ju::Button*>(trackInputButtons[1])->setToggleState(armed, ju::dontSendNotification);
             trackInputButtons[1]->setEnabled(canEditInspector && !isDrum && !assigned.isEmpty());
         }
-        const auto* eq = channelEQ(channelList);
+        auto* eq = channelEQ(channelList);
         for (size_t index = 0; index < inspectorEQ.size(); ++index)
         {
             auto& slider = inspectorEQ[index];
             slider.setVisible(channelList != nullptr);
-            slider.setEnabled(liveInspector);
+            slider.setEnabled(canMixParameter(inspectorTarget, static_cast<MixerStrip::Parameter>(MixerStrip::lowEQ + index)));
             if (!slider.isMouseButtonDown())
                 slider.setValue(mixerParameterValue(inspectorTarget,
                     static_cast<MixerStrip::Parameter>(MixerStrip::lowEQ + index)).value_or(0.0), ju::dontSendNotification);
         }
         eqBypass.setVisible(channelList != nullptr);
-        eqBypass.setEnabled(liveInspector && eq != nullptr);
+        eqBypass.setEnabled(eq && canBypass(*eq));
         EffectsEditor::updateBypassIndicator(eqBypass, eq && !eq->isEnabled());
         inspectorEffects.setVisible(channelList != nullptr);
         for (auto* button : effectButtons)
@@ -10853,7 +10911,7 @@ private:
                 inspectorEffects.setSelectedRows(rows, ju::dontSendNotification);
             effectButtons.front()->setEnabled(canEditInspector && effects.size() < maxInspectorEffects && browserDestination(inspectorTarget, false));
             auto& disable = *static_cast<ju::TextButton*>(effectButtons[1]);
-            disable.setEnabled(liveInspector && ids.size() == 1);
+            disable.setEnabled(ids.size() == 1 && selected && canBypass(*selected));
             EffectsEditor::updateBypassIndicator(disable, ids.size() == 1 && selected && !selected->isEnabled());
         }
         const auto canLoop = inspectorClip && canControlLoop(*inspectorClip);
@@ -10962,9 +11020,9 @@ private:
         recordMode->setToggleState(punch, ju::dontSendNotification);
         tempo.setEnabled(canChangePlaybackSettings);
         countButton->setEnabled(!countInPending());
-        pauseButton->setEnabled(edit && !countInPending() && !edit->getTransport().isRecording());
-        loopButton->setEnabled(edit && !countInPending() && !edit->getTransport().isRecording());
-        playButton->setEnabled(edit && pendingTransport != PendingTransport::recording);
+        pauseButton->setEnabled(ordinaryTransport());
+        loopButton->setEnabled(ordinaryTransport());
+        playButton->setEnabled(ordinaryTransport());
         recordButton->setEnabled(edit && (editingStopped() || recordButton->getToggleState()));
 
         if (edit)
@@ -11208,7 +11266,9 @@ private:
     bool pendingSoundFontPlay = false, pendingSoundFontRecord = false;
 #endif
     ju::ImageComponent outgoingEditor;
-    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); }, [this] { refreshControls(); } };
+    EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); },
+        [this] { refreshControls(); }, [this] { return ordinaryTransport() && !edit->isRendering(); },
+        [this] { return mixerLive(); }, [this](te::Plugin& plugin) { return canBypass(plugin); } };
     pluginBrowser::Browser browser { engine.getPluginManager(), settings };
     PianoRoll pianoRoll;
     DrumEditorSurface drumEditor { *this };

@@ -56,6 +56,7 @@
     void recordingFinished(te::InputDeviceInstance&, te::EditItemID,
                            const ju::ReferenceCountedArray<te::Clip>& clips) override
     {
+        const ju::ScopedValueSetter<bool> finalising(recordingTransition, true);
         for (auto* clip : clips)
             if (auto* audio = dynamic_cast<te::WaveAudioClip*>(clip))
                 initialiseFades(*audio);
