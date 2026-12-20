@@ -17,6 +17,9 @@
 #include <charconv>
 #include <cstring>
 #include <filesystem>
+#if JUCE_LINUX
+#include <fcntl.h>
+#endif
 #include <numeric>
 #include <set>
 #include <thread>
@@ -215,28 +218,18 @@ bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
     return plugin && track.pluginList.insertPlugin(plugin->state, index) != nullptr;
 }
 
-bool exportWave(te::Edit& edit, const ju::File& destination, bool paused = false)
-{
-    if (edit.getLength().inSeconds() <= 0.0)
-        return false;
+#include "AudioExport.inc"
 
-    ju::TemporaryFile output(destination);
-    ju::WavAudioFormat wave;
-    mixerAutomation::followTransport(edit, true, {});
-    const ju::ScopeGuard restoreMix { [&] {
-        mixerAutomation::followTransport(edit, paused, edit.getTransport().getPosition());
-    } };
-    const te::Edit::ScopedRenderStatus rendering(edit, true);
-    te::Renderer::Parameters options(edit);
-    options.destFile = output.getFile();
-    options.audioFormat = &wave;
-    options.time = {{}, edit.getLength()};
-    options.tracksToDo = te::toBitSet(te::getAllTracks(edit));
-    options.canRenderInMono = false;
-    options.useMasterPlugins = true;
-    options.bitDepth = 24;
-    return te::Renderer::renderToFile("Export stereo WAV", options) == output.getFile()
-        && output.overwriteTargetFileWithTemporary();
+// Keep established audio regression fixtures at their original rate and length.
+bool renderFixtureWave(te::Edit& edit, const ju::File& destination)
+{
+    audioExport::Options options;
+    options.rate = 44100;
+    options.tails = false;
+    options.silenceTenths = 0;
+    bool clipped = false;
+    return audioExport::render(edit, audioExport::plan(edit, {}, options, destination),
+                               options, false, 1, clipped).wasOk();
 }
 
 bool writeTestWave(const ju::File& file, int frames = 4410)
@@ -294,7 +287,7 @@ bool smokeTest(te::Engine& engine)
         return false;
 
     auto output = folder.getChildFile("mix.wav");
-    if (!exportWave(*edit, output))
+    if (!renderFixtureWave(*edit, output))
         return false;
 
     ju::WavAudioFormat wave;
@@ -475,7 +468,8 @@ private:
         return false;
     }
 
-    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action, DefaultFolder folder)
+    void chooseFile(const ju::String& title, const ju::String& filter, int flags, FileAction action, DefaultFolder folder,
+                    const ju::String& suggestedName = {})
     {
         const auto directory = chooserFolder(folder);
         if (directory == ju::File{})
@@ -488,7 +482,7 @@ private:
         // The internal chooser stays in this component's peer on Linux, so
         // opening it does not map another compositor-managed X11 window.
         chooser = std::make_unique<ju::FileChooser>(title,
-            directory, filter, false, false, this);
+            suggestedName.isEmpty() ? directory : directory.getChildFile(suggestedName), filter, false, false, this);
         const ju::Component::SafePointer<MainGui> owner(this);
         chooser->launchAsync(flags, [owner, action = std::move(action)](const ju::FileChooser& dialog) {
             // The pinned JUCE implementation still holds its modal component
@@ -1183,23 +1177,37 @@ private:
             }, DefaultFolder::midi);
     }
 
+    audioExport::Selection exportSelection() const
+    {
+        return { actionSelection.tracks, actionSelection.clips, timeSelection };
+    }
+
+    ju::Result renderExport(const ju::File& target, const audioExport::Options& options, bool& clipped)
+    {
+        if (!editingStopped())
+            return ju::Result::fail("Stop transport before exporting");
+        const auto jobs = audioExport::plan(*edit, exportSelection(), options, target);
+        WorkMonitor::Operation operation(monitor, "Exporting WAV");
+        ju::ScopedValueSetter<WorkMonitor*> progress(SimpleDawUIBehaviour::exportMonitor, &monitor);
+        return audioExport::render(*edit, jobs, options, paused, settings.getIntValue("countInBars", 1), clipped);
+    }
+
     void exportProject()
     {
         if (!ready())
             return;
-
+        const auto name = projectFile.getFileNameWithoutExtension();
         chooseFile("Export stereo WAV", "*.wav",
             ju::FileBrowserComponent::saveMode | ju::FileBrowserComponent::canSelectFiles,
-            [this](const ju::File& file) {
-                if (file.withFileExtension("wav").exists())
-                    return report("Choose a new WAV filename");
-                if (ready())
-                {
-                    WorkMonitor::Operation operation(monitor, "Exporting WAV");
-                    ju::ScopedValueSetter<WorkMonitor*> progress(SimpleDawUIBehaviour::exportMonitor, &monitor);
-                    report(exportWave(*edit, file.withFileExtension("wav"), paused) ? "WAV exported" : "WAV export failed");
-                }
-            }, DefaultFolder::exports);
+            [this, project = edit.get()](const ju::File& file) {
+                if (edit.get() != project)
+                    return;
+                bool clipped = false;
+                const auto result = renderExport(file.withFileExtension("wav"), {}, clipped);
+                if (result.failed())
+                    return report(result.getErrorMessage());
+                report(clipped ? "WAV exported with clipping" : "WAV exported");
+            }, DefaultFolder::exports, (name.isEmpty() ? ju::String("Mix") : name) + ".wav");
     }
 
     std::unique_ptr<ju::FileChooser> chooser;

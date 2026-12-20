@@ -2204,16 +2204,16 @@ public:
         };
 
         const auto rendered = folder.getChildFile("rendered.wav");
-        if (!exportWave(*gui.edit, rendered) || peak(rendered) <= 0.001f)
+        if (!renderFixtureWave(*gui.edit, rendered) || peak(rendered) <= 0.001f)
             return false;
         if (!relocated.deleteFile())
             return false;
         gui.edit->restartPlayback();
         const auto missing = folder.getChildFile("missing.wav");
-        if (!exportWave(*gui.edit, missing) || peak(missing) != 0.0f || !bank.createSymbolicLink(relocated, false))
+        if (!renderFixtureWave(*gui.edit, missing) || peak(missing) != 0.0f || !bank.createSymbolicLink(relocated, false))
             return false;
         const auto restored = folder.getChildFile("restored.wav");
-        if (!exportWave(*gui.edit, restored) || peak(restored) <= 0.001f)
+        if (!renderFixtureWave(*gui.edit, restored) || peak(restored) <= 0.001f)
             return false;
 
         auto& manager = engine.getDeviceManager();
@@ -2983,11 +2983,11 @@ public:
             return fail(__LINE__);
         gui.setProject(te::loadEditFromFile(engine, project), project);
         auto* restoredTrack = gui.trackForID(trackID);
-        if (!restoredTrack || restoredTrack->getClips().size() != 2 || !exportWave(*gui.edit, summedFile))
+        if (!restoredTrack || restoredTrack->getClips().size() != 2 || !renderFixtureWave(*gui.edit, summedFile))
             return fail(__LINE__);
         restoredTrack->getClips()[1]->setMuted(true);
         gui.edit->restartPlayback();
-        if (!exportWave(*gui.edit, singleFile))
+        if (!renderFixtureWave(*gui.edit, singleFile))
             return fail(__LINE__);
 
         const auto peak = [](const ju::File& file) {
@@ -3020,7 +3020,7 @@ public:
         if (!setInverted(*right, true))
             return fail(__LINE__);
         gui.edit->restartPlayback();
-        if (!exportWave(*gui.edit, nullFile))
+        if (!renderFixtureWave(*gui.edit, nullFile))
             return fail(__LINE__);
         const auto residual = peak(nullFile);
         if (residual < 0 || residual > single * 0.001f || !setInverted(*right, false))
