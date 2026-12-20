@@ -114,7 +114,7 @@ bool runDrumMasterTest(te::Engine& engine)
     clip->getSequence().addNote(36, te::BeatPosition::fromBeats(0.1), te::BeatDuration::fromBeats(0.01),
                                 100, 0, &history);
     const ju::TemporaryFile exportFile(".wav");
-    if (!check(exportWave(*project, exportFile.getFile()), "Could not render drum track"))
+    if (!check(renderFixtureWave(*project, exportFile.getFile()), "Could not render drum track"))
         return false;
     ju::WavAudioFormat wav;
     const std::unique_ptr<ju::AudioFormatReader> reader(

@@ -21,7 +21,8 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.33.1 | Mandatory delta audit | Closed; [audit](audits/v0.33.1-stabilization.md). |
 | v0.33.2 | Stabilization and Streamlining | Integrated via PR #67; 23/23 automated, owner accepted; formal publication deferred. [Closure](acceptance/v0.33.2-stabilization.md). |
 
-| v0.34.0 | Advanced Audio Export — WAV/MP3, combined project/track/clip/time-window filters, processed mix and individual track/clip files, mute/solo honored, automatic audio tails; native MIDI and dry export deferred. [IDEA-009 design](https://github.com/mlzion/SimpleDAW/blob/design-sandbox/SIMPLEDAW_IDEAS.md#idea-009--advanced-audio-export-2026-12-17); technical audit and specification promotion pending | Selected; technical audit pending |
+| v0.34.0 | Advanced Audio Export and Z1 cleanup | Owner accepted 34/34; ready for authorized integration. [Closure](v0.34.0-CLOSURE.md). |
+| v0.34.1 | Mandatory delta audit and Z1 incremental audit | Closed; no required corrections. [Audit](audits/v0.34.1-AE1.md). |
 
 ## Recording scope split — owner approved 2026-12-13
 

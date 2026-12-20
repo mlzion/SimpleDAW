@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.33.2 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.34.0 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -125,6 +125,12 @@ if(SIMPLEDAW_ASIO_SDK)
     endif()
     target_compile_definitions(SimpleDAW PRIVATE JUCE_ASIO=1)
     target_include_directories(SimpleDAW PRIVATE "${SIMPLEDAW_ASIO_SDK}")
+endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/opt/simpledaw/lame/bin/lame")
+    add_custom_command(TARGET SimpleDAW POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different /opt/simpledaw/lame/bin/lame "$<TARGET_FILE_DIR:SimpleDAW>/lame"
+        VERBATIM)
 endif()
 
 add_custom_command(TARGET SimpleDAW POST_BUILD

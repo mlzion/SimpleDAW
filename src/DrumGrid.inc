@@ -191,6 +191,7 @@
         drumZoom = 1.0;
         const auto lanes = drumEditorLanes();
         drumLaneID = lanes.isEmpty() ? te::EditItemID{} : lanes.getFirst()->itemID;
+        hideExport();
         drumEditor.setVisible(true);
         drumEditor.toFront(false);
         resized();

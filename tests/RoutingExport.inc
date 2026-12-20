@@ -12,7 +12,7 @@
         const auto near = [](double actual, double expected) { return std::abs(actual - expected) < 0.01; };
         const ju::TemporaryFile wave(".wav"), exportFile(".wav"), settingsFile(".settings");
         const auto render = [&](te::Edit& edit, ju::AudioBuffer<float>& audio) {
-            if (!exportWave(edit, exportFile.getFile()))
+            if (!exportFile.getFile().deleteFile() || !renderFixtureWave(edit, exportFile.getFile()))
                 return false;
             ju::WavAudioFormat format;
             std::unique_ptr<ju::AudioFormatReader> reader(
@@ -164,6 +164,143 @@
                    "Drum Master exports its lanes through FX2 with direct Master disabled"))
             return false;
         source->setMute(false);
+
+        // Two simultaneous sources, one routed exclusively to FX2. Exercise
+        // actual stem output with the other source still audible in the Edit.
+        {
+            using namespace audioExport;
+            Options options;
+            options.mode = Mode::tracks;
+            options.rate = 48000;
+            options.depth = 32;
+            options.silenceTenths = 1;
+            options.window = true;
+            options.selectedTracks = options.selectedClips = true;
+            const auto at = [](double seconds) { return te::TimePosition::fromSeconds(seconds); };
+            Selection scope { { sourceID, drum->itemID }, { clipID, drum->getClips().getFirst()->itemID },
+                              te::TimeRange(at(0.05), at(0.45)) };
+            const auto target = root.getChildFile("Stems.wav");
+            const auto jobs = plan(edit, scope, options, target);
+            bool clipped = false;
+            if (!check(jobs.size() == 2 && jobs[0].time == *scope.window && jobs[1].time == *scope.window
+                       && jobs[0].file != jobs[1].file && audioExport::render(edit, jobs, options, false, 1, clipped).wasOk(),
+                       "aligned windowed stems"))
+                return false;
+            ju::WavAudioFormat format;
+            for (const auto& job : jobs)
+            {
+                std::unique_ptr<ju::AudioFormatReader> reader(format.createReaderFor(job.file.createInputStream().release(), true));
+                ju::AudioBuffer<float> data(2, 24000);
+                if (!check(reader && reader->usesFloatingPointData && reader->sampleRate == 48000
+                           && reader->lengthInSamples == 24000 && reader->read(&data, 0, 24000, 0, true, true)
+                           && data.getMagnitude(19200, 4800) == 0.0f && data.getMagnitude(0, 19200) > 0.001f
+                           && (job.tracks.contains(drum) ? data.getMagnitude(0, 0, 19200) < 0.00002f
+                                                         : data.getMagnitude(0, 0, 19200) > 0.001f),
+                           "float stems preserve filtered FX returns, exact cutoff and zero padding"))
+                    return false;
+            }
+            if (!check(audioExport::render(edit, jobs, options, false, 1, clipped).failed(), "refuse existing outputs"))
+                return false;
+            scope.tracks = { drum->itemID };
+            scope.clips = { clipID };
+            if (!check(plan(edit, scope, options, target).empty(), "reject disjoint track and clip filters"))
+                return false;
+            scope.tracks = { sourceID };
+            options.mode = Mode::clips;
+            options.depth = 16;
+            options.mono = true;
+            options.countIn = true;
+            options.metronome = true;
+            scope.window = te::TimeRange(at(0), at(0.25));
+            source->setMute(true);
+            const auto one = plan(edit, scope, options, target);
+            std::vector<Click> events;
+            const auto prefix = schedule(edit, *scope.window, 48000, options, 1, events);
+            const auto meter = edit.tempoSequence.getTimeSigAt(at(0)).numerator.get();
+            const auto expected = std::llround(48000.0 * meter / edit.tempoSequence.getBeatsPerSecondAt(at(0), true));
+            if (!check(one.size() == 1 && prefix == expected && events.size() > static_cast<size_t>(meter)
+                       && events[meter].frame == prefix && audioExport::render(edit, one, options, false, 1, clipped).wasOk(),
+                       "count-in precedes metronome on muted source"))
+                return false;
+            std::unique_ptr<ju::AudioFormatReader> reader(format.createReaderFor(one.front().file.createInputStream().release(), true));
+            ju::AudioBuffer<float> click(1, 2400);
+            const auto audible = [&](ju::int64 frame) {
+                return reader->read(&click, 0, 2400, frame, true, true) && click.getMagnitude(0, 2400) > 0.001f;
+            };
+            if (!check(reader && reader->numChannels == 1 && reader->bitsPerSample == 16
+                       && reader->lengthInSamples == prefix + 16800 && audible(0) && audible(prefix)
+                       && !audible(prefix + 12000) && source->isMuted(false),
+                       "mono count-in, musical click, silent padding and unchanged mute"))
+                return false;
+            source->setMute(false);
+
+#if JUCE_LINUX
+            options.mp3 = true;
+            options.metronome = options.countIn = false;
+            options.mode = Mode::mix;
+            const auto mp3 = root.getChildFile("Filtered mix.mp3");
+            const auto mix = plan(edit, scope, options, mp3);
+            if (!check(mix.size() == 1 && encoder().existsAsFile()
+                       && audioExport::render(edit, mix, options, false, 1, clipped).wasOk(),
+                       "encode using adjacent LAME"))
+                return false;
+            // MPEG-1 Layer III, 320 kbps index 14, 48 kHz index 1, mono.
+            ju::FileInputStream stream(mp3);
+            unsigned char header[4] {};
+            if (!check(stream.read(header, 4) == 4 && header[0] == 0xff && (header[1] & 0xfe) == 0xfa
+                       && (header[2] & 0xfc) == 0xe4 && (header[3] & 0xc0) == 0xc0,
+                       "default MP3 header"))
+                return false;
+            const auto decoded = root.getChildFile("Decoded.wav");
+            ju::ChildProcess decoder;
+            if (!check(decoder.start(ju::StringArray { encoder().getFullPathName(), "--silent", "--decode",
+                                                       mp3.getFullPathName(), decoded.getFullPathName() })
+                       && decoder.waitForProcessToFinish(5000), "decode exported MP3"))
+                return false;
+            std::unique_ptr<ju::AudioFormatReader> decodedReader(format.createReaderFor(decoded.createInputStream().release(), true));
+            if (!check(decodedReader && decodedReader->sampleRate == 48000 && decodedReader->lengthInSamples > 12000
+                       && decodedReader->read(&click, 0, 2400, 2400, true, true) && click.getMagnitude(0, 2400) > 0.001f,
+                       "decoded MP3 contains filtered audio"))
+                return false;
+            const auto pending = root.getChildFile("Pending.mp3");
+            auto batch = mix;
+            batch.front().file = pending;
+            const auto filesBefore = root.getNumberOfChildFiles(ju::File::findFiles);
+            for (auto stopAt : { ExportProgress::rendering, ExportProgress::finishing, ExportProgress::encoding })
+            {
+                ExportProgress control;
+                control.proceed = [stopAt](auto stage, float, int, int) { return stage != stopAt; };
+                const auto result = audioExport::render(edit, batch, options, false, 1, clipped, control);
+                if (!check(result.getErrorMessage() == "Export cancelled" && !pending.exists()
+                           && root.getNumberOfChildFiles(ju::File::findFiles) == filesBefore,
+                           "cancel without publishing or leaking partial output"))
+                    return false;
+            }
+            ExportProgress race;
+            race.proceed = [&](auto stage, float, int, int) {
+                if (stage == ExportProgress::publishing)
+                    pending.replaceWithText("existing");
+                return true;
+            };
+            if (!check(audioExport::render(edit, batch, options, false, 1, clipped, race).failed()
+                       && pending.loadFileAsString() == "existing", "protect file created during encoding"))
+                return false;
+            options.mode = Mode::tracks;
+            options.bitrate = 192;
+            options.mono = false;
+            scope.tracks.insert(drum->itemID);
+            scope.clips.insert(drum->getClips().getFirst()->itemID);
+            batch = plan(edit, scope, options, root.getChildFile("Batch.mp3"));
+            ExportProgress between;
+            between.proceed = [](auto, float, int index, int) { return index < 2; };
+            if (!check(batch.size() == 2 && audioExport::render(edit, batch, options, false, 1, clipped, between)
+                       .getErrorMessage() == "Export cancelled" && batch.front().file.getSize() > 0
+                       && batch.front().file.hasFileExtension("mp3") && !batch.back().file.exists(),
+                       "batch cancellation retains only completed files"))
+                return false;
+            std::fprintf(stderr, "Bundled MP3 encode, decode, cancellation and file protection passed\n");
+#endif
+        }
 
         gui.setMixerOpen(true);
         const auto chooseBus = [&gui](size_t index) { gui.busSelectors[index].onClick(); };
