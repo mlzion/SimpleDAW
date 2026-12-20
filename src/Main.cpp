@@ -864,6 +864,9 @@ private:
             return report("Drag across the ruler to select the punch range");
         if (edit->recordingPunchInOut && editCursor >= timeSelection->getStart())
             return warnPunch("Place the edit cursor before the punch selection.");
+        const ju::ScopedValueSetter<bool> preparing(recordingTransition, true);
+        resetRulerDrag();
+        markerRow.cancel();
         PunchDestinations destinations;
         if (paused && !edit->recordingPunchInOut)
             editCursor = edit->getTransport().getPosition();
@@ -968,6 +971,8 @@ private:
 
         const bool punching = !punchDestinations.empty();
         const bool recording = edit->getTransport().isRecording();
+        // Native flags clear before insertion and application take recovery finish.
+        const ju::ScopedValueSetter<bool> finalising(recordingTransition, recordingTransition || punching || recording);
         const bool cancelled = countInPending() && pendingCountGeneration
             != edit->simpleDawTransportStart.started.load(std::memory_order_acquire);
         bool discard = cancelled;

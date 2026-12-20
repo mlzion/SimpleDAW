@@ -44,6 +44,30 @@
         if (!check(gui.songMarkers().getChild(0) == marker, "redo restores the marker"))
             return false;
 
+        // Simulate callbacks completing after the transport has become protected.
+        const auto cursor = gui.editCursor;
+        const auto blocked = [&] {
+            gui.seek(5.0, false);
+            gui.setTimeSelection({ seconds(4), seconds(6) });
+            gui.moveSongMarker(marker, seconds(30));
+            gui.editSongMarker(marker, "BAD", ju::Colours::red);
+            gui.deleteSongMarker(marker);
+            return !gui.addSongMarker(at, "BAD", ju::Colours::red, 1).isValid()
+                && gui.songMarkers().getChild(0) == marker && markerPosition(marker) == at
+                && marker["designation"].toString() == "C1" && gui.editCursor == cursor
+                && gui.timeSelection == oldTimeWindow;
+        };
+        for (auto pending : { PendingTransport::playback, PendingTransport::recording })
+        {
+            const ju::ScopedValueSetter<PendingTransport> count(gui.pendingTransport, pending);
+            if (!check(blocked(), "B1 count-in protects markers, cursor and range"))
+                return false;
+        }
+        {
+            const ju::ScopedValueSetter<bool> transition(gui.recordingTransition, true);
+            if (!check(blocked(), "B1 recording preparation and finalization protect metadata"))
+                return false;
+        }
         gui.moveSongMarker(marker, seconds(30));
         if (!check(markerPosition(marker) == seconds(30) && gui.edit->getLength() == initialLength
                    && gui.timeSelection == oldTimeWindow, "moving a marker leaves song length and loop range intact"))

@@ -343,6 +343,12 @@ public:
         editingPanelArea.addChildComponent(drumEditor);
         drumEditor.addMouseListener(this, true);
         pianoRoll.addMouseListener(this, true);
+        pianoRoll.canAccessNotes = [this](bool copying) {
+            return (copying ? ordinaryTransport() : editingStopped()) && pianoRoll.clip
+                && pianoRoll.clip->itemID == pianoRollClip && !panels.mixerOpen && pianoRoll.isVisible()
+                && te::findClipForID(*edit, pianoRollClip) == pianoRoll.clip.get()
+                && pianoRollWritable(*pianoRoll.clip);
+        };
         pianoRoll.onFocus = [this] { focusPianoRoll(); };
         pianoRoll.onChange = [this] { updateControls(); };
         pianoRoll.onClose = [this] { closePianoRoll(); };
@@ -568,6 +574,11 @@ public:
         for (auto* label : { &clipGainLabel, &fadeInLabel, &fadeOutLabel })
             inspectorControls.addChildComponent(*label);
         inspectorName.onEditorShow = [this] {
+            nameTarget = {};
+            if (auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr)
+                nameTarget = track->state;
+            if (auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr)
+                nameTarget = clip->state;
             if (inspectorContext == EditingArea::timeline)
                 if (auto* clip = selectedClip(); clip && clipDisplayName(clip->getName()) != clip->getName())
                     if (auto* editor = inspectorName.getCurrentTextEditor())
@@ -579,7 +590,8 @@ public:
             updateControls();
         };
         inspectorName.onTextChange = [this] {
-            if (!editingStopped())
+            const auto target = std::exchange(nameTarget, ju::ValueTree{});
+            if (!canEditMetadata())
                 return;
             const auto name = inspectorName.getText().trim();
             if (name.isEmpty())
@@ -589,7 +601,7 @@ public:
             }
             if (inspectorContext == EditingArea::tracks)
             {
-                if (auto* track = actionTrack(); track && name != track->getName())
+                if (auto* track = actionTrack(); track && track->state == target && name != track->getName())
                 {
                     edit->getUndoManager().beginNewTransaction("Rename track");
                     track->setName(name);
@@ -597,7 +609,7 @@ public:
             }
             else if (inspectorContext == EditingArea::timeline)
             {
-                if (auto* clip = selectedClip(); clip && familyWritable(*clip) && name != clip->getName())
+                if (auto* clip = selectedClip(); clip && clip->state == target && canRenameClip(*clip) && name != clip->getName())
                 {
                     edit->getUndoManager().beginNewTransaction("Rename clip");
                     for (auto* member : cloneMembers(*clip))
@@ -3458,6 +3470,9 @@ private:
             const auto* context = transport.getCurrentPlaybackContext();
             if (!context || gui.countInPending() != (bars != 0))
                 return false;
+            if ((recording || bars != 0) && (gui.canNavigateTimeline() || gui.canEditMetadata()
+                || gui.canDispatch(UniversalAction::copy, EditingArea::timeline)))
+                return false;
             const auto blockSeconds = params.blockSize / params.sampleRate;
             const auto tolerance = 2.0 / params.sampleRate;
             int callbacks = 0;
@@ -3761,6 +3776,9 @@ private:
                 {
                     if (!transport.isRecording() || !gui.countInPending() || transport.looping.get()
                         || gui.editCursor.inSeconds() != 0.1 || wave->isMuted() == split)
+                        return fail(__LINE__);
+                    if (gui.transportPhase() != TransportPhase::punch || gui.canEditMetadata()
+                        || gui.canNavigateTimeline() || gui.editingStopped())
                         return fail(__LINE__);
                     auto changed = gui.punchDestinations;
                     ++changed.at(first.itemID).inputs;
@@ -4545,9 +4563,60 @@ private:
             inspectorVisible());
     }
 
+    enum class TransportPhase { idle, paused, playback, playbackCountIn, recording, punch };
+    bool recordingTransition = false;
+    ju::ValueTree nameTarget;
+
+    TransportPhase transportPhase() const
+    {
+        if (!edit)
+            return TransportPhase::idle;
+        const auto& transport = edit->getTransport();
+        // Punch owns the shared Undo transaction even between native passes.
+        bool capturing = recordingTransition || recordActive() || transport.isRecordingStopping();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        capturing |= pendingSoundFontRecord;
+#endif
+        if (!punchDestinations.empty() || (capturing && edit->recordingPunchInOut))
+            return TransportPhase::punch;
+        if (capturing)
+            return TransportPhase::recording;
+        if (countInPending())
+            return TransportPhase::playbackCountIn;
+        if (transport.isPlaying())
+            return TransportPhase::playback;
+        return paused ? TransportPhase::paused : TransportPhase::idle;
+    }
+
+    // Metadata, navigation and read-only Copy share this transport boundary.
+    bool ordinaryTransport() const
+    {
+        const auto phase = transportPhase();
+        return edit && (phase == TransportPhase::idle || phase == TransportPhase::paused
+                        || phase == TransportPhase::playback);
+    }
+
+    bool canEditMetadata() const { return ordinaryTransport(); }
+    bool canNavigateTimeline() const { return ordinaryTransport(); }
+
+    bool canRenameClip(te::Clip& clip) const
+    {
+        return canEditMetadata() && familyWritable(clip)
+            && (editingStopped() || !static_cast<bool>(engine.getPropertyStorage().getProperty(
+                te::SettingID::renameClipRenamesSource)));
+    }
+
+    bool canCopyPlayingClip(te::Clip& clip) const
+    {
+        // Tracktion's clipboard flushes clip plugins and effects before copying.
+        auto* audio = dynamic_cast<te::AudioClipBase*>(&clip);
+        return ordinaryClip(clip) && clip.getAllPlugins().isEmpty() && (!audio || !audio->getClipEffects());
+    }
+
     bool editingStopped() const
     {
-        return edit && !countInPending() && !edit->getTransport().isPlaying() && !edit->getTransport().isRecording();
+        const auto phase = transportPhase();
+        return edit && (phase == TransportPhase::idle || phase == TransportPhase::paused);
     }
 
     bool canEditTimeline() const
@@ -5537,7 +5606,7 @@ private:
 
     void chooseInspectorColour()
     {
-        if (!editingStopped())
+        if (!canEditMetadata())
             return;
         const auto context = inspectorContext;
         auto* track = context == EditingArea::tracks ? actionTrack() : nullptr;
@@ -5545,7 +5614,9 @@ private:
         if (!track && !clip)
             return;
         const auto id = track ? track->itemID : clip->itemID;
-        auto* project = edit.get();
+        const auto project = edit->state;
+        const auto original = track ? track->state : clip->state;
+        const ju::Component::SafePointer<MainGui> safe(this);
         juce::PopupMenu menu;
         if (track)
             for (int i = 0; i < 8; ++i)
@@ -5558,7 +5629,10 @@ private:
             menu.addItem(3, "Track Color");
         }
         const auto choice = menu.show();
-        if (choice == 0 || edit.get() != project || !editingStopped())
+        if (choice == 0 || !safe || !canEditMetadata() || edit->state != project || inspectorContext != context)
+            return;
+        if (track ? (!actionTrack() || actionTrack()->state != original)
+                  : (!selectedClip() || selectedClip()->state != original || !familyWritable(*selectedClip())))
             return;
 
         auto& undo = edit->getUndoManager();
@@ -6493,7 +6567,13 @@ private:
     bool canDispatch(UniversalAction action, EditingArea area) const
     {
         using Action = UniversalAction;
-        if (!editingStopped())
+        const bool playbackCopy = action == Action::copy && transportPhase() == TransportPhase::playback;
+        if (playbackCopy)
+        {
+            if (area != EditingArea::timeline && !(area == EditingArea::window && pianoRoll.isVisible()))
+                return false;
+        }
+        else if (!editingStopped())
             return false;
         if (area == EditingArea::tracks)
         {
@@ -6536,6 +6616,9 @@ private:
         if (action == Action::split || action == Action::trim)
             return modifyRange(action).has_value();
         const auto clips = selectedClips();
+        if (playbackCopy)
+            return !clips.empty() && std::all_of(clips.begin(), clips.end(),
+                [this](auto* clip) { return canCopyPlayingClip(*clip); });
         if (action == Action::glue)
             return canGlue(clips);
         if (action == Action::duplicate || action == Action::clone)
@@ -6764,11 +6847,14 @@ private:
 
     bool canClearTimeSelection() const
     {
-        return !autoEditing && canEditTimeline() && timeSelection.has_value() && actionSelection.clips.empty();
+        return !autoEditing && canNavigateTimeline() && activeEditingArea() == EditingArea::timeline
+            && timeSelection.has_value() && actionSelection.clips.empty();
     }
 
     void clearTimeSelection()
     {
+        if (!canNavigateTimeline())
+            return;
         timeSelection.reset();
         auto& transport = edit->getTransport();
         transport.looping = false;
@@ -7569,6 +7655,8 @@ private:
         pendingSoundFontRecord = pendingSoundFontPlay = false;
 #endif
         closeSoundFontEditor();
+        nameTarget = {};
+        inspectorName.hideEditor(true);
         resetRulerDrag();
         trackDragAnchor = {};
         trackDropIndicator.reset();
@@ -7972,7 +8060,7 @@ private:
 
     void seek(double seconds, bool quantise = true)
     {
-        if (!edit || countInPending() || edit->getTransport().isRecording())
+        if (!canNavigateTimeline())
             return;
         const auto target = quantise ? snapSeconds(seconds) : seconds;
         editCursor = te::TimePosition::fromSeconds(ju::jlimit(0.0, te::Edit::getMaximumEditEnd().inSeconds(), target));
@@ -9587,7 +9675,7 @@ private:
     void arrangementDoubleClick(const ju::MouseEvent& event)
     {
         ++midiClickGeneration;
-        if (event.mods.isLeftButtonDown() && !event.mods.isShiftDown() && editingStopped())
+        if (event.mods.isLeftButtonDown() && !event.mods.isShiftDown() && canNavigateTimeline())
         {
             switch (rulerHandleAt(event.getPosition()))
             {
@@ -9754,7 +9842,7 @@ private:
         {
             arrangementRightPress = true;
             rightArrangementArea = area;
-            if (editingStopped() && rulerHandleAt(event.getPosition()) == RulerHandle::centre)
+            if (canNavigateTimeline() && rulerHandleAt(event.getPosition()) == RulerHandle::centre)
             {
                 pressedRulerHandle = RulerHandle::centre;
                 arrangement.repaint();
@@ -9773,7 +9861,7 @@ private:
             pressedRulerHandle = rulerHandleAt(event.getPosition());
             if (pressedRulerHandle != RulerHandle::none)
             {
-                if (editingStopped())
+                if (canNavigateTimeline())
                 {
                     dragAnchor = editCursor.inSeconds();
                     arrangement.repaint();
@@ -9784,7 +9872,7 @@ private:
             }
             else
             {
-                draggingRange = editingStopped();
+                draggingRange = canNavigateTimeline();
                 dragAnchor = timeAt(event.x);
                 seek(dragAnchor);
             }
@@ -9850,7 +9938,10 @@ private:
             if (draggable)
             {
                 dragItem = clip->itemID;
-                clipDragSelection = actionSelection.clips;
+                // A click may select while running, but stopping mid-press
+                // must not promote it to a move or resize.
+                if (editingStopped())
+                    clipDragSelection = actionSelection.clips;
                 if (wasSelected)
                     clipDragEdge = clipEdgeAt(*clip, event.x);
                 dragAnchor = timeAt(event.x);
@@ -10013,7 +10104,7 @@ private:
     {
         if (!draggingRange && pressedRulerHandle == RulerHandle::none)
             return false;
-        if (!editingStopped())
+        if (!canNavigateTimeline())
         {
             resetRulerDrag();
             arrangement.repaint();
@@ -10085,7 +10176,7 @@ private:
             updateSelectionBox(event.getPosition());
             updateControls();
         }
-        else if (editingStopped() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
+        else if (clipDragSelection && editingStopped() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
         {
             clipDragged = true;
             updateDragPreview(timeAt(event.x), dragTargetRow(event));
@@ -10095,6 +10186,8 @@ private:
 
     void setTimeSelection(te::TimeRange range)
     {
+        if (!canNavigateTimeline())
+            return;
         timeSelection = range;
         edit->getTransport().setLoopRange(range);
         edit->markAsChanged();
@@ -10134,7 +10227,7 @@ private:
             if (pressedRulerHandle == RulerHandle::centre)
             {
                 resetRulerDrag();
-                if (editingStopped() && !arrangementRightWheel && !arrangementRightDragged
+                if (canNavigateTimeline() && !arrangementRightWheel && !arrangementRightDragged
                     && event.getDistanceFromDragStart() < 5
                     && rulerHandleAt(event.getPosition()) == RulerHandle::centre)
                     fitWindowToSelectedClips();
@@ -10212,7 +10305,7 @@ private:
             if (event.getDistanceFromDragStart() >= 5 || !selectionBox.isEmpty())
                 updateSelectionBox(event.getPosition());
         }
-        else if (editingStopped() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
+        else if (clipDragSelection && editingStopped() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
         {
             updateDragPreview(timeAt(event.x), dragTargetRow(event));
             finishDrag();
@@ -10340,6 +10433,12 @@ private:
         loopButton->setToggleState(edit && loopEnabled(), ju::dontSendNotification);
         clickButton->setToggleState(settings.getBoolValue("metronomeEnabled"), ju::dontSendNotification);
         countButton->setToggleState(settings.getBoolValue("countInEnabled"), ju::dontSendNotification);
+        if (clipDragSelection && !editingStopped())
+        {
+            clipDragSelection.reset();
+            clipDragPlan.clear();
+            dragPreview.reset();
+        }
         const bool allowCreation = editingStopped() && canAddTrack();
         for (auto* control : trackCreationButtons)
             control->setEnabled(allowCreation);
@@ -10470,12 +10569,12 @@ private:
         auto* colour = static_cast<ju::Button*>(colourInspectorButtons.front());
         colour->setVisible(inspectorTrack || inspectorClip);
         const bool writableItem = !inspectorClip || familyWritable(*inspectorClip);
-        colour->setEnabled(canEditInspector && writableItem);
+        colour->setEnabled(canEditMetadata() && (inspectorTrack || inspectorClip) && writableItem);
         if (inspectorTrack || inspectorClip)
             colour->setColour(ju::TextButton::buttonColourId,
                               inspectorTrack ? trackColour(*inspectorTrack) : inspectedClipColour(*inspectorClip));
         inspectorName.setVisible(inspectorTrack || inspectorClip);
-        inspectorName.setEnabled(canEditInspector && writableItem);
+        inspectorName.setEnabled(inspectorClip ? canRenameClip(*inspectorClip) : inspectorTrack && canEditMetadata());
         if (!inspectorName.isBeingEdited())
             inspectorName.setText(description, ju::dontSendNotification);
         for (auto* control : inspectorButtons)
@@ -10549,7 +10648,7 @@ private:
         drumKitButton.setEnabled(canEditInspector && (!drumMasterSelected
             || drumMaster::lanes(*inspectorTrack).size() < drumMaster::maxLanes));
         drumCollapse.setVisible(drumMasterSelected);
-        drumCollapse.setEnabled(canEditInspector);
+        drumCollapse.setEnabled(drumMasterSelected && canEditMetadata());
         if (drumMasterSelected)
             drumCollapse.setButtonText(static_cast<bool>(inspectorTrack->state[drumMaster::collapsedProperty])
                                        ? "EXPAND" : "COLLAPSE");
@@ -10842,8 +10941,8 @@ private:
                 play();
         }
 #endif
-        if (pressedRulerHandle != RulerHandle::none
-            && (!editingStopped() || rulerHandle(pressedRulerHandle).isEmpty()))
+        if ((draggingRange && !canNavigateTimeline()) || (pressedRulerHandle != RulerHandle::none
+            && (!canNavigateTimeline() || rulerHandle(pressedRulerHandle).isEmpty())))
         {
             resetRulerDrag();
             arrangement.repaint();

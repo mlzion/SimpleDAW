@@ -274,7 +274,7 @@ public:
         snap.setSelectedId(4, ju::dontSendNotification);
         snap.onChange = [this] { notify(); };
         quantize.onClick = [this] {
-            if (clip && editable && step() > 0)
+            if (clip && canMutate() && step() > 0)
             {
                 auto changes = selectedNotes();
                 for (auto& note : changes)
@@ -291,7 +291,7 @@ public:
         velocity.setTooltip("Set note velocity, or right-drag a note vertically");
         velocity.onValueChange = [this] {
             auto changes = selectedNotes();
-            if (clip && editable && changes.size() == 1)
+            if (clip && canMutate() && changes.size() == 1)
             {
                 changes.front().velocity = ju::roundToInt(velocity.getValue());
                 if (mutation().change(changes, "Set MIDI velocity"))
@@ -331,7 +331,7 @@ public:
         if (!editable || (active && !focused))
         {
             stopAudition();
-            if (gesture != Gesture::none || (active && !focused))
+            if ((gesture != Gesture::box && gesture != Gesture::velocityBox) || (active && !focused))
                 cancelGesture();
         }
 
@@ -360,12 +360,16 @@ public:
 
     bool canApply(Action action) const
     {
-        if (!editable || !clip)
+        if (!clip)
+            return false;
+        if (action == Action::copy)
+            return (canAccessNotes ? canAccessNotes(true) : editable) && !selectedNotes().empty();
+        if (!canMutate())
             return false;
         if (action == Action::paste)
             return !pasteNotes().empty();
         const auto notes = selectedNotes();
-        if (action == Action::cut || action == Action::copy || action == Action::remove)
+        if (action == Action::cut || action == Action::remove)
             return !notes.empty();
         const auto changes = actionChanges(action, notes);
         const MidiNoteEditor model(*clip);
@@ -404,6 +408,7 @@ public:
     }
 
     std::function<void()> onFocus, onChange, onClose;
+    std::function<bool(bool copying)> canAccessNotes;
     std::function<std::vector<te::MidiClip*>(te::MidiClip&)> linkedMembers;
 
 private:
@@ -411,6 +416,8 @@ private:
 
     enum class Gesture { none, draw, move, resizeStart, resizeEnd, box, velocityBox, velocity, rightVelocity };
     using G = NoteGrid;
+
+    bool canMutate() const { return editable && (!canAccessNotes || canAccessNotes(false)); }
 
     MidiNoteEditor mutation() const
     {
@@ -874,6 +881,19 @@ private:
                 continue;
             if (right)
                 focus();
+            // Resolve read-only clicks immediately. A later Stop must not
+            // turn the release into a draw, delete or velocity gesture.
+            if (!editable)
+            {
+                if (!right)
+                    selected = { note.id };
+                else if (contains(note.id))
+                    std::erase(selected, note.id);
+                else
+                    selected.push_back(note.id);
+                notify();
+                return;
+            }
             clicked = note;
             const bool wasSelected = contains(note.id);
             if (right)
@@ -908,7 +928,7 @@ private:
         else if (area.contains(point))
         {
             selected.clear();
-            gesture = mode.getToggleState() ? Gesture::box : Gesture::draw;
+            gesture = !editable || mode.getToggleState() ? Gesture::box : Gesture::draw;
             if (gesture == Gesture::draw && editable)
                 updatePreview(point, false);
         }
@@ -1047,7 +1067,7 @@ private:
             return;
         }
         const bool dragged = gestureDragged || event.getDistanceFromDragStart() >= 4;
-        if (!dragged && editable && deleteOnClick)
+        if (!dragged && canMutate() && deleteOnClick)
         {
             if (mutation().remove({ clicked.id }, "Delete MIDI note"))
                 std::erase(selected, clicked.id);
@@ -1058,7 +1078,7 @@ private:
         }
         if (dragged)
             updatePreview(event.getPosition() - canvas().getPosition(), true);
-        if (editable && !preview.empty())
+        if (canMutate() && !preview.empty())
         {
             auto model = mutation();
             if (gesture == Gesture::draw)

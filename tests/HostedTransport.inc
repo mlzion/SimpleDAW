@@ -214,6 +214,51 @@
         if (!check(waitFor([&] { return leftDominant(strip->level.reading) && leftDominant(gui.inspectorMeter.reading); }),
                    "R24 re-opened mixer resumes output metering"))
             return false;
+        gui.setMixerOpen(false);
+        gui.actionSelection.setClips({ pattern->itemID });
+        gui.actionSelection.requestedArea = EditingArea::timeline;
+        gui.updateControls();
+        using Action = UniversalAction;
+        ju::ApplicationCommandInfo copyInfo(copy);
+        gui.getCommandInfo(copy, copyInfo);
+        if (!check(gui.transportPhase() == TransportPhase::playback && gui.canDispatch(Action::copy)
+                   && !(copyInfo.flags & ju::ApplicationCommandInfo::isDisabled)
+                   && !gui.canDispatch(Action::cut) && !gui.canDispatch(Action::remove)
+                   && !gui.canDispatch(Action::copy, EditingArea::tracks) && !gui.canUseHistory(false),
+                   "B1 playback permits ordinary clip Copy only"))
+            return false;
+        gui.dispatchAction(Action::copy);
+        gui.setTimeSelection({ seconds(1), seconds(3) });
+        const auto marker = gui.addSongMarker(seconds(2), "B1", ju::Colours::gold, 1);
+        if (!check(gui.clipClipboard && gui.clipClipboard->clips.size() == 1 && marker.isValid()
+                   && transport.getLoopRange().getStart() == seconds(1) && transport.isPlaying()
+                   && !gui.canDispatch(Action::paste), "B1 playback copy, marker and range execution"))
+            return false;
+        // Exercise the Piano Roll model with the fixture's existing MIDI notes.
+        auto& roll = gui.pianoRoll;
+        gui.pianoRollClip = pattern->itemID;
+        roll.setVisible(true);
+        gui.focusPianoRoll();
+        const auto originalNotes = MidiNoteEditor(*pattern).notes();
+        if (originalNotes.empty())
+            return false;
+        roll.selected = { originalNotes.front().id };
+        roll.gesture = PianoRoll::Gesture::box;
+        gui.updateControls();
+        if (!check(!roll.editable && roll.gesture == PianoRoll::Gesture::box
+                   && gui.canDispatch(Action::copy) && !gui.canDispatch(Action::cut)
+                   && !gui.canDispatch(Action::remove), "B1 read-only note selection survives refresh"))
+            return false;
+        roll.cancelGesture();
+        gui.dispatchAction(Action::copy);
+        if (!check(roll.clipboard.size() == 1 && MidiNoteEditor(*pattern).notes() == originalNotes,
+                   "B1 note copy leaves the sequence unchanged"))
+            return false;
+        gui.hidePianoRoll();
+        gui.pause();
+        if (!check(gui.transportPhase() == TransportPhase::paused && gui.editingStopped()
+                   && gui.canEditMetadata() && gui.canNavigateTimeline(), "B1 paused editing"))
+            return false;
         gui.stop();
         return true;
     }

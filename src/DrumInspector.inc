@@ -4,7 +4,7 @@
     void editDrumLanes(bool toggleCollapse)
     {
         auto* track = actionTrack();
-        if (!track || !editingStopped())
+        if (!track || !(toggleCollapse ? canEditMetadata() : editingStopped()))
             return;
         if (!drumMaster::isMaster(*track))
         {

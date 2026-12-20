@@ -24,7 +24,7 @@
 
     ju::ValueTree addSongMarker(te::TimePosition position, const ju::String& designation, ju::Colour colour, int section)
     {
-        if (!edit)
+        if (!canEditMetadata())
             return {};
         auto& undo = edit->getUndoManager();
         auto marker = ju::ValueTree(songMarkerType);
@@ -44,7 +44,7 @@
 
     void moveSongMarker(ju::ValueTree marker, te::TimePosition position)
     {
-        if (!marker.isValid() || marker.getParent() != songMarkers() || markerPosition(marker) == position)
+        if (!canEditMetadata() || !marker.isValid() || marker.getParent() != songMarkers() || markerPosition(marker) == position)
             return;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Move song marker");
@@ -56,7 +56,7 @@
 
     void editSongMarker(ju::ValueTree marker, const ju::String& designation, ju::Colour colour)
     {
-        if (!marker.isValid() || marker.getParent() != songMarkers())
+        if (!canEditMetadata() || !marker.isValid() || marker.getParent() != songMarkers())
             return;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Edit song marker");
@@ -70,7 +70,7 @@
     void deleteSongMarker(ju::ValueTree marker)
     {
         auto markers = songMarkers();
-        if (!marker.isValid() || marker.getParent() != markers)
+        if (!canEditMetadata() || !marker.isValid() || marker.getParent() != markers)
             return;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Delete song marker");
@@ -105,7 +105,7 @@
 
     void showSongMarkerDialog(te::TimePosition position, ju::ValueTree marker = {})
     {
-        if (!edit)
+        if (!canEditMetadata())
             return;
         const auto originalProject = edit->state;
         const bool creating = !marker.isValid();
@@ -156,7 +156,7 @@
 
         dialog.getTextEditor("designation")->setInputRestrictions(8,
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789");
-        if (dialog.runModalLoop() != 1 || !safe || !safe->edit || safe->edit->state != originalProject)
+        if (dialog.runModalLoop() != 1 || !safe || !safe->canEditMetadata() || safe->edit->state != originalProject)
             return;
 
         auto designation = dialog.getTextEditorContents("designation").trim();
@@ -273,7 +273,7 @@
 
         void mouseDrag(const ju::MouseEvent& event) override
         {
-            if (pressed.isValid() && (preview || event.getDistanceFromDragStart() >= 4))
+            if (owner.canEditMetadata() && pressed.isValid() && (preview || event.getDistanceFromDragStart() >= 4))
             {
                 preview = owner.snappedMarkerPosition(markerPosition(pressed).inSeconds()
                            + event.getDistanceFromDragStartX() / owner.pixelsPerSecond);
