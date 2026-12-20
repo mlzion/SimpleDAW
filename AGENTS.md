@@ -22,3 +22,6 @@ Feature work uses v0.xx.0, mandatory delta audit v0.xx.1, and approved correctio
 ## Stabilization closeout — current handoff
 
 C01–C08-R1 engineering complete. Use the 23 consolidated registrations for full regression; use targeted tests for development, and owner checks for routine GUI/audio workflows. L2 evaluation delivery may retain explicit UNQUALIFIED artifacts after functional test failure, with failure status and evidence intact; L3 remains strict. Do not reopen deferred findings without owner scope. See [closure](docs/acceptance/v0.33.2-stabilization.md). Final corrected build, publication and integration remain pending; start next selected version from accepted main after integration.
+
+## Main integration — complete
+v0.33.2 accepted development baseline integrated via PR #67, merge a277ab464cef56b4e7ee47742b378e7e3b00a98b. Corrected L3 23/23 PASS, owner startup/version PASS; prior functional 6/6 PASS. Owner authorized deferral of independent archive verification, permanent publication and tag. Next scope not selected.
