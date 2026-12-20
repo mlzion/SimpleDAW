@@ -17,6 +17,8 @@ namespace ju = juce;
 #include <dlfcn.h>
 #endif
 
+void ensureTypedAudioTracks(te::Edit&, int);
+
 namespace
 {
 using Audio = ju::AudioBuffer<float>;
@@ -248,7 +250,7 @@ bool testChain(te::Engine& engine, const ju::File& folder)
         return false;
 
     auto edit = te::createEmptyEdit(engine, path);
-    edit->ensureNumberOfAudioTracks(2);
+    ensureTypedAudioTracks(*edit, 2);
     const auto tracks = te::getAudioTracks(*edit);
     if (!check(tracks.size() == 2 && insertFixture(*tracks[0], fixture) && insertFixture(*tracks[1], fixture),
                "create tracks and insert fixtures"))
@@ -404,7 +406,7 @@ bool runBatch2DspTest(te::Engine& engine)
         return false;
     const ju::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
     auto edit = te::createEmptyEdit(engine, folder.getChildFile("batch2.tracktionedit"));
-    edit->ensureNumberOfAudioTracks(1);
+    ensureTypedAudioTracks(*edit, 1);
     auto& track = *te::getAudioTracks(*edit)[0];
     auto eq = add<batch2::Equaliser>(track, 0);
     auto gate = add<batch2::NoiseGate>(track, 1);
@@ -611,7 +613,7 @@ bool runCombinedEffectsDspTest(te::Engine& engine)
     using namespace libraryFx;
     const ju::TemporaryFile project(".tracktionedit");
     auto edit = te::createEmptyEdit(engine, project.getFile());
-    edit->ensureNumberOfAudioTracks(1);
+    ensureTypedAudioTracks(*edit, 1);
     auto& track = *te::getAudioTracks(*edit).getFirst();
     std::array<te::Plugin::Ptr, count> plugins;
     forEachType([&]<typename Effect> {
@@ -1100,7 +1102,7 @@ bool runWf5cDspTest(te::Engine& engine)
 
     const ju::TemporaryFile project(".tracktionedit"), input(".wav"), exported(".wav");
     auto edit = te::createEmptyEdit(engine, project.getFile());
-    edit->ensureNumberOfAudioTracks(2);
+    ensureTypedAudioTracks(*edit, 2);
     auto& track = *te::getAudioTracks(*edit).getFirst();
     if (!check(add<americanClean::Insert>(track, 0) != nullptr && writeFixture(input.getFile())
         && insertFixture(track, input.getFile()) && finite(render(track, exported.getFile())),
@@ -1284,7 +1286,7 @@ bool runWf5c3AmplifierTest(te::Engine& engine)
     }
 
     auto edit = te::createEmptyEdit(engine, ju::File{});
-    edit->ensureNumberOfAudioTracks(1);
+    ensureTypedAudioTracks(*edit, 1);
     auto& track = *te::getAudioTracks(*edit)[0];
     const std::array<te::Plugin::Ptr, 5> amps {
         add<Insert>(track, 0), add<BritishPlexi>(track, 1), add<BritishClassA>(track, 2),
@@ -1313,22 +1315,6 @@ bool runWf5c3AmplifierTest(te::Engine& engine)
             "new amp export and independent cabinet bypass"))
             return false;
     }
-
-    auto& plexi = *amps[1];
-    plexi.state.setProperty(retiredComparison::variant, true, nullptr);
-    const auto dry = process(plexi, testSignal, rate, blockSize);
-    plexi.state.removeProperty(retiredComparison::variant, nullptr);
-    const auto wet = process(plexi, testSignal, rate, blockSize);
-    if (!check(!equivalent(wet, dry, .0003f) && near(dry.getSample(0, 99), testSignal.getSample(0, 95)),
-        "retired Plexi passes latency-aligned dry signal"))
-        return false;
-    auto retiredFuzz = add<libraryFx::Insert<libraryFx::fuzz>>(track, 5);
-    if (!retiredFuzz)
-        return false;
-    retiredFuzz->state.setProperty(retiredComparison::variant, true, nullptr);
-    const auto fuzzDry = process(*retiredFuzz, testSignal, rate, blockSize);
-    if (!check(near(fuzzDry.getSample(0, 99), testSignal.getSample(0, 95)), "retired fuzz passes latency-aligned dry signal"))
-        return false;
 
 #if JUCE_LINUX
     const auto beginAudit = reinterpret_cast<void(*)()>(dlsym(RTLD_DEFAULT, "wf5c_begin"));
@@ -1428,7 +1414,7 @@ bool runWf5c5ModulationTest(te::Engine& engine)
     using namespace libraryFx;
     const ju::TemporaryFile project(".tracktionedit");
     auto edit = te::createEmptyEdit(engine, project.getFile());
-    edit->ensureNumberOfAudioTracks(1);
+    ensureTypedAudioTracks(*edit, 1);
     auto& track = *te::getAudioTracks(*edit).getFirst();
     std::array<te::Plugin::Ptr, count> plugins;
     forEachType([&]<typename Effect> {
@@ -1617,45 +1603,6 @@ bool runWf5c5ModulationTest(te::Engine& engine)
     }
 #endif
 
-    for (int tracks : { 8, 16, 24 })
-    {
-        std::vector<std::array<te::Plugin::Ptr, 2>> chains(static_cast<size_t>(tracks));
-        for (int i = 0; i < tracks; ++i)
-        {
-            forEachType([&]<typename Effect> {
-                if (effects[static_cast<size_t>(i) % effects.size()] == Effect::effectKind)
-                    chains[static_cast<size_t>(i)][0] = edit->getPluginCache().createNewPlugin(Effect::xmlTypeName,
-                        te::PluginManager::createBuiltInPluginDescription<Effect>());
-            });
-            if (i % 4 == 0)
-                chains[static_cast<size_t>(i)][1] = edit->getPluginCache().createNewPlugin(americanClean::BritishPlexi::xmlTypeName,
-                    te::PluginManager::createBuiltInPluginDescription<americanClean::BritishPlexi>());
-            else
-                chains[static_cast<size_t>(i)][1] = edit->getPluginCache().createNewPlugin(batch2::Equaliser::xmlTypeName,
-                    te::PluginManager::createBuiltInPluginDescription<batch2::Equaliser>());
-        }
-        for (auto& chain : chains)
-            for (auto& plugin : chain)
-                plugin->baseClassInitialise({ {}, rate, frames });
-        std::array<double, 256> times {};
-        for (auto& time : times)
-        {
-            const auto start = std::chrono::steady_clock::now();
-            for (auto& chain : chains)
-            {
-                for (int ch = 0; ch < 2; ++ch)
-                    work.copyFrom(ch, 0, material, ch, 0, frames);
-                for (auto& plugin : chain)
-                    plugin->applyToBuffer({ &work, layout, 0, frames, nullptr, 0, {}, true, false, false, false });
-            }
-            time = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-        }
-        for (auto& chain : chains)
-            for (auto& plugin : chain)
-                plugin->baseClassDeinitialise();
-        std::sort(times.begin(), times.end());
-        std::fprintf(stderr, "WF5C5 TIME %d P95 %.3f ms P99 %.3f ms max %.3f ms\n", tracks, times[243], times[253], times.back());
-    }
     return true;
 }
 
@@ -1664,7 +1611,7 @@ bool runWf5c6b1RatTest(te::Engine& engine)
     using namespace libraryFx;
     const ju::TemporaryFile project(".tracktionedit");
     auto edit = te::createEmptyEdit(engine, project.getFile());
-    edit->ensureNumberOfAudioTracks(1);
+    ensureTypedAudioTracks(*edit, 1);
     auto& track = *te::getAudioTracks(*edit).getFirst();
     auto pedal = add<Insert<rat>>(track, 0);
     if (!check(pedal != nullptr, "RAT-style insert registered"))

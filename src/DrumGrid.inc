@@ -172,7 +172,7 @@
 
     void openDrumEditor(te::MidiClip& clip)
     {
-        if (effectsEditor.isVisible())
+        if (effectsEditor.isVisible() || browser.isVisible())
             suspendEffectsEditor();
         hidePianoRoll();
         slideEditorOut({});

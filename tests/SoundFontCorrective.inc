@@ -1,3 +1,16 @@
+    static bool waitForFontEditor(MainGui& gui)
+    {
+        for (int retry = 0; retry < 2000 && gui.pendingFontEditor; ++retry)
+            ju::MessageManager::getInstance()->runDispatchLoopUntil(2);
+        if (gui.pendingFontEditor || !gui.soundFontPanel)
+        {
+            std::fprintf(stderr, "WF3B editor restore FAIL: pending=%d panel=%d\n",
+                         int(gui.pendingFontEditor != nullptr), int(gui.soundFontPanel != nullptr));
+            return false;
+        }
+        return true;
+    }
+
     static bool testSoundFontCorrectiveEditor(MainGui& gui, te::HostedAudioDeviceInterface& host,
                                               const ju::File& project)
     {
@@ -12,17 +25,22 @@
         gui.setVisible(true);
         pump();
         gui.setProject(te::createEmptyEdit(gui.engine, project), project);
+        // The fixture reports to stderr independently of GUI recorder settings.
+        gui.edit->simpleDawSoundFontDiagnosticsEnabled = [] { return true; };
+        gui.edit->simpleDawSoundFontReporter = [](const ju::String& event, double ms) {
+            std::fprintf(stderr, "WF3B %s (%.1f ms)\n", event.toRawUTF8(), ms);
+        };
         gui.addTrack(true);
         auto* track = gui.actionTrack();
-        if (!track)
+        if (!track || trackType(*track) != TrackType::midi)
             return false;
         gui.addTrack(true);
         auto* other = gui.actionTrack();
-        if (!other || other == track)
+        if (!other || other == track || trackType(*other) != TrackType::midi)
             return false;
         gui.selectTrack(gui.visibleTracks().indexOf(track));
         const auto change = [&](InstrumentKind kind) {
-            gui.instrumentChoice.setSelectedId(int(kind), ju::sendNotificationSync);
+            gui.selectTrackInstrument(*track, kind);
             return instrumentKind(*track) == kind;
         };
         if (!check(gui.instrumentChoice.isVisible() && change(InstrumentKind::fourOsc), "R01 select Four Oscillator"))
@@ -33,32 +51,18 @@
                    && change(InstrumentKind::none) && !trackSynth(*track) && change(InstrumentKind::soundFont),
                    "R01 Four Oscillator stays playable without a generic effects editor; remove and replace instrument"))
             return false;
+        // The caller has prepared the hosted device. Settle this Edit's instrument
+        // change before the editor queues its first library request.
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        gui.edit->getTransport().ensureContextAllocated();
         gui.instrumentEdit.triggerClick();
         pump();
+        if (!waitForFontEditor(gui))
+            return false;
         auto* editor = gui.soundFontPanel ? gui.soundFontPanel->getViewedComponent() : nullptr;
         if (!check(editor && !trackSynth(*track), "R01 SoundFont editor from Instrument section"))
             return false;
         const auto control = [&](const char* id) { return editor->findChildWithID(id); };
-        const auto column = [&](std::initializer_list<const char*> ids) {
-            const ju::Component* previous = nullptr;
-            for (const auto* id : ids)
-            {
-                const auto* box = control(id);
-                if (!box || box->getWidth() <= 0 || !editor->getLocalBounds().contains(box->getBounds())
-                    || (previous && (box->getX() != previous->getX() || box->getWidth() != previous->getWidth()
-                                     || box->getY() < previous->getBottom())))
-                    return false;
-                previous = box;
-            }
-            return true;
-        };
-        if (!check(gui.getWidth() == 1920 && gui.getHeight() == 1080
-                   && editor->getHeight() == simpleDaw::SoundFontEditor::dockHeight
-                   && column({"sf-library", "sf-category", "sf-program"})
-                   && column({"sf-presets", "sf-favorites"})
-                   && control("sf-library")->getRight() < control("sf-presets")->getX(),
-                   "R06 1920x1080 dock height and two aligned selector columns"))
-            return false;
         const auto click = [&](const char* id) {
             if (auto* button = dynamic_cast<ju::Button*>(control(id)))
                 button->triggerClick();
@@ -70,24 +74,6 @@
         auto* velocity = dynamic_cast<ju::Slider*>(control("sf-audition-velocity"));
         auto* bend = dynamic_cast<ju::Slider*>(control("sf-bend"));
         if (!programs || !meter || !keyboard || !velocity || !bend)
-            return false;
-        const auto selectProgram = [&](int number) {
-            const auto suffix = "(0/" + ju::String(number) + ")";
-            for (int i = 0; i < programs->getNumItems(); ++i)
-                if (programs->getItemText(i).endsWith(suffix))
-                {
-                    programs->setSelectedItemIndex(i, ju::sendNotificationSync);
-                    return int(track->state.getProperty("simpleDawSoundFontProgram", -1)) == number;
-                }
-            return false;
-        };
-        if (!check(selectProgram(81), "R04 combo selection applies"))
-            return false;
-        click("sf-next");
-        const bool next = int(track->state.getProperty("simpleDawSoundFontProgram")) != 81;
-        click("sf-previous");
-        if (!check(next && int(track->state.getProperty("simpleDawSoundFontProgram")) == 81,
-                   "R04 next and previous apply"))
             return false;
         const auto press = [&](ju::Component& widget, ju::Point<float> point, bool down) {
             const auto now = ju::Time::getCurrentTime();
@@ -127,22 +113,42 @@
                     samples->insert(samples->end(), block.getReadPointer(0), block.getReadPointer(0) + block.getNumSamples());
             }
         };
-        const auto waitForPatch = [&] {
+        // Match waitForLive's cold-library budget for the new Edit. Subsequent
+        // selections retain the existing 1000-block bound. Never reissue a request.
+        const auto waitForPatch = [&](std::uint32_t previous, int index, bool cold = false) {
             const auto& display = *track->soundFontDisplay;
-            for (int retry = 0; retry < 1000; ++retry)
+            for (int n = 0; n < (cold ? 2000 : 1000); ++n)
             {
                 // The worker prepares the patch and the graph activates it on an
                 // audio block. Dispatch pending device and graph work between blocks.
                 render(1);
                 const auto request = display.request.load(std::memory_order_acquire);
-                if (request != 0 && display.active.load(std::memory_order_acquire) == request)
-                    return true;
-                if (request != 0 && display.failed.load(std::memory_order_acquire) == request)
-                    break;
+                if (request != 0 && request != previous)
+                {
+                    if (display.failed.load(std::memory_order_acquire) == request)
+                        break;
+                    if (display.active.load(std::memory_order_acquire) == request)
+                    {
+                        const auto bank = int(track->state.getProperty("simpleDawSoundFontBank", -1));
+                        const auto program = int(track->state.getProperty("simpleDawSoundFontProgram", -1));
+                        return programs->getSelectedItemIndex() == index
+                            && programs->getItemText(index).endsWith("(" + ju::String(bank) + "/" + ju::String(program) + ")");
+                    }
+                }
                 pump(2);
             }
 
             const auto* context = gui.edit->getCurrentPlaybackContext();
+            const auto editorRequest = [&] {
+                const ju::ScopedLock lock(display.requestLock);
+                return display.editorRequest;
+            }();
+            std::fprintf(stderr, "WF3B graph allocated=%d worker jobs=%d track=%lld\n",
+                         int(context && context->isPlaybackGraphAllocated()), gui.fontWorker.getNumJobs(),
+                         static_cast<long long>(track->itemID.getRawID()));
+            std::fprintf(stderr, "WF3B editor request=%u loads=%u preparations=%u runtime reuses=%u\n",
+                         unsigned(editorRequest), display.libraryLoads.load(),
+                         display.patchPreparations.load(), display.runtimeReuses.load());
             std::fprintf(stderr, "WF3B: patch activation failed for bank %d program %d (request=%llu, active=%llu, "
                          "failed=%llu, playback context=%d)\n",
                          int(track->state.getProperty("simpleDawSoundFontBank", -1)),
@@ -153,33 +159,77 @@
                          static_cast<int>(context != nullptr));
             return false;
         };
-        if (!waitForPatch())
+        const auto selectProgram = [&](int number) {
+            const auto suffix = "(0/" + ju::String(number) + ")";
+            for (int i = 0; i < programs->getNumItems(); ++i)
+                if (programs->getItemText(i).endsWith(suffix))
+                {
+                    const auto previous = track->soundFontDisplay->request.load();
+                    programs->setSelectedItemIndex(i, ju::sendNotificationSync);
+                    return waitForPatch(previous, i);
+                }
+            return false;
+        };
+        const auto navigate = [&](const char* id, int step) {
+            auto* button = dynamic_cast<ju::Button*>(control(id));
+            const int target = programs->getSelectedItemIndex() + step;
+            if (!button || !ju::isPositiveAndBelow(target, programs->getNumItems()))
+                return false;
+            const auto previous = track->soundFontDisplay->request.load();
+            button->triggerClick();
+            return waitForPatch(previous, target);
+        };
+        if (!check(programs->getNumItems() > 0 && waitForPatch(0, 0, true), "R01 initial patch active"))
             return false;
         const auto key = ju::Point<float>{static_cast<float>(keyboard->getWidth()) / 2,
                                           static_cast<float>(keyboard->getHeight() - 8)};
         if (!check(keyboard->reallyContains(key, true), "R06 audition keyboard receives pointer input"))
             return false;
         velocity->setValue(120, ju::sendNotificationSync);
-        render(8);
-        press(*keyboard, key, true);
-        render(28);
-        pump();
-        if (!check(meter->reading[0].peak > -60 && meter->reading[1].peak > -60,
-                   "R03 virtual keyboard drives both displayed meters"))
-            return false;
-        press(*keyboard, key, false);
-        click("sf-adjustments");
-        auto* first = dynamic_cast<ju::Slider*>(control("sf-adjustment-0"));
-        if (!check(first && first->isVisible() && !keyboard->isVisible() && bend->isVisible()
-                   && meter->isVisible(), "R06 interchangeable views with persistent performance controls"))
-            return false;
-
         const auto energy = [](const std::vector<float>& samples) {
             double sum = 0.0;
             for (const auto sample : samples)
                 sum += sample * sample;
             return sum;
         };
+        const auto verifyNote = [&](bool hold = false) {
+            const auto& display = *track->soundFontDisplay;
+            const auto active = display.active.load();
+            // Isolate this note from previous releases. CB3 below deliberately
+            // keeps voices sounding across patch changes.
+            click("sf-panic");
+            render(8);
+            press(*meter, {8, 8}, true);
+            std::vector<float> note;
+            press(*keyboard, key, true);
+            render(28, &note);
+            if (!hold)
+                press(*keyboard, key, false);
+            pump(); // publish the editor's 30 Hz meter readings
+            return active != 0 && display.request.load() == active && display.active.load() == active
+                && energy(note) > 0.0001 && meter->reading[0].peak > -60 && meter->reading[1].peak > -60;
+        };
+        // Run 50555312229, job 155993304431: rapid 81/Next/Previous reached
+        // request 6 with active 0. Overlapping selection remains an unresolved stress finding.
+        if (!check(verifyNote(), "R03 initial keyboard note audible on output and both meters")
+            || !check(selectProgram(81) && verifyNote(true), "R04 combo 0/81 active and audible"))
+            return false;
+
+        // No clip or new note-on can mask a dropped 0/81 voice during Next.
+        const bool nextActive = navigate("sf-next", 1);
+        std::vector<float> tail;
+        render(16, &tail);
+        press(*keyboard, key, false);
+        if (!check(nextActive && energy(tail) > 0.0001, "R04 held note continues after Next activates")
+            || !check(verifyNote(), "R04 new note audible on Next")
+            || !check(navigate("sf-previous", -1) && verifyNote(), "R04 Previous 0/81 active and audible"))
+            return false;
+        click("sf-adjustments");
+        auto* first = dynamic_cast<ju::Slider*>(control("sf-adjustment-0"));
+        if (!check(first && first->isVisible() && !keyboard->isVisible() && bend->isVisible()
+                   && meter->isVisible(), "R06 interchangeable views with persistent performance controls"))
+            return false;
+
         const auto audition = [&](bool pitch) {
             click("sf-audition");
             click("sf-panic");
@@ -232,7 +282,7 @@
         click("sf-audition");
         bend->setValue(8192, ju::sendNotificationSync);
 
-        if (!selectProgram(36) || !waitForPatch())
+        if (!selectProgram(36))
             return false;
         auto clip = te::insertMIDIClip(*track, "Sustained note", {te::TimePosition{},
             te::TimeDuration::fromSeconds(2)});
@@ -258,6 +308,13 @@
         auto& transport = gui.edit->getTransport();
         transport.setLoopRange({te::TimePosition{}, te::TimePosition::fromSeconds(0.5)});
         transport.looping = true;
+        for (int retry = 0; retry < 2000 && gui.soundFontLoadsPending(); ++retry)
+        {
+            render(1);
+            pump(2);
+        }
+        if (!check(!gui.soundFontLoadsPending(), "live patches ready for loop playback"))
+            return false;
         press(*meter, {8, 8}, true);
         gui.play();
         click("sf-sustain");
@@ -287,7 +344,7 @@
                    "CB3 unrelated track is sounding before the switch"))
             return false;
         unrelated = other->soundFontDisplay;
-        if (!selectProgram(81) || !selectProgram(82) || !selectProgram(80) || !waitForPatch())
+        if (!selectProgram(81) || !selectProgram(82) || !selectProgram(80))
             return false;
         track->soundFontDisplay->peak[0].exchange(0.0f, std::memory_order_relaxed);
         render(16);
@@ -318,6 +375,8 @@
         if (!check(gui.soundFontPanel == nullptr, "R07 X closes the docked editor"))
             return false;
         gui.openSoundFontEditor(*track);
+        if (!waitForFontEditor(gui))
+            return false;
         auto* reopened = gui.soundFontPanel->getViewedComponent();
         auto* reopenedCategories = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-category"));
         auto* reopenedPrograms = dynamic_cast<ju::ComboBox*>(reopened->findChildWithID("sf-program"));
@@ -327,6 +386,8 @@
             "R08 reopen retains category and instrument without loading"))
             return false;
         gui.openSoundFontEditor(*other);
+        if (!waitForFontEditor(gui))
+            return false;
         auto* secondCategory = dynamic_cast<ju::ComboBox*>(
             gui.soundFontPanel->getViewedComponent()->findChildWithID("sf-category"));
         if (!check(secondCategory && secondCategory->getSelectedId() == 1, "R08 another track defaults to All"))

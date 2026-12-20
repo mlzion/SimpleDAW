@@ -65,8 +65,8 @@ chmod -R a-w "$appdir"
 manifest_before=$(find "$appdir" -type f -exec sha256sum {} + | sort | sha256sum)
 cd "$HOME/Documents"
 timeout 60 "$appdir/AppRun" --smoke-test
-timeout 60 "$image" --appimage-extract-and-run --drum-master-test
-for test_flag in direct-editing-test uat-test correction-test batch2-effects-test combined-effects-test wf5c-pilot-test wf5c3-test wf5c5-test wf5c6b1-test piano-roll-test drum-grid-test effects-editor-test device-setup-test; do
+timeout 60 "$image" --appimage-extract-and-run --drums-test
+for test_flag in project-integrity-test clip-integrity-test midi-data-test effects-dsp-test amplifiers-test modulation-drive-test effect-state-test routing-export-test; do
     timeout 60 env APPIMAGE_EXTRACT_AND_RUN=1 "$image" "--$test_flag"
 done
 echo "Checking native window and normal exit"

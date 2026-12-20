@@ -12,28 +12,61 @@ public:
         std::atomic<uint32_t> generation { 0 };
         std::unique_ptr<Renderer> renderer;
     };
+    using FileStamp = simpleDaw::SoundFontStamp;
+    using Hash = std::function<juce::String(const juce::File&)>;
+
+    struct Library
+    {
+        FileStamp relative, original;
+        juce::String fingerprint;
+        bool operator==(const Library&) const = default;
+    };
+
+    using Reporter = std::function<void(const juce::String&, double)>;
+    struct Diagnostics
+    {
+        std::function<bool()> enabled;
+        Reporter send;
+
+        // Sample once per preparation or accepted request, never per audio block.
+        const Reporter& current() const
+        {
+            static const Reporter disabled;
+            return enabled && enabled() ? send : disabled;
+        }
+    };
+
     struct Runtime
     {
         std::array<Slot, 8> slots;
         int current = -1;
-        uint32_t prepared = 0;
+        uint32_t initialGeneration = 0, prepared = 0;
         std::array<int, 128> cc;
         int pitch = 8192, pressure = 0;
+        std::array<uint64_t, 2> pressed {};
+        uint32_t stopGeneration = 0;
+        bool wasPlaying = false;
+        std::array<float, 7> appliedControls {};
+        FileStamp workerFile;
+        juce::String workerHash;
+        int workerBank = -1, workerProgram = -1;
+        uint32_t workerGeneration = 0;
+        std::mutex workerMutex;
         Runtime() { cc.fill(-1); }
     };
 
     struct Track
     {
         std::unique_ptr<graph::Node> input;
-        juce::File file;
+        Library library;
         int bank;
         int program;
         std::array<float, 7> controls;
         std::shared_ptr<AudioTrack::SoundFontDisplay> display;
-        std::array<uint64_t, 2> pressed {};
-        std::unique_ptr<Runtime> runtime;
+        std::shared_ptr<Runtime> runtime;
         uint32_t initialRequest = 0;
-        uint32_t stopGeneration = 0;
+        juce::String identity;
+        bool initialQueuedOrPrepared = false;
         std::array<Renderer::MidiEvent, maxEvents> events {};
     };
 
@@ -61,13 +94,38 @@ public:
         return std::all_of(tracks.begin(), tracks.end(), [](auto& track) { return track.input->hasProcessed(); });
     }
 
+    ~SimpleDawSoundFontGraph() override { stopWorker(); }
+
+    // Jobs own snapshots and runtime references only. Retiring a graph never
+    // joins a blocked FluidSynth call or leaves a job pointing at a node.
+    void stopWorker()
+    {
+        if (retired)
+            retired->store(true, std::memory_order_release);
+    }
+
+    juce::ThreadPool* worker = nullptr;
+    Hash hashFile;
+
     void prepareToPlay(const graph::PlaybackInitialisationInfo& info) override
     {
-        if (worker.joinable())
-        {
-            worker.request_stop();
-            worker.join();
-        }
+        const auto& report = diagnostics.current();
+        const auto start = report ? juce::Time::getMillisecondCounterHiRes() : 0;
+        const juce::ScopeGuard completed { [&] {
+            if (report)
+                report("SoundFont graph preparation completed", juce::Time::getMillisecondCounterHiRes() - start);
+        } };
+        stopWorker();
+        const auto* previous = [&]() -> const SimpleDawSoundFontGraph* {
+            if (info.nodeGraphToReplace)
+                for (auto* node : info.nodeGraphToReplace->orderedNodes)
+                    if (auto* graphNode = dynamic_cast<SimpleDawSoundFontGraph*>(node))
+                        if (graphNode != this && &graphNode->playHeadState == &playHeadState
+                            && graphNode->rate == info.sampleRate && graphNode->blockSize == info.blockSize)
+                            return graphNode;
+            return nullptr;
+        }();
+
         rate = info.sampleRate;
         blockSize = info.blockSize;
         if (rate < 8000.0 || rate > 96000.0 || blockSize <= 0 || blockSize > 65536)
@@ -77,24 +135,108 @@ public:
         }
         for (auto& channel : scratch)
             channel.resize(static_cast<std::size_t>(blockSize));
+
+        // Resolve each distinct library once during this build. A successor
+        // graph can skip resolution entirely for a matching live runtime.
+        std::vector<std::pair<Library, FileStamp>> resolved;
         for (auto& track : tracks)
         {
-            track.runtime = std::make_unique<Runtime>();
-            track.runtime->prepared = track.initialRequest;
-            auto& slot = track.runtime->slots.front();
-            slot.renderer = prepare(track.file, track.bank, track.program);
+            const Track* old = nullptr;
+            if (previous && track.display)
+                for (const auto& candidate : previous->tracks)
+                    if (candidate.display == track.display)
+                    {
+                        old = &candidate;
+                        break;
+                    }
+            if (old && old->runtime && canReuse(track, *old))
+            {
+                // Tracktion processes only one graph per playback context at
+                // a time. Neither graph touches the other's node buffers.
+                track.runtime = old->runtime;
+                track.initialQueuedOrPrepared = old->initialQueuedOrPrepared && track.library == old->library
+                    && track.bank == old->bank && track.program == old->program
+                    && track.initialRequest == old->initialRequest;
+                ++track.display->runtimeReuses;
+                if (report)
+                    report("SoundFont graph runtime hit" + track.identity + " loads="
+                           + juce::String(track.display->libraryLoads.load()) + " preparations="
+                           + juce::String(track.display->patchPreparations.load()), -1);
+                continue;
+            }
+
+            if (report)
+                report(juce::String("SoundFont graph runtime miss: ")
+                       + (previous ? "track, resource or patch changed" : "first graph or audio configuration changed")
+                       + track.identity, -1);
+            track.runtime = std::make_shared<Runtime>();
+            auto& runtime = *track.runtime;
+            runtime.initialGeneration = runtime.prepared = track.initialRequest;
+            runtime.appliedControls = track.controls;
+            if (track.display && worker)
+            {
+                auto& display = *track.display;
+                const juce::ScopedLock lock(display.requestLock);
+                const bool available = track.library.relative.bytes >= 0 || track.library.original.bytes >= 0;
+                // Give each cold live runtime a distinct generation, including
+                // after Undo or device recreation. Never recycle a ticket.
+                track.initialRequest = display.request.fetch_add(1, std::memory_order_acq_rel) + 1;
+                runtime.initialGeneration = track.initialRequest;
+                runtime.prepared = available ? track.initialRequest - 1 : track.initialRequest;
+                track.initialQueuedOrPrepared = available; // also reusable while queued
+                if (!available)
+                    display.failed.store(track.initialRequest, std::memory_order_release);
+                continue;
+            }
+            auto found = std::find_if(resolved.begin(), resolved.end(),
+                                      [&](const auto& item) { return item.first == track.library; });
+            if (found == resolved.end())
+            {
+                resolved.emplace_back(track.library, resolve(track, report));
+                found = std::prev(resolved.end());
+            }
+            auto& slot = runtime.slots.front();
+            slot.renderer = prepare(found->second, track.bank, track.program, rate, blockSize,
+                                    track.display.get(), report, track.identity, "graph");
+            track.initialQueuedOrPrepared = slot.renderer != nullptr;
             if (slot.renderer)
             {
                 configure(*slot.renderer, track.controls);
                 slot.state.store(active, std::memory_order_relaxed);
-                track.runtime->current = 0;
+                runtime.current = 0;
                 if (track.display)
                     track.display->active.store(track.initialRequest, std::memory_order_release);
             }
         }
-        if (std::any_of(tracks.begin(), tracks.end(), [](auto& track) { return track.display != nullptr; }))
-            worker = std::jthread([this](std::stop_token stop) { loadRequests(stop); });
+        if (worker)
+        {
+            auto job = std::make_shared<Preparation>();
+            for (const auto& track : tracks)
+                if (track.display)
+                    job->items.push_back({track.runtime, track.display, track.library, track.bank,
+                                          track.program, track.identity});
+            if (job->items.empty())
+                return;
+            job->rate = rate;
+            job->blockSize = blockSize;
+            job->diagnostics = diagnostics;
+            job->hashFile = hashFile;
+            retired = std::make_shared<std::atomic<bool>>(false);
+            worker->addJob(std::function<juce::ThreadPoolJob::JobStatus()>(
+                [job, done = retired] {
+                    for (auto& item : job->items)
+                    {
+                        if (done->load(std::memory_order_acquire))
+                            return juce::ThreadPoolJob::jobHasFinished;
+                        job->serviceRequest(item);
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                    return juce::ThreadPoolJob::jobNeedsRunningAgain;
+                }));
+        }
     }
+
+    Diagnostics diagnostics;
 
     void process(ProcessContext& context) override
     {
@@ -106,32 +248,31 @@ public:
         }
         Renderer::StereoOutputs stereo {};
         const bool playingNow = playHeadState.playHead.isPlaying();
-        const bool stopped = wasPlaying && !playingNow;
-        wasPlaying = playingNow;
         for (std::size_t i = 0; i < tracks.size(); ++i)
         {
             auto& track = tracks[i];
             auto& runtime = *track.runtime;
+            const bool stopped = runtime.wasPlaying && !playingNow;
+            runtime.wasPlaying = playingNow;
             bool resetNotes = stopped;
             if (track.display)
             {
                 const auto generation = track.display->stopGeneration.load(std::memory_order_relaxed);
-                resetNotes |= generation != track.stopGeneration;
-                track.stopGeneration = generation;
+                resetNotes |= generation != runtime.stopGeneration;
+                runtime.stopGeneration = generation;
                 if (track.display->controlsChanged.load(std::memory_order_acquire))
                 {
-                    auto updated = track.controls;
-                    for (std::size_t n = 0; n < updated.size(); ++n)
-                        updated[n] = track.display->controls[n].load(std::memory_order_relaxed);
-                    if (updated != track.controls)
+                    for (std::size_t n = 0; n < track.controls.size(); ++n)
+                        track.controls[n] = track.display->controls[n].load(std::memory_order_relaxed);
+                }
+                if (runtime.appliedControls != track.controls)
+                {
+                    runtime.appliedControls = track.controls;
+                    for (auto& slot : runtime.slots)
                     {
-                        track.controls = updated;
-                        for (auto& slot : runtime.slots)
-                        {
-                            const auto status = slot.state.load(std::memory_order_relaxed);
-                            if (status == active || status == tail)
-                                configure(*slot.renderer, updated);
-                        }
+                        const auto status = slot.state.load(std::memory_order_relaxed);
+                        if (status == active || status == tail)
+                            configure(*slot.renderer, track.controls);
                     }
                 }
                 activate(track);
@@ -140,7 +281,7 @@ public:
             if (resetNotes || source.isAllNotesOff)
             {
                 panic(runtime);
-                track.pressed = {};
+                runtime.pressed = {};
                 if (track.display)
                     for (auto& transient : track.display->struck)
                         transient.store(0, std::memory_order_relaxed);
@@ -159,25 +300,25 @@ public:
                 {
                     panic(runtime);
                     count = 0;
-                    track.pressed = {};
+                    runtime.pressed = {};
                     struck = {};
                     break;
                 }
                 if (track.display)
                 {
                     if (message.isAllNotesOff() || message.isAllSoundOff())
-                        track.pressed = {};
+                        runtime.pressed = {};
                     else if (message.isNoteOnOrOff())
                     {
                         const auto note = static_cast<unsigned>(message.getNoteNumber());
                         const auto bit = uint64_t{1} << (note % 64);
                         if (message.isNoteOn())
                         {
-                            track.pressed[note / 64] |= bit;
+                            runtime.pressed[note / 64] |= bit;
                             struck[note / 64] |= bit;
                         }
                         else
-                            track.pressed[note / 64] &= ~bit;
+                            runtime.pressed[note / 64] &= ~bit;
                     }
                 }
                 const auto* data = message.getRawData();
@@ -202,7 +343,7 @@ public:
             if (track.display)
                 for (std::size_t half = 0; half < struck.size(); ++half)
                 {
-                    track.display->pressed[half].store(track.pressed[half], std::memory_order_relaxed);
+                    track.display->pressed[half].store(runtime.pressed[half], std::memory_order_relaxed);
                     if (struck[half] != 0)
                         track.display->struck[half].fetch_or(struck[half], std::memory_order_relaxed);
                 }
@@ -240,15 +381,88 @@ private:
         renderer.setShaping(0, controls[1], controls[2], controls[3], controls[4]);
     }
 
-    std::unique_ptr<Renderer> prepare(const juce::File& file, int bank, int program) const
+    FileStamp resolve(const Track& track, const Reporter& report) const
     {
-        if (!file.existsAsFile())
+        const auto matches = [&](const FileStamp& candidate) {
+            if (candidate.bytes < 0)
+                return false;
+            if (track.library.fingerprint.isEmpty())
+                return true;
+            const auto start = report ? juce::Time::getMillisecondCounterHiRes() : 0;
+            const auto hash = simpleDaw::soundFontFingerprint(candidate.file);
+            if (report)
+                report("SoundFont graph fingerprint" + track.identity + " file=" + candidate.file.getFileName()
+                       + " bytes=" + juce::String(candidate.bytes), juce::Time::getMillisecondCounterHiRes() - start);
+            return hash == track.library.fingerprint;
+        };
+        if (matches(track.library.relative))
+            return track.library.relative;
+        if (track.library.original != track.library.relative && matches(track.library.original))
+            return track.library.original;
+        return {};
+    }
+
+    static bool canReuse(const Track& track, const Track& old)
+    {
+        if (track.library == old.library && track.bank == old.bank && track.program == old.program
+            && track.initialRequest == old.initialRequest
+            && ((old.initialQueuedOrPrepared && track.display->failed.load() != track.initialRequest)
+                || (track.library.relative.bytes < 0 && track.library.original.bytes < 0)))
+            return true;
+
+        const juce::ScopedLock lock(track.display->requestLock);
+        const auto& runtime = *old.runtime;
+        const auto& candidate = track.library.relative.bytes >= 0 ? track.library.relative : track.library.original;
+        if (runtime.workerGeneration == track.initialRequest && runtime.workerBank == track.bank
+            && runtime.workerProgram == track.program && runtime.workerFile.bytes >= 0
+            && candidate == runtime.workerFile
+            && (track.library.fingerprint.isEmpty() || track.library.fingerprint == runtime.workerHash))
+            return true;
+
+        // An explicit editor request is already queued on this runtime. Keep
+        // its current voices and let the worker finish an unpinned library.
+        // A persisted fingerprint still requires a verified match.
+        return track.initialRequest != 0 && track.initialRequest == track.display->editorRequest
+            && track.initialRequest != runtime.initialGeneration
+            && track.display->failed.load(std::memory_order_acquire) != track.initialRequest
+            && track.library.fingerprint.isEmpty() && candidate.bytes >= 0
+            && candidate.file == track.display->requestedFile
+            && track.bank == track.display->bank && track.program == track.display->program;
+    }
+
+    static std::unique_ptr<Renderer> prepare(const FileStamp& file, int bank, int program, double rate, int blockSize,
+                                             AudioTrack::SoundFontDisplay* display, const Reporter& report,
+                                             const juce::String& identity, const char* reason)
+    {
+        if (file.bytes < 0)
             return {};
+        const auto event = [&](const char* operation, double start) {
+            if (report)
+                report(juce::String(operation) + identity + " reason=" + reason + " file=" + file.file.getFileName()
+                       + " bytes=" + juce::String(file.bytes) + " bank=" + juce::String(bank)
+                       + " program=" + juce::String(program), juce::Time::getMillisecondCounterHiRes() - start);
+        };
+        const auto initialisation = report ? juce::Time::getMillisecondCounterHiRes() : 0;
         try
         {
             auto engine = std::make_unique<Renderer>(rate, blockSize, 256, true);
-            const int id = engine->loadLibrary(file.getFullPathName().toStdString());
-            if (engine->select(0, {id, bank, program}))
+            event("SoundFont renderer initialization", initialisation);
+            const auto load = report ? juce::Time::getMillisecondCounterHiRes() : 0;
+            if (display)
+                ++display->libraryLoads;
+            double enumerationMs = 0;
+            const int id = engine->loadLibrary(file.file.getFullPathName().toStdString(), report ? &enumerationMs : nullptr);
+            event("SoundFont FluidSynth bank load including presets", load);
+            if (id >= 0 && report)
+                report("SoundFont preset enumeration and sort" + identity, enumerationMs);
+            if (id < 0)
+                return {};
+            const auto patch = report ? juce::Time::getMillisecondCounterHiRes() : 0;
+            if (display)
+                ++display->patchPreparations;
+            const bool selected = engine->select(0, {id, bank, program});
+            event("SoundFont FluidSynth patch preparation", patch);
+            if (selected)
                 return engine;
         }
         catch (const std::exception& error)
@@ -258,84 +472,125 @@ private:
         return {};
     }
 
-    void loadRequests(std::stop_token stop)
+    struct Preparation
     {
-        std::map<juce::File, std::pair<juce::Time, juce::String>> hashes;
-        while (!stop.stop_requested())
+        struct Item
         {
-            for (auto& track : tracks)
+            std::shared_ptr<Runtime> runtime;
+            std::shared_ptr<AudioTrack::SoundFontDisplay> display;
+            Library library;
+            int bank, program;
+            juce::String identity;
+        };
+        std::vector<Item> items;
+        double rate;
+        int blockSize;
+        Diagnostics diagnostics;
+        Hash hashFile;
+
+        void serviceRequest(Item& track)
+        {
+            auto& runtime = *track.runtime;
+            auto& display = *track.display;
+            // Graphs can overlap in lifetime during publication. Only one worker
+            // may manage the shared slots. The audio callback never takes this lock.
+            std::unique_lock lock(runtime.workerMutex, std::try_to_lock);
+            if (!lock.owns_lock())
+                return;
+            const auto generation = display.request.load(std::memory_order_acquire);
+            Slot* freeSlot = nullptr;
+            for (auto& slot : runtime.slots)
             {
-                if (stop.stop_requested())
-                    break;
-                if (!track.display)
-                    continue;
-                auto& display = *track.display;
-                auto& runtime = *track.runtime;
-                const auto generation = display.request.load(std::memory_order_acquire);
-                Slot* freeSlot = nullptr;
-                for (auto& slot : runtime.slots)
+                auto status = slot.state.load(std::memory_order_acquire);
+                if (status == released ||
+                    (status == ready && slot.generation != generation
+                     && slot.state.compare_exchange_strong(status, preparing, std::memory_order_acq_rel)))
                 {
-                    auto status = slot.state.load(std::memory_order_acquire);
-                    if (status == released ||
-                        (status == ready && slot.generation != generation
-                         && slot.state.compare_exchange_strong(status, preparing, std::memory_order_acq_rel)))
-                    {
-                        slot.renderer.reset();
-                        slot.state.store(empty, std::memory_order_release);
-                        status = empty;
-                    }
-                    if (status == empty && !freeSlot)
-                        freeSlot = &slot;
+                    slot.renderer.reset();
+                    slot.state.store(empty, std::memory_order_release);
+                    status = empty;
                 }
-                if (generation == runtime.prepared || !freeSlot)
-                    continue;
-                juce::File file;
-                int bank = 0, program = 0;
-                juce::Time verifiedTime;
-                juce::String verifiedHash;
+                if (status == empty && !freeSlot)
+                    freeSlot = &slot;
+            }
+            if (generation == runtime.prepared || !freeSlot)
+                return;
+            const bool restoring = generation == runtime.initialGeneration;
+            juce::File file;
+            int bank = track.bank, program = track.program;
+            if (!restoring)
+            {
+                const juce::ScopedLock lock(display.requestLock);
+                if (display.request.load(std::memory_order_relaxed) != generation
+                    || display.editorRequest != generation)
+                    return;
+                file = display.requestedFile;
+                bank = display.bank;
+                program = display.program;
+            }
+            runtime.prepared = generation;
+            const auto& report = diagnostics.current();
+            if (report)
+                report("SoundFont worker accepted" + track.identity + " generation=" + juce::String(generation)
+                       + (restoring ? " restore" : " editor"), -1);
+            const auto start = report ? juce::Time::getMillisecondCounterHiRes() : 0;
+            FileStamp stamp;
+            juce::String hash;
+            if (restoring)
+            {
+                for (const auto* candidate : { &track.library.relative, &track.library.original })
                 {
-                    const juce::ScopedLock lock(display.requestLock);
-                    if (display.request.load(std::memory_order_relaxed) != generation)
+                    if (candidate->bytes < 0 || FileStamp::read(candidate->file) != *candidate)
                         continue;
-                    file = display.requestedFile;
-                    bank = display.bank;
-                    program = display.program;
-                    if (display.verifiedFile == file)
+                    hash = hashFile(candidate->file);
+                    if (hash.isNotEmpty() && (track.library.fingerprint.isEmpty() || hash == track.library.fingerprint))
                     {
-                        verifiedTime = display.verifiedTime;
-                        verifiedHash = display.fingerprint;
+                        stamp = *candidate;
+                        file = stamp.file;
+                        break;
                     }
-                }
-                runtime.prepared = generation;
-                auto& [time, hash] = hashes[file];
-                const auto modified = file.getLastModificationTime();
-                if (hash.isEmpty() || modified != time)
-                {
-                    hash = verifiedHash.isNotEmpty() && verifiedTime == modified
-                        ? verifiedHash : simpleDaw::soundFontFingerprint(file);
-                    time = modified;
-                }
-                auto engine = hash.isNotEmpty() ? prepare(file, bank, program) : nullptr;
-                {
-                    const juce::ScopedLock lock(display.requestLock);
-                    if (display.request.load(std::memory_order_relaxed) != generation)
-                        continue;
-                    if (!engine)
-                    {
-                        display.failed.store(generation, std::memory_order_release);
-                        continue;
-                    }
-                    display.verifiedFile = file;
-                    display.verifiedTime = modified;
-                    display.fingerprint = hash;
-                    freeSlot->renderer = std::move(engine);
-                    freeSlot->generation = generation;
-                    freeSlot->state.store(ready, std::memory_order_release);
                 }
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            else
+            {
+                stamp = FileStamp::read(file);
+                if (stamp.bytes >= 0)
+                    hash = hashFile(file);
+            }
+            if (display.request.load(std::memory_order_acquire) != generation)
+                return;
+            auto engine = stamp.bytes >= 0 && hash.isNotEmpty()
+                ? prepare(stamp, bank, program, rate, blockSize, &display, report, track.identity,
+                          restoring ? "worker live restore" : "worker patch request")
+                : nullptr;
+            const bool unchanged = stamp.bytes >= 0 && FileStamp::read(file) == stamp;
+            if (report)
+                report("SoundFont worker request completed" + track.identity + " file=" + file.getFileName()
+                               + " bytes=" + juce::String(stamp.bytes), juce::Time::getMillisecondCounterHiRes() - start);
+            {
+                const juce::ScopedLock lock(display.requestLock);
+                if (display.request.load(std::memory_order_relaxed) != generation)
+                    return;
+                if (!engine || !unchanged)
+                {
+                    display.failed.store(generation, std::memory_order_release);
+                    return;
+                }
+                display.verifiedFile = file;
+                display.fingerprint = hash;
+                runtime.workerFile = stamp;
+                runtime.workerHash = hash;
+                runtime.workerBank = bank;
+                runtime.workerProgram = program;
+                runtime.workerGeneration = generation;
+                freeSlot->renderer = std::move(engine);
+                freeSlot->generation = generation;
+                freeSlot->state.store(ready, std::memory_order_release);
+            }
+            if (report)
+                report("SoundFont worker published ready" + track.identity + " generation=" + juce::String(generation), -1);
         }
-    }
+    };
 
     static void activate(Track& track)
     {
@@ -404,12 +659,10 @@ private:
     }
 
     const graph::PlayHeadState& playHeadState;
-    bool wasPlaying = false;
     double rate = 44100;
     int blockSize = 0;
     std::array<std::vector<float>, 2> scratch;
-    // Last member so its destructor joins before track and scratch destruction.
-    std::jthread worker;
+    std::shared_ptr<std::atomic<bool>> retired;
 };
 
 class SimpleDawSoundFontOutput final : public graph::Node
@@ -455,25 +708,40 @@ public:
                                      const graph::PlayHeadState& playHeadState, bool offline)
     {
         if (!source)
+        {
             source = std::make_shared<SimpleDawSoundFontGraph>(playHeadState);
+            source->diagnostics = {track.edit.simpleDawSoundFontDiagnosticsEnabled,
+                                   track.edit.simpleDawSoundFontReporter};
+            if (!offline)
+            {
+                source->worker = track.edit.simpleDawSoundFontWorker;
+                source->hashFile = track.edit.simpleDawSoundFontHash;
+            }
+        }
         if (source->tracks.size() >= simpleDaw::SoundFontRenderContext::maxTracks)
             return std::make_unique<SilentNode>(2);
         const auto index = static_cast<unsigned>(source->tracks.size());
         const auto path = track.state.getProperty("simpleDawSoundFontFile").toString();
         const auto relative = track.state.getProperty("simpleDawSoundFontRelative").toString();
         const auto fingerprint = track.state.getProperty("simpleDawSoundFontSHA256").toString();
-        const auto key = std::make_tuple(path, relative, fingerprint);
-        auto [entry, inserted] = libraries.try_emplace(key);
-        if (inserted)
+        const auto root = std::atomic_load(&track.edit.simpleDawSoundFontRoot);
+        juce::File relativeFile, originalFile;
+        if (root && *root != juce::File() && relative.isNotEmpty() && !juce::File::isAbsolutePath(relative))
         {
-            const auto root = std::atomic_load(&track.edit.simpleDawSoundFontRoot);
-            entry->second = simpleDaw::resolveSoundFontLibrary(root ? *root : juce::File(), relative, path, fingerprint);
+            auto candidate = root->getChildFile(relative);
+            if (candidate.isAChildOf(*root))
+                relativeFile = candidate;
         }
+        if (juce::File::isAbsolutePath(path))
+            originalFile = juce::File(path);
+        const SimpleDawSoundFontGraph::Library library {
+            SimpleDawSoundFontGraph::FileStamp::read(relativeFile),
+            SimpleDawSoundFontGraph::FileStamp::read(originalFile), fingerprint };
         const auto value = [&](const char* key, float fallback, float low, float high) {
             const auto number = static_cast<float>(track.state.getProperty(key, fallback));
             return std::isfinite(number) ? juce::jlimit(low, high, number) : fallback;
         };
-        source->tracks.push_back({std::move(input), entry->second,
+        source->tracks.push_back({std::move(input), library,
                                  int(track.state.getProperty("simpleDawSoundFontBank", 0)),
                                  int(track.state.getProperty("simpleDawSoundFontProgram", 0)),
                                  {value("simpleDawSoundFontGain", 0, -60, 12),
@@ -484,12 +752,12 @@ public:
                                   value("simpleDawSoundFontVelocity", 100, 0, 200),
                                   value("simpleDawSoundFontBend", 2, 0, 24)},
                                  offline ? nullptr : track.soundFontDisplay,
-                                 {}, nullptr, offline ? 0u : track.soundFontDisplay->request.load(std::memory_order_relaxed)});
+                                 nullptr, offline ? 0u : track.soundFontDisplay->request.load(std::memory_order_acquire),
+                                 " track=" + track.getName() + " id=" + juce::String(static_cast<juce::int64>(track.itemID.getRawID()))});
         return std::make_unique<SimpleDawSoundFontOutput>(source, 2 * index);
     }
 
 private:
     SimpleDawSoundFontGraphScope* previous;
     std::shared_ptr<SimpleDawSoundFontGraph> source;
-    std::map<std::tuple<juce::String, juce::String, juce::String>, juce::File> libraries;
 };

@@ -16,7 +16,7 @@
         auto project = te::createEmptyEdit(engine, file.getFile());
         if (!project)
             return fail("create edit");
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         const auto id = te::getAudioTracks(*project)[0]->itemID;
         const auto peer = te::getAudioTracks(*project)[1]->itemID;
         gui.setProject(std::move(project), file.getFile());

@@ -18,7 +18,7 @@ simpledaw_patch_midi("${tc}" [=[
             const auto loopRange = getLoopRange();
 
             if (cursorPos < loopRange.getStart()
-                || cursorPos >= loopRange.getEnd())
+                || cursorPos > loopRange.getEnd() - 0.1s)
             {
                 position = loopRange.getStart();
             }

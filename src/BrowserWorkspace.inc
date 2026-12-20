@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
+// SPDX-License-Identifier: AGPL-3.0-only
+
+    void configureBrowser()
+    {
+        editingPanelArea.addChildComponent(browser);
+        browser.scanStatus = [this](const ju::String& text) {
+            monitor.scanning(text);
+            if (!diagnostics.enabled(DiagnosticRecorder::background))
+                return;
+            const auto now = ju::Time::getMillisecondCounterHiRes();
+            if (text == "Scanning plugins")
+            {
+                scanDiagnosticStart = now;
+                diagnostics.event(DiagnosticRecorder::background, "Plugin scan started");
+            }
+            else if (text.isEmpty() && scanDiagnosticStart > 0)
+            {
+                diagnostics.event(DiagnosticRecorder::background, "Plugin scan ended", now - scanDiagnosticStart);
+                scanDiagnosticStart = 0;
+            }
+        };
+        browser.root = [this] { return resourceRoot(); };
+        browser.dismiss = [this] {
+            editorAnimator.cancelAnimation(&browser, false);
+            browser.setVisible(false);
+            resized();
+            updateControls();
+        };
+        browser.choose = [this](pluginBrowser::Entry item) { applyBrowserEntry(item); };
+        forEachNativeEffect([this]<typename Effect>(int id, const char* name, const char* category) {
+            browser.builtins.push_back({"effect_" + ju::String(id), name, category, id, false, {}});
+        });
+        const auto instrument = [this](InstrumentKind kind, ju::String name) {
+            browser.builtins.push_back({"instrument_" + ju::String(int(kind)), name, "Instrument", int(kind), true, {}});
+        };
+        instrument(InstrumentKind::none, "None");
+        instrument(InstrumentKind::fourOsc, "Four Oscillator");
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        instrument(InstrumentKind::soundFont, "SoundFont Player");
+#endif
+    }
+
+    void openBrowser(pluginBrowser::Mode mode)
+    {
+        closeSoundFontEditor();
+        hidePianoRoll();
+        hideDrumEditor();
+        hideEffectsEditor();
+        slideEditorOut({});
+        browser.open(mode);
+        browser.setVisible(true);
+        browser.toFront(false);
+        resized();
+        updateControls();
+        if (browser.isShowing())
+        {
+            const auto bounds = editingPanelArea.getLocalBounds();
+            browser.setBounds(bounds.translated(0, bounds.getHeight()));
+            editorAnimator.animateComponent(&browser, bounds, 1.0f, 220, false, 1.0, 0.0);
+        }
+    }
+
+    bool browserDestination(const MixerTarget& target, bool instrument) const
+    {
+        if (!editingStopped() || !target.plugins || !inspectorVisible())
+            return false;
+        auto* track = target.track;
+        if (track && track->isFrozen(te::Track::anyFreeze))
+            return false;
+        return !instrument || (!panels.mixerOpen && track && !drumMaster::isDrum(*track)
+                               && trackType(*track) == TrackType::midi);
+    }
+
+    te::Plugin::Ptr loadBrowserPlugin(const ju::PluginDescription& description, te::AudioTrack* track)
+    {
+        WorkMonitor::Operation operation(monitor, "Loading VST3");
+        const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, "VST3 initialization");
+        if (diagnostics.enabled(DiagnosticRecorder::effects))
+            timing.detail = " plugin=" + description.name + " [" + description.pluginFormatName + "] destination="
+                + (track ? track->getName() : ju::String("Master"));
+        auto plugin = edit->getPluginCache().createNewPlugin(te::ExternalPlugin::xmlTypeName, description);
+        if (plugin && plugin->isSynth() == description.isInstrument)
+            if (auto* processor = plugin->getWrappedAudioProcessor(); processor
+                && processor->getTotalNumOutputChannels() > 0
+                && (description.isInstrument || processor->getTotalNumInputChannels() > 0))
+                return plugin;
+        report("Could not load " + description.name);
+        return {};
+    }
+
+    void applyBrowserEntry(const pluginBrowser::Entry& item)
+    {
+        const auto target = resolveInspectorChannel();
+        if (!browserDestination(target, item.instrument))
+            return;
+        if (item.instrument)
+        {
+            const auto kind = item.native ? InstrumentKind(item.native) : InstrumentKind::external;
+            selectTrackInstrument(*target.track, kind, item.native ? nullptr : &item.description);
+            return browser.dismiss();
+        }
+        addInspectorEffect(target, item.native, item.native ? nullptr : &item);
+    }

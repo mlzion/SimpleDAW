@@ -27,7 +27,7 @@
 
         MainGui gui(engine, settings.getFile());
         auto project = te::createEmptyEdit(engine, projectFile.getFile());
-        project->ensureNumberOfAudioTracks(1);
+        ensureTypedAudioTracks(*project, 1);
         auto* ordinary = te::getAudioTracks(*project).getFirst();
         auto* master = provision(*project, true);
         if (!master)

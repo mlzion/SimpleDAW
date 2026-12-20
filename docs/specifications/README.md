@@ -45,3 +45,7 @@ All three original PDFs were parsed and all 14 pages rendered for visual inspect
 | `SimpleDAW_Master_Spec_With_Pending.pdf` | `09e221586f2e3686becad6863152e74e3459f51d39168a2cf601bc74033da7f0` |
 | `SimpleDAW_Universal_Actions_Integration_Spec.pdf` | `d1e19f22134f135be581438f6ac4e576fd5da9c24cc6fe850f74297ba613c04b` |
 | `SimpleDAW_Development_Phase_Plan_Draft_0_1.pdf` | `c58a7109b0c645a13c0016c07b5946376254f7ee19fffb1a6330b88a8df800b9` |
+
+## Stabilization audit and accepted amendments
+
+[v0.33.1 delta audit and v0.33.2 corrections](../audits/v0.33.1-stabilization.md), [framework patch inventory](../audits/v0.33.2-c06.md), and [functional closure](../acceptance/v0.33.2-stabilization.md). Preserve current-version project integrity; retired historical compatibility paths are not required. Normal workflow owner acceptance complements deterministic internal tests. No new feature scope is implied.

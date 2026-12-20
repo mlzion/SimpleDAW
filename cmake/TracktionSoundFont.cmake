@@ -1,24 +1,20 @@
 set(soundfont_graph playback/graph/tracktion_EditNodeBuilder.cpp)
-set(graph_path "${tracktion_SOURCE_DIR}/modules/tracktion_engine/${soundfont_graph}")
-file(READ "${graph_path}" graph_text)
-if(NOT graph_text MATCHES "#include \"SoundFontLibrary.h\"")
-    if(graph_text MATCHES "#include \"SoundFontRenderContext.h\"")
-        simpledaw_patch_midi("${soundfont_graph}" [=[#include "SoundFontRenderContext.h"]=] [=[
-#include "SoundFontRenderContext.h"
-#include <juce_cryptography/juce_cryptography.h>
-#include "SoundFontLibrary.h"
-#include <thread>]=])
-    else()
-        simpledaw_patch_midi("${soundfont_graph}" [=[#include "MidiPlaybackNotes.h"]=] [=[
+simpledaw_patch_midi("${soundfont_graph}" [=[
+#include "MidiPlaybackNotes.h"
+
+
+namespace tracktion { inline namespace engine]=] [=[
 #include "MidiPlaybackNotes.h"
 #if SIMPLEDAW_ENABLE_SOUNDFONT
 #include "SoundFontRenderContext.h"
 #include <juce_cryptography/juce_cryptography.h>
 #include "SoundFontLibrary.h"
+#include <mutex>
 #include <thread>
-#endif]=])
-    endif()
-endif()
+#endif
+
+
+namespace tracktion { inline namespace engine]=])
 simpledaw_patch_midi("${soundfont_graph}" [=[
 std::unique_ptr<tracktion::graph::Node> createNodeForAudioTrack (AudioTrack& at, const CreateNodeParams& params)
 {
@@ -75,7 +71,8 @@ simpledaw_patch_midi("${soundfont_graph}" [=[
     auto params = originalParams;
     auto& playHeadState = params.processState.playHeadState;]=])
 simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
-    AudioTrack (Edit&, const juce::ValueTree&);]=] [=[
+    AudioTrack (Edit&, const juce::ValueTree&);
+    ~AudioTrack() override;]=] [=[
     AudioTrack (Edit&, const juce::ValueTree&);
     struct SoundFontDisplay
     {
@@ -91,9 +88,26 @@ simpledaw_patch_midi("model/tracks/tracktion_AudioTrack.h" [=[
         juce::String fingerprint;
         int bank = 0, program = 0;
         std::atomic<uint32_t> request { 0 }, active { 0 }, failed { 0 };
+        std::atomic<unsigned> libraryLoads { 0 }, patchPreparations { 0 }, runtimeReuses { 0 };
+        uint32_t editorRequest = 0;
     };
-    const std::shared_ptr<SoundFontDisplay> soundFontDisplay = std::make_shared<SoundFontDisplay>();]=])
+    const std::shared_ptr<SoundFontDisplay> soundFontDisplay = std::make_shared<SoundFontDisplay>();
+    ~AudioTrack() override;]=])
 simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;]=] [=[
     EditPlaybackContext* getCurrentPlaybackContext() const;
     std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=])
+
+simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
+    std::shared_ptr<const juce::File> simpleDawSoundFontRoot;]=] [=[
+    std::shared_ptr<const juce::File> simpleDawSoundFontRoot;
+    std::function<void(const juce::String&, double)> simpleDawSoundFontReporter;]=])
+simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
+    std::function<void(const juce::String&, double)> simpleDawSoundFontReporter;]=] [=[
+    std::function<void(const juce::String&, double)> simpleDawSoundFontReporter;
+    juce::ThreadPool* simpleDawSoundFontWorker = nullptr;
+    std::function<juce::String(const juce::File&)> simpleDawSoundFontHash;]=])
+simpledaw_patch_midi("model/edit/tracktion_Edit.h" [=[
+    std::function<juce::String(const juce::File&)> simpleDawSoundFontHash;]=] [=[
+    std::function<juce::String(const juce::File&)> simpleDawSoundFontHash;
+    std::function<bool()> simpleDawSoundFontDiagnosticsEnabled;]=])

@@ -68,7 +68,7 @@ bool testAudioRouting(te::Engine& engine)
     if (!writeTestWave(wave.getFile(), 44100 * 3) || !writeTestWave(drumWave.getFile()))
         return false;
     auto edit = te::createEmptyEdit(engine, project.getFile());
-    edit->ensureNumberOfAudioTracks(2);
+    ensureTypedAudioTracks(*edit, 2);
     auto tracks = te::getAudioTracks(*edit);
     auto& source = *tracks[0];
     auto& other = *tracks[1];

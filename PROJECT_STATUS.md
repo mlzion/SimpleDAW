@@ -1,5 +1,13 @@
 # SimpleDAW project status
 
+## Current — v0.33.2 Stabilization and Streamlining
+
+Engineering complete; 23/23 automated regression and 6/6 Level 3 owner checks passed on source `006c88c5`. Version-only correction `3f8a1444` verified; corrected Level 3 run 50575027112 pending. Formal publication, exact-build confirmation, tag and main integration remain pending. [Closure and carry-forward](docs/acceptance/v0.33.2-stabilization.md). v0.33.1 audit closed; v0.33.0 external hosting suspended after accepted B3-A02-R1. Next scope not selected. Historical status below is retained for traceability.
+
+## v0.33.0 — B3-A01 closed, B3-A02 at owner acceptance
+
+B2 and B3-A01 are closed on `v0.33.0-plugins`. B3-A01-R1 is accepted at `9a2a0e758cdf1f76571c5a89382ca0499fc83fbd` with Level 2 at 6 PASS, 0 FAIL and owner evaluation at 13 PASS, 0 FAIL, 1 UNVERIFIED. Unsupported original editors (R13) remain non-blocking. B3-A02 implements VST3 state preservation and awaits Level 2 and owner evaluation, including FA-01 and FA-02. [B2 closure](docs/acceptance/v0.33.0-B2.md) · [B3-A01 acceptance](docs/acceptance/v0.33.0-B3-A01.md) · [B3-A02 owner checklist](docs/acceptance/v0.33.0-B3-A02.md)
+
 ## v0.28.0 — Owner accepted 2026-12-13
 
 Advanced Clip Editing and Recoverable Punch. B0/B0.1 audits complete; B1–B4 owner accepted at `5324cd601a0f577b88fc46f5c8220c061210c7af`. [Acceptance record](docs/acceptance/v0.28.0-B1-B4.md). B5 complete; Z1 accepted at `3cf12e18991bce26482bfec0cafb92335f84eabf`. [Z1 acceptance](docs/acceptance/v0.28.0-Z1.md). Combined 82 PASS, 0 FAIL, 1 deferred; final main integration authorized. Branch `v0.28.0-clip-editing`. Loop Recording and Audio/MIDI Takes remains v0.29.0; External Plugin Hosting remains v0.50.0. See [active scope](docs/specifications/v0.28.0-clip-editing.md) and [next version](docs/specifications/v0.29.0-loop-takes.md).
@@ -35,3 +43,6 @@ Accepted application `3edfe88add787d9d5c795a0e594512d117a95a58`. Owner authorize
 | Defects, debt, investigations and qualification | [Technical Issue Register](docs/TECHNICAL_ISSUE_REGISTER.md) |
 | Historical test evidence and decisions | [Acceptance Records](docs/acceptance/README.md) |
 | Development, packaging, versioning and compatibility policy | [AGENTS.md](AGENTS.md) |
+
+## Approved stabilization transition — 2026-12-18
+Feature work uses v0.xx.0, mandatory delta audit v0.xx.1, and approved corrections or resumed work v0.xx.2 onward. Z remains incidental cleanup. v0.33.0 external hosting is suspended; B3-A02-R1 accepted at f7b6968ec7b3d24f9140dbb220326d0dd3b2cc14 (owner 13/13, targeted 5/5). v0.33.1 audit approved and closed for bounded corrections; v0.33.2-stabilization starts from that accepted source, not main. Follow the approved audit at docs/audits/v0.33.1-stabilization.md (repository-relative path). C01 first, C02 next, C07 constraints immediately. Targeted development verification; complete active suite and owner acceptance for release. Existing explicit build and merge authorization, provenance and current-version integrity requirements remain. Historical development project compatibility not required; do not delete user files or presets. This transition supersedes conflicting historical version/status statements.

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <chrono>
 #include <mutex>
 #include <stdexcept>
 #include <unordered_map>
@@ -109,7 +110,7 @@ SoundFontRenderContext::SoundFontRenderContext(double rate, int frames, int poly
 
 SoundFontRenderContext::~SoundFontRenderContext() = default;
 
-int SoundFontRenderContext::loadLibrary(const std::string& path)
+int SoundFontRenderContext::loadLibrary(const std::string& path, double* enumerationMs)
 {
     if (const auto existing = state->libraries.find(path); existing != state->libraries.end())
         return existing->second;
@@ -120,10 +121,13 @@ int SoundFontRenderContext::loadLibrary(const std::string& path)
     auto* bank = fluid_synth_get_sfont_by_id(state->synth.get(), id);
     if (!bank)
         return FLUID_FAILED;
+    const auto start = std::chrono::steady_clock::now();
     fluid_sfont_iteration_start(bank);
     while (auto* preset = fluid_sfont_iteration_next(bank))
         state->instruments.push_back({id, fluid_preset_get_banknum(preset), fluid_preset_get_num(preset)});
     std::sort(state->instruments.begin(), state->instruments.end());
+    if (enumerationMs)
+        *enumerationMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     state->libraries.emplace(path, id);
     return id;
 }

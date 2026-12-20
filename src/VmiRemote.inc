@@ -41,6 +41,9 @@
     ju::MidiDeviceInfo vmiInputSelection, vmiOutputSelection;
     simpleDaw::vmi::Feedback vmiFeedback;
     double nextVmiPortScan = 0;
+#if JUCE_LINUX && JUCE_ALSA
+    ju::MidiDeviceListConnection vmiDeviceChanges;
+#endif
 
     void loadVmiPorts()
     {
@@ -54,6 +57,11 @@
         auto& manager = engine.getDeviceManager();
         manager.setSimpleDawRemoteMidiPorts(vmiInputSelection, vmiOutputSelection);
         nextVmiPortScan = 0;
+#if JUCE_LINUX && JUCE_ALSA
+        vmiDeviceChanges.reset();
+        if (vmiInputSelection.identifier.isNotEmpty() || vmiOutputSelection.identifier.isNotEmpty())
+            vmiDeviceChanges = ju::MidiDeviceListConnection::make([this] { nextVmiPortScan = 0; });
+#endif
     }
 
     void selectVmiPort(bool input, const ju::MidiDeviceInfo& device)
@@ -103,12 +111,23 @@
     void scanVmiPorts()
     {
         using simpleDaw::vmi::resolvePort;
+        // ALSA announces port changes on the message thread. Keep retrying
+        // unavailable ports at the original cadence, including failed opens.
+#if JUCE_LINUX && JUCE_ALSA
+        const bool changed = nextVmiPortScan == 0;
+#else
+        constexpr bool changed = true;
+#endif
+        const bool scanInput = vmiInputSelection.identifier.isNotEmpty() && (changed || !vmiInput.port);
+        const bool scanOutput = vmiOutputSelection.identifier.isNotEmpty() && (changed || !vmiOutput);
+        if (!scanInput && !scanOutput)
+            return;
         const auto now = ju::Time::getMillisecondCounterHiRes();
         if (now < nextVmiPortScan)
             return;
         nextVmiPortScan = now + 1000;
 
-        if (vmiInputSelection.identifier.isNotEmpty())
+        if (scanInput)
         {
             const auto device = resolvePort(ju::MidiInput::getAvailableDevices(), vmiInputSelection);
             if (vmiInput.port && vmiInput.port->getIdentifier() != device.identifier)
@@ -123,7 +142,7 @@
                 }
             }
         }
-        if (vmiOutputSelection.identifier.isNotEmpty())
+        if (scanOutput)
         {
             const auto device = resolvePort(ju::MidiOutput::getAvailableDevices(), vmiOutputSelection);
             if (vmiOutput && vmiOutput->getIdentifier() != device.identifier)

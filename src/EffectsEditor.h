@@ -9,6 +9,9 @@ inline void toggleEffectBypass(te::Plugin& plugin)
     plugin.edit.getUndoManager().beginNewTransaction();
 }
 
+inline constexpr std::array<const char*, 3> eqFrequencyIDs {
+    "Low-pass freq", "Mid freq 1", "High-pass freq"
+};
 inline constexpr std::array<const char*, 3> eqGainIDs {
     "Low-pass gain", "Mid gain 1", "High-pass gain"
 };
@@ -46,12 +49,7 @@ public:
         presetBox.setTextWhenNothingSelected("Presets");
         presetBox.onChange = [this] {
             if (ju::isPositiveAndBelow(presetBox.getSelectedId() - 1, static_cast<int>(presets.size())))
-            {
-                const auto& preset = presets[static_cast<size_t>(presetBox.getSelectedId() - 1)];
-                if (!applyPreset(preset) && retiredComparison::usesB(preset))
-                    ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "WF5C2 preset unavailable",
-                        "This preset requires the archived WF5C2 comparison build. Current settings were kept.", "OK", this);
-            }
+                applyPreset(presets[static_cast<size_t>(presetBox.getSelectedId() - 1)]);
         };
         addAndMakeVisible(savePresetButton);
         savePresetButton.onClick = [this] { promptForPresetName(); };
@@ -81,25 +79,6 @@ public:
             }
         };
         cabinetLoad.onClick = [this] { chooseCabinetFile(); };
-        addChildComponent(retiredNotice);
-        retiredNotice.setText("WF5C2 B unavailable · Dry signal", ju::dontSendNotification);
-        retiredNotice.setMinimumHorizontalScale(.65f);
-        addChildComponent(convertNative);
-        convertNative.onClick = [this, onBypassChanged = std::move(onBypassChanged)] {
-            if (auto* plugin = target ? resolve(*target).second : nullptr; plugin && retiredComparison::usesB(plugin->state)
-                && !plugin->edit.getTransport().isPlaying() && !plugin->edit.getTransport().isRecording())
-            {
-                auto& undo = plugin->edit.getUndoManager();
-                undo.beginNewTransaction("Convert unavailable DSP to native");
-                plugin->state.removeProperty(retiredComparison::variant, &undo);
-                const auto selected = ju::ValueTree::fromXml(plugin->state.getProperty("simpleDawSelectedPreset").toString());
-                if (selected.isValid() && retiredComparison::usesB(selected))
-                    plugin->state.removeProperty("simpleDawSelectedPreset", &undo);
-                undo.beginNewTransaction();
-                refresh();
-                onBypassChanged();
-            }
-        };
         cabinetStatus.setMinimumHorizontalScale(.65f);
         setTitle("Effects Editor");
     }
@@ -176,88 +155,6 @@ public:
         return true;
     }
 
-    static bool applyHistory(te::Edit& project, bool redo)
-    {
-        struct ChangedProperties final : ju::ValueTree::Listener
-        {
-            void valueTreePropertyChanged(ju::ValueTree& tree, const ju::Identifier& property) override
-            {
-                if (tree.hasType(te::IDs::PLUGIN))
-                    changes.emplace_back(tree, property);
-            }
-
-            std::vector<std::pair<ju::ValueTree, ju::Identifier>> changes;
-        } observed;
-
-        bool applied = false;
-        {
-            project.state.addListener(&observed);
-            const ju::ScopeGuard detach { [&] { project.state.removeListener(&observed); } };
-            auto& history = project.getUndoManager();
-            applied = redo ? history.redo() : history.undo();
-        }
-
-        // Tracktion restores the attached ValueTree property on undo. Its parameter listener
-        // deliberately leaves the explicit value alone because normal changes may be from automation.
-        for (auto& [state, property] : observed.changes)
-        {
-            auto plugin = te::findPluginForState(project, state);
-            const auto* definitions = plugin ? parameterDefinitions(*plugin) : nullptr;
-            ju::String parameterID;
-            if (definitions)
-                for (const auto& definition : *definitions)
-                    if (definition.property == property)
-                        parameterID = definition.id;
-            if (dynamic_cast<te::EqualiserPlugin*>(plugin.get()))
-            {
-                const std::array properties { te::IDs::loGain, te::IDs::midGain1, te::IDs::hiGain };
-                for (size_t index = 0; index < properties.size(); ++index)
-                    if (properties[index] == property)
-                        parameterID = eqGainIDs[index];
-            }
-            if (dynamic_cast<te::VolumeAndPanPlugin*>(plugin.get()))
-            {
-                // The Master plugin uses distinct parameter IDs for the same state properties.
-                const bool isMaster = plugin.get() == project.getMasterVolumePlugin().get();
-                if (property == te::IDs::volume)
-                    parameterID = isMaster ? "master volume" : "volume";
-                else if (property == te::IDs::pan)
-                    parameterID = isMaster ? "master pan" : "pan";
-            }
-            if (property == te::IDs::auxSendSliderPos && dynamic_cast<te::AuxSendPlugin*>(plugin.get()))
-                parameterID = "send level";
-            if (parameterID.isEmpty())
-                continue;
-            if (auto parameter = plugin->getAutomatableParameterByID(parameterID))
-            {
-                // Undo of a first edit removes the property. Temporarily materialize the native
-                // default so refreshing the parameter cannot create an undo step and discard Redo.
-                const auto defaultValue = state.hasProperty(property) ? std::nullopt : parameter->getDefaultValue();
-                if (defaultValue)
-                    state.setProperty(property, *defaultValue, nullptr);
-                // With a playback context Tracktion's explicit setter also
-                // writes a sole point through Undo. Make that write a no-op
-                // during history replay so the restored point and Redo survive.
-                auto& curve = parameter->getCurve();
-                const bool mixer = dynamic_cast<te::VolumeAndPanPlugin*>(plugin.get())
-                                || dynamic_cast<te::AuxSendPlugin*>(plugin.get());
-                if (mixer && curve.getNumPoints() == 1)
-                {
-                    auto point = curve.state.getChild(0);
-                    const auto restored = point.getProperty(te::IDs::v);
-                    point.setProperty(te::IDs::v, static_cast<float>(state[property]), nullptr);
-                    parameter->updateFromAttachedValue();
-                    point.setProperty(te::IDs::v, restored, nullptr);
-                }
-                else
-                    parameter->updateFromAttachedValue();
-                if (defaultValue)
-                    state.removeProperty(property, nullptr);
-            }
-        }
-        return applied;
-    }
-
     bool isOpen() const { return target.has_value(); }
 
     void close()
@@ -313,15 +210,6 @@ public:
                 control->update(*parameter);
             }
         refreshPreset(*plugin);
-        const auto retired = retiredComparison::usesB(plugin->state);
-        savePresetButton.setEnabled(!retired);
-        convertNative.setEnabled(!plugin->edit.getTransport().isPlaying() && !plugin->edit.getTransport().isRecording());
-        if (retired != retiredNotice.isVisible())
-        {
-            retiredNotice.setVisible(retired);
-            convertNative.setVisible(retired);
-            resized();
-        }
         if (auto* amp = selectedAmp())
             refreshCabinet(*amp);
         return true;
@@ -367,12 +255,6 @@ public:
         title.setBounds(header.withRight(presets.getX() - 8));
         savePresetButton.setBounds(presets.removeFromRight(ju::jmin(94, presets.getWidth() / 2)));
         presetBox.setBounds(presets.withTrimmedRight(4));
-        if (retiredNotice.isVisible())
-        {
-            auto row = area.removeFromBottom(28);
-            convertNative.setBounds(row.removeFromRight(210).reduced(2, 1));
-            retiredNotice.setBounds(row);
-        }
         if (cabinetChoice.isVisible())
         {
             auto row = area.removeFromBottom(29);
@@ -434,10 +316,15 @@ private:
 
     struct Definition
     {
-        const char* id;
+        ju::String id;
         ju::Identifier property;
         Display display = Display::native;
         const char* title = nullptr;
+
+        static Definition fromProperty(const ju::Identifier& key, Display display, const char* title = nullptr)
+        {
+            return { key.toString(), key, display, title };
+        }
     };
 
     static const std::vector<Definition>* parameterDefinitions(te::Plugin& plugin)
@@ -452,28 +339,28 @@ private:
             { "attack", te::IDs::attack }, { "release", te::IDs::release }, { "output gain", te::IDs::outputDb }
         };
         static const std::vector<Definition> equaliser {
-            { "Low-pass freq", te::IDs::loFreq, Display::frequency, "Low Hz" },
-            { "Low-pass gain", te::IDs::loGain, Display::decibels, "Low Gain" },
+            { eqFrequencyIDs[0], te::IDs::loFreq, Display::frequency, "Low Hz" },
+            { eqGainIDs[0], te::IDs::loGain, Display::decibels, "Low Gain" },
             { "Low-pass Q", te::IDs::loQ, Display::q, "Low Q" },
-            { "Mid freq 1", te::IDs::midFreq1, Display::frequency, "Low Mid Hz" },
-            { "Mid gain 1", te::IDs::midGain1, Display::decibels, "Low Mid Gain" },
+            { eqFrequencyIDs[1], te::IDs::midFreq1, Display::frequency, "Low Mid Hz" },
+            { eqGainIDs[1], te::IDs::midGain1, Display::decibels, "Low Mid Gain" },
             { "Mid Q 1", te::IDs::midQ1, Display::q, "Low Mid Q" },
             { "Mid freq 2", te::IDs::midFreq2, Display::frequency, "High Mid Hz" },
             { "Mid gain 2", te::IDs::midGain2, Display::decibels, "High Mid Gain" },
             { "Mid Q 2", te::IDs::midQ2, Display::q, "High Mid Q" },
-            { "High-pass freq", te::IDs::hiFreq, Display::frequency, "High Hz" },
-            { "High-pass gain", te::IDs::hiGain, Display::decibels, "High Gain" },
+            { eqFrequencyIDs[2], te::IDs::hiFreq, Display::frequency, "High Hz" },
+            { eqGainIDs[2], te::IDs::hiGain, Display::decibels, "High Gain" },
             { "High-pass Q", te::IDs::hiQ, Display::q, "High Q" }
         };
         static const std::vector<Definition> limiter {
-            { "threshold", batch2::threshold, Display::decibels, "Threshold" },
-            { "release", batch2::release, Display::milliseconds }
+            Definition::fromProperty(batch2::threshold, Display::decibels, "Threshold"),
+            Definition::fromProperty(batch2::release, Display::milliseconds)
         };
         static const std::vector<Definition> gate {
-            { "threshold", batch2::threshold, Display::decibels },
-            { "ratio", batch2::ratio, Display::directRatio },
-            { "attack", batch2::attack, Display::milliseconds },
-            { "release", batch2::release, Display::milliseconds }
+            Definition::fromProperty(batch2::threshold, Display::decibels),
+            Definition::fromProperty(batch2::ratio, Display::directRatio),
+            Definition::fromProperty(batch2::attack, Display::milliseconds),
+            Definition::fromProperty(batch2::release, Display::milliseconds)
         };
         static const auto libraryDefinitions = [] {
             std::array<std::vector<Definition>, libraryFx::count> result;
@@ -496,7 +383,7 @@ private:
                     }
                     const auto* title = libraryFx::hasSync(static_cast<libraryFx::Kind>(i)) && &spec == &libraryFx::definitions[i].parameters.front()
                         ? (i == libraryFx::delay ? "Free Time" : "Free Rate") : nullptr;
-                    result[i].push_back({ spec.id, ju::Identifier(spec.id), display, title });
+                    result[i].push_back(Definition::fromProperty(ju::Identifier(spec.id), display, title));
                 }
             return result;
         }();
@@ -504,9 +391,9 @@ private:
             std::array<std::vector<Definition>, 5> result;
             for (size_t i = 0; i < result.size(); ++i)
                 for (const auto& parameter : americanClean::Insert::definitionsFor(static_cast<americanClean::Model>(i)))
-                    result[i].push_back({ parameter.id, ju::Identifier(parameter.id),
+                    result[i].push_back(Definition::fromProperty(ju::Identifier(parameter.id),
                         parameter.units == libraryFx::Units::db ? Display::decibels :
-                        parameter.high == 1 ? Display::toggle : Display::dial });
+                        parameter.high == 1 ? Display::toggle : Display::dial));
             return result;
         }();
         if (auto* amp = dynamic_cast<americanClean::Insert*>(&plugin))
@@ -558,7 +445,7 @@ private:
                 slider.setParameterScale(range.getStart(), range.getEnd(), (definition.display == Display::frequency || definition.display == Display::rateHz)
                     ? ParameterSlider::Scale::logarithmic : range.getStart() < 0 && range.getEnd() > 0
                     ? ParameterSlider::Scale::bipolar : ParameterSlider::Scale::linear);
-            if (definition.display == Display::native && ju::String(definition.id) == "threshold")
+            if (definition.display == Display::native && definition.id == "threshold")
                 slider.setSkewFactorFromMidPoint(0.1);
             if (const auto defaultValue = parameter.getDefaultValue())
                 slider.setDoubleClickReturnValue(true, mapRatio(*defaultValue));
@@ -580,7 +467,7 @@ private:
 
         std::optional<float> parse(ju::String text) const
         {
-            const ju::String id(definition.id);
+            const auto& id = definition.id;
             text = text.trim().toLowerCase();
             if (definition.display == Display::choice)
             {
@@ -646,7 +533,7 @@ private:
         {
             if (definition.display == Display::percent)
                 return ju::String(native * 100.0f, 1) + "%";
-            const ju::String id(definition.id);
+            const auto& id = definition.id;
             if (id == "wet level" || id == "dry level")
                 return native <= 0.0f ? ju::String("Mute")
                     : ju::String(ju::Decibels::gainToDecibels(native * (id == "wet level" ? 3.0f : 2.0f)), 1) + " dB";
@@ -666,7 +553,7 @@ private:
                     return names[static_cast<size_t>(ju::jlimit(0, static_cast<int>(names.size()) - 1, ju::roundToInt(native)))];
                 }
                 case Display::dial: return ju::String(native, 1);
-                case Display::toggle: if (ju::String(definition.id) == "bright") return native >= .5f ? "On" : "Off"; break;
+                case Display::toggle: if (definition.id == "bright") return native >= .5f ? "On" : "Off"; break;
                 default: break;
             }
             return parameter.valueToString(native);
@@ -796,7 +683,7 @@ private:
             if (i == factoryCount)
                 presetBox.addSectionHeading("User");
             const auto& preset = presets[static_cast<size_t>(i)];
-            presetBox.addItem(preset["name"].toString() + (retiredComparison::usesB(preset) ? " (WF5C2 B unavailable)" : ""), i + 1);
+            presetBox.addItem(preset["name"].toString(), i + 1);
         }
     }
 
@@ -809,10 +696,7 @@ private:
         if (!definitions || !preset.hasType("Preset") || preset["type"].toString() != type)
             return {};
         const auto length = static_cast<int>(definitions->size());
-        const bool legacy = (type == libraryFx::definitions[libraryFx::delay].id || type == libraryFx::definitions[libraryFx::chorus].id)
-            && preset.getNumChildren() == length - 2 && !preset.getChildWithProperty("parameter", "sync").isValid()
-            && !preset.getChildWithProperty("parameter", "division").isValid();
-        if (preset.getNumChildren() != length && !legacy)
+        if (preset.getNumChildren() != length)
             return {};
         ParameterValues result;
         for (const auto& definition : *definitions)
@@ -821,11 +705,9 @@ private:
             auto parameter = plugin.getAutomatableParameterByID(definition.id);
             if (!parameter)
                 return {};
-            const ju::String id(definition.id);
-            const auto oldSync = legacy && (id == "sync" || id == "division");
-            if (!oldSync && (!child.hasType("Value") || !child.hasProperty("number")))
+            if (!child.hasType("Value") || !child.hasProperty("number"))
                 return {};
-            const auto value = oldSync ? (id == "sync" ? 0.f : 6.f) : static_cast<float>(child["number"]);
+            const auto value = static_cast<float>(child["number"]);
             const auto range = parameter->getValueRange();
             if (!std::isfinite(value) || value < range.getStart() || value > range.getEnd())
                 return {};
@@ -839,12 +721,6 @@ private:
         auto* plugin = target ? resolve(*target).second : nullptr;
         if (!plugin)
             return false;
-        if (retiredComparison::usesB(preset))
-        {
-            presetBox.setText({}, ju::dontSendNotification);
-            refreshPreset(*plugin);
-            return false;
-        }
         auto parameters = presetValues(*plugin, preset);
         if (!parameters)
             return false;
@@ -892,7 +768,7 @@ private:
                 || plugin.state.getProperty(cabinetIR::bypass, false) != currentPreset.getProperty(cabinetIR::bypass, false));
         const auto modified = cabinetModified || std::any_of(currentPresetValues.begin(), currentPresetValues.end(),
             [](const auto& entry) { return std::abs(entry.first->getCurrentExplicitValue() - entry.second) > 0.000001f; });
-        const auto name = currentPreset["name"].toString() + (retiredComparison::usesB(currentPreset) ? " (WF5C2 B unavailable)" : "") + (modified ? " *" : "");
+        const auto name = currentPreset["name"].toString() + (modified ? " *" : "");
         if (presetBox.getText() != name)
             presetBox.setText(name, ju::dontSendNotification);
     }
@@ -901,7 +777,7 @@ private:
     {
         auto* plugin = target ? resolve(*target).second : nullptr;
         name = name.trim();
-        if (!plugin || retiredComparison::usesB(plugin->state) || name.isEmpty() || name.length() > 48
+        if (!plugin || name.isEmpty() || name.length() > 48
             || std::any_of(presets.begin(), presets.end(), [&](const auto& preset) {
                    return preset["name"].toString().equalsIgnoreCase(name);
                }))
@@ -1142,8 +1018,6 @@ private:
     ju::ComboBox cabinetChoice;
     ju::Label cabinetCaption { {}, "Cabinet" }, cabinetStatus;
     ju::TextButton cabinetLoad { "LOAD IR" }, cabinetBypass { "CAB BYPASS" };
-    ju::Label retiredNotice;
-    ju::TextButton convertNative { "CONVERT TO NATIVE" };
     ju::String cabinetShownId, cabinetShownName;
     std::unique_ptr<ju::FileChooser> cabinetChooser;
     EffectParameterStyle parameterStyle;

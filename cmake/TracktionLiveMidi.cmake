@@ -1,20 +1,38 @@
-# Keep the arrangement's MIDI sequence in source pitches. Map each emitted note
-# after Tracktion has applied clip boundaries, looping, mute and timing.
-function(simpledaw_patch_midi file before after)
-    set(path "${tracktion_SOURCE_DIR}/modules/tracktion_engine/${file}")
+# Literal replacements for both pinned frameworks. Count complete replacements
+# first because many insertions retain the original anchor inside the result.
+function(simpledaw_patch_source path before after)
+    set(expected 1)
+    if(ARGC GREATER 3)
+        set(expected "${ARGV3}")
+    endif()
     file(READ "${path}" source)
     string(REPLACE "\r\n" "\n" source "${source}")
-    string(FIND "${source}" "${after}" applied)
-    if(applied EQUAL -1)
-        string(FIND "${source}" "${before}" anchor)
-        if(anchor EQUAL -1)
-            message(FATAL_ERROR "Live MIDI playback requires the pinned Tracktion source: ${file}")
-        endif()
-        string(REPLACE "${before}" "${after}" source "${source}")
-        file(WRITE "${path}" "${source}")
+    set(rest "${source}")
+    foreach(key after before)
+        string(LENGTH "${rest}" size)
+        string(LENGTH "${${key}}" width)
+        string(REPLACE "${${key}}" "" rest "${rest}")
+        string(LENGTH "${rest}" remaining)
+        math(EXPR ${key}_count "(${size} - ${remaining}) / ${width}")
+    endforeach()
+    if(after_count EQUAL expected AND before_count EQUAL 0)
+        return()
     endif()
+    if(NOT before_count EQUAL expected OR NOT after_count EQUAL 0)
+        string(SUBSTRING "${before}" 0 100 anchor)
+        message(FATAL_ERROR "${CMAKE_CURRENT_LIST_FILE}: ${path}: expected ${expected} original or applied matches, "
+            "found ${before_count} original and ${after_count} applied. Check pinned sources. Anchor: ${anchor}")
+    endif()
+    string(REPLACE "${before}" "${after}" source "${source}")
+    file(WRITE "${path}" "${source}")
 endfunction()
 
+function(simpledaw_patch_midi file before after)
+    simpledaw_patch_source("${tracktion_SOURCE_DIR}/modules/tracktion_engine/${file}" "${before}" "${after}" ${ARGN})
+endfunction()
+
+# Keep the arrangement's MIDI sequence in source pitches. Map each emitted note
+# after Tracktion has applied clip boundaries, looping, mute and timing.
 set(clip_header model/clips/tracktion_MidiClip.h)
 set(clip_source model/clips/tracktion_MidiClip.cpp)
 set(graph_source playback/graph/tracktion_EditNodeBuilder.cpp)

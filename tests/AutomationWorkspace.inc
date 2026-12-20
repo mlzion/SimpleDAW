@@ -1,12 +1,12 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    static bool testAutomationWorkspace(te::Engine& engine, bool nodes)
+    static bool testAutomationWorkspace(te::Engine& engine)
     {
         using Strip = MixerStrip;
         using Operation = AutomationEditor::Operation;
-        const auto fail = [nodes](const char* check) {
-            std::fprintf(stderr, "ma1_b%d failed: %s\n", nodes ? 4 : 3, check);
+        const auto fail = [](const char* check) {
+            std::fprintf(stderr, "Automation curves: %s\n", check);
             return false;
         };
         const auto seconds = [](double t) { return te::TimePosition::fromSeconds(t); };
@@ -16,7 +16,7 @@
         auto project = te::createEmptyEdit(engine, file.getFile());
         if (!project)
             return fail("create edit");
-        project->ensureNumberOfAudioTracks(1);
+        ensureTypedAudioTracks(*project, 1);
         const auto id = te::getAudioTracks(*project)[0]->itemID;
         gui.setProject(std::move(project), file.getFile());
         gui.setMixerOpen(true);
@@ -35,18 +35,19 @@
         auto* parameter = gui.mixerAutomationParameter(pan);
         if (!parameter || parameter->hasAutomationPoints())
             return fail("selection must not populate curves");
-        if (!nodes)
-        {
-            gui.toggleAutomation(gain);
-            if (gui.automationContains(gain) || gui.displayedAutomation != pan || !gui.automationContains(send))
-                return fail("filter keeps stable parameter identity");
-            gui.timeSelection.reset();
-            gui.reconcileAutomation();
-            if (gui.autoSelecting || gui.displayedAutomation || !gui.automationSelection.empty()
-                || parameter->hasAutomationPoints())
-                return fail("invalid window clears only temporary state");
-            return true;
-        }
+        gui.toggleAutomation(gain);
+        if (gui.automationContains(gain) || gui.displayedAutomation != pan || !gui.automationContains(send))
+            return fail("filter keeps stable parameter identity");
+        gui.timeSelection.reset();
+        gui.reconcileAutomation();
+        if (gui.autoSelecting || gui.displayedAutomation || !gui.automationSelection.empty()
+            || parameter->hasAutomationPoints())
+            return fail("invalid window clears only temporary state");
+        gui.timeSelection = te::TimeRange(seconds(1), seconds(5));
+        gui.setAutoSelect(true);
+        gui.toggleAutomation(pan);
+        gui.toggleAutomation(gain);
+        gui.toggleAutomation(send);
 
         gui.autoEditing = true;
         gui.updateControls();

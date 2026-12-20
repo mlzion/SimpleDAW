@@ -4,24 +4,11 @@
 # Keep the JUCE transfer unchanged. When observed, measure the actual
 # attenuation of both stages before the existing makeup and sample clamp.
 set(limiter "${juce_SOURCE_DIR}/modules/juce_dsp/widgets/juce_Limiter.h")
-file(READ "${limiter}" content)
-if(NOT content MATCHES "simpleDawMinimumGain")
-    string(REPLACE "\r\n" "\n" content "${content}")
-    set(before [=[    void process (const ProcessContext& context) noexcept]=])
-    string(FIND "${content}" "${before}" anchor)
-    if(anchor EQUAL -1)
-        message(FATAL_ERROR "Batch 2 Limiter requires the pinned JUCE source")
-    endif()
-    string(REPLACE "${before}" [=[    void process (const ProcessContext& context, SampleType* simpleDawMinimumGain = nullptr) noexcept]=] content "${content}")
-    set(before [=[        firstStageCompressor.process (context);
+simpledaw_patch_source("${limiter}" [=[    void process (const ProcessContext& context) noexcept]=] [=[    void process (const ProcessContext& context, SampleType* simpleDawMinimumGain = nullptr) noexcept]=])
+simpledaw_patch_source("${limiter}" [=[        firstStageCompressor.process (context);
 
         auto secondContext = ProcessContextReplacing<SampleType> (outputBlock);
-        secondStageCompressor.process (secondContext);]=])
-    string(FIND "${content}" "${before}" anchor)
-    if(anchor EQUAL -1)
-        message(FATAL_ERROR "Batch 2 Limiter measurement stages require the pinned JUCE source")
-    endif()
-    string(REPLACE "${before}" [=[        if (simpleDawMinimumGain != nullptr)
+        secondStageCompressor.process (secondContext);]=] [=[        if (simpleDawMinimumGain != nullptr)
         {
             for (size_t channel = 0; channel < numChannels; ++channel)
             {
@@ -42,9 +29,7 @@ if(NOT content MATCHES "simpleDawMinimumGain")
             firstStageCompressor.process (context);
             auto secondContext = ProcessContextReplacing<SampleType> (outputBlock);
             secondStageCompressor.process (secondContext);
-        }]=] content "${content}")
-    file(WRITE "${limiter}" "${content}")
-endif()
+        }]=])
 
 # Track EQ retains the original shared filter/curve path. The insert has its
 # own audio-owned filters and does not expose the native graph-curve view.

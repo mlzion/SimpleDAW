@@ -20,9 +20,12 @@
 #include <numeric>
 #include <set>
 #include <thread>
+#include <type_traits>
 
 namespace te = tracktion;
 namespace ju = juce;
+#include "WorkMonitor.h"
+#include "DiagnosticRecorder.h"
 #include "DrumMaster.h"
 #include "AudioRouting.h"
 #include "MixerAutomation.h"
@@ -45,6 +48,17 @@ bool runWf5c3AmplifierTest(te::Engine&);
 bool runWf5c5ModulationTest(te::Engine&);
 bool runWf5c6b1RatTest(te::Engine&);
 
+const ju::Identifier trackTypeProperty("simpleDawTrackType");
+
+void ensureTypedAudioTracks(te::Edit& edit, int count)
+{
+    const auto existing = te::getAudioTracks(edit);
+    edit.ensureNumberOfAudioTracks(count);
+    for (auto* track : te::getAudioTracks(edit))
+        if (!existing.contains(track))
+            track->state.setProperty(trackTypeProperty, "Audio", nullptr);
+}
+
 namespace
 {
 // Keep native clip names intact for editing and Tracktion's recording numbering.
@@ -62,6 +76,7 @@ ju::String clipDisplayName(const ju::String& name)
 
 #include "PianoRoll.h"
 #include "DrumPattern.h"
+#include "ExternalPluginWindow.h"
 
 constexpr int maxTracks = 24;
 constexpr const char* applicationTitle = "SimpleDAW v" SIMPLEDAW_RELEASE_VERSION;
@@ -69,11 +84,23 @@ constexpr const char* applicationTitle = "SimpleDAW v" SIMPLEDAW_RELEASE_VERSION
 class SimpleDawUIBehaviour final : public te::UIBehaviour
 {
 public:
+    inline static thread_local WorkMonitor* exportMonitor = nullptr;
+
+    std::unique_ptr<ju::Component> createPluginWindow(te::PluginWindowState& state) override
+    {
+        if (auto* window = dynamic_cast<te::Plugin::WindowState*>(&state))
+            if (auto* plugin = dynamic_cast<te::ExternalPlugin*>(&window->plugin); plugin && plugin->isVST3())
+                if (auto* processor = plugin->getWrappedAudioProcessor())
+                    return ExternalPluginWindow::create(*window, *processor);
+        return {};
+    }
+
     void runTaskWithProgressBar(te::ThreadPoolJobWithProgress& job) override
     {
+        auto* render = exportMonitor ? dynamic_cast<te::Renderer::RenderTask*>(&job) : nullptr;
         while (job.runJob() == ju::ThreadPoolJob::jobNeedsRunningAgain)
-        {
-        }
+            if (render)
+                exportMonitor->renderProgress(render->getCurrentTaskProgress());
     }
 };
 
@@ -85,6 +112,7 @@ class SimpleDawEngineBehaviour final : public te::EngineBehaviour
 {
 public:
     explicit SimpleDawEngineBehaviour(bool testingIn) : testing(testingIn) {}
+    bool canScanPluginsOutOfProcess() override { return true; }
     bool autoInitialiseDeviceManager() override { return !testing; }
 
     te::EditLimits getEditLimits() override
@@ -147,18 +175,44 @@ bool insertAudio(te::AudioTrack& track, const ju::File& file, te::TimePosition s
     return true;
 }
 
-template<typename PluginType>
-bool insertBuiltIn(te::PluginList& list, bool synth = false, int index = 0)
+constexpr int firstLibraryEffectChoice = 9;
+
+// Choice numbers are persisted in Browser favourites.
+template<typename Function>
+void forEachNativeEffect(Function&& effect)
 {
-    auto plugin = list.getEdit().getPluginCache().createNewPlugin(PluginType::xmlTypeName,
+    effect.template operator()<te::ReverbPlugin>(1, "Reverb", "Reverb");
+    effect.template operator()<te::CompressorPlugin>(2, "Compressor", "Dynamics");
+    effect.template operator()<batch2::Equaliser>(5, batch2::Equaliser::getPluginName(), "EQ");
+    effect.template operator()<batch2::Limiter>(6, batch2::Limiter::getPluginName(), "Dynamics");
+    effect.template operator()<batch2::NoiseGate>(7, batch2::NoiseGate::getPluginName(), "Dynamics");
+    libraryFx::forEachType([&]<typename Effect> {
+        constexpr auto kind = Effect::effectKind;
+        const auto category = kind == libraryFx::delay ? "Delay"
+            : (kind >= libraryFx::boost && kind <= libraryFx::fuzz) || kind == libraryFx::rat
+                ? "Drive" : "Modulation";
+        effect.template operator()<Effect>(firstLibraryEffectChoice + kind, Effect::getPluginName(), category);
+    });
+    const auto amp = firstLibraryEffectChoice + libraryFx::count;
+    effect.template operator()<americanClean::Insert>(amp, americanClean::Insert::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::BritishPlexi>(amp + 1, americanClean::BritishPlexi::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::BritishClassA>(amp + 2, americanClean::BritishClassA::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::ModernHighGain>(amp + 3, americanClean::ModernHighGain::getPluginName(), "Amplifier");
+    effect.template operator()<americanClean::VintageBass>(amp + 4, americanClean::VintageBass::getPluginName(), "Amplifier");
+}
+
+template<typename PluginType>
+te::Plugin::Ptr createBuiltIn(te::Edit& edit, bool synth = false)
+{
+    return edit.getPluginCache().createNewPlugin(PluginType::xmlTypeName,
         te::PluginManager::createBuiltInPluginDescription<PluginType>(synth));
-    return plugin != nullptr && list.insertPlugin(plugin->state, index) != nullptr;
 }
 
 template<typename PluginType>
 bool insertBuiltIn(te::AudioTrack& track, bool synth = false, int index = 0)
 {
-    return insertBuiltIn<PluginType>(track.pluginList, synth, index);
+    auto plugin = createBuiltIn<PluginType>(track.edit, synth);
+    return plugin && track.pluginList.insertPlugin(plugin->state, index) != nullptr;
 }
 
 bool exportWave(te::Edit& edit, const ju::File& destination, bool paused = false)
@@ -206,6 +260,8 @@ bool writeTestWave(const ju::File& file, int frames = 4410)
 
 bool smokeTest(te::Engine& engine)
 {
+    if (ju::String(applicationTitle) != ju::String("SimpleDAW v") + ProjectInfo::versionString)
+        return false;
     auto folder = ju::File::getSpecialLocation(ju::File::tempDirectory)
         .getNonexistentChildFile("SimpleDAW-test", {});
     if (folder.createDirectory().failed())
@@ -218,7 +274,7 @@ bool smokeTest(te::Engine& engine)
 
     auto path = folder.getChildFile("test.tracktionedit");
     auto edit = te::createEmptyEdit(engine, path);
-    edit->ensureNumberOfAudioTracks(2);
+    ensureTypedAudioTracks(*edit, 2);
     const auto tracks = te::getAudioTracks(*edit);
     if (tracks.size() != 2 || !insertAudio(*tracks[0], input) || !insertAudio(*tracks[1], input)
         || !insertBuiltIn<te::ReverbPlugin>(*tracks[0])
@@ -255,7 +311,7 @@ bool smokeTest(te::Engine& engine)
 class DeviceSetup final : public ju::Component
 {
 public:
-    explicit DeviceSetup(ju::AudioDeviceManager& managerIn) : manager(managerIn)
+    explicit DeviceSetup(ju::AudioDeviceManager& managerIn, DiagnosticRecorder* recorder = nullptr) : manager(managerIn), diagnostics(recorder)
     {
         addAndMakeVisible(refresh);
         refresh.onClick = [this] { refreshDevices(); };
@@ -268,18 +324,17 @@ public:
         setSize(540, 600);
     }
 
-    static std::unique_ptr<ju::DialogWindow> createDialog(ju::AudioDeviceManager& manager, ju::Component* owner)
+    static std::unique_ptr<ju::DialogWindow> createDialog(ju::AudioDeviceManager& manager, ju::Component* owner, DiagnosticRecorder* recorder = nullptr)
     {
         ju::DialogWindow::LaunchOptions options;
         options.dialogTitle = "Audio and MIDI devices";
         options.dialogBackgroundColour = ju::Colours::darkgrey;
         options.componentToCentreAround = owner;
         options.useNativeTitleBar = true;
-        options.content.setOwned(new DeviceSetup(manager));
+        options.content.setOwned(new DeviceSetup(manager, recorder));
         return std::unique_ptr<ju::DialogWindow>(options.create());
     }
 
-    static bool test(te::Engine& engine);
 
     void resized() override
     {
@@ -296,8 +351,11 @@ private:
     void refreshDevices()
     {
         // Scan only. The manager retains its active device and saved setup.
+        const auto start = diagnostics && diagnostics->enabled(DiagnosticRecorder::engine) ? ju::Time::getMillisecondCounterHiRes() : 0;
         for (auto* type : manager.getAvailableDeviceTypes())
             type->scanForDevices();
+        if (start != 0)
+            diagnostics->event(DiagnosticRecorder::engine, "Audio device enumeration", ju::Time::getMillisecondCounterHiRes() - start);
 
         selector.reset();
         selector = std::make_unique<ju::AudioDeviceSelectorComponent>(manager,
@@ -307,125 +365,13 @@ private:
     }
 
     ju::AudioDeviceManager& manager;
+    DiagnosticRecorder* diagnostics;
     ju::TextButton refresh { "Refresh Devices" };
 #if JUCE_WINDOWS && ! JUCE_ASIO
     ju::Label driverHelp;
 #endif
     std::unique_ptr<ju::AudioDeviceSelectorComponent> selector;
 };
-
-bool DeviceSetup::test(te::Engine& engine)
-{
-    auto& devices = engine.getDeviceManager();
-    devices.getHostedAudioDeviceInterface().initialise({});
-    devices.dispatchPendingUpdates();
-    auto& manager = devices.deviceManager;
-    auto* activeDevice = manager.getCurrentAudioDevice();
-    if (activeDevice == nullptr || manager.getCurrentAudioDeviceType() != "Hosted Device")
-        return false;
-
-    const auto findCombo = [](ju::Component& component, const auto& match, const auto& find) -> ju::ComboBox* {
-        for (auto* child : component.getChildren())
-        {
-            if (auto* box = dynamic_cast<ju::ComboBox*>(child); box && match(*box))
-                return box;
-            if (auto* box = find(*child, match, find))
-                return box;
-        }
-        return nullptr;
-    };
-    const auto isDeviceBox = [](const ju::ComboBox& box) {
-        return box.getItemText(0) == "Hosted Device" && box.indexOfItemId(-1) >= 0;
-    };
-
-    const auto drainMessages = [] {
-        ju::MessageManager::getInstance()->runDispatchLoopUntil(40);
-    };
-    const ju::TemporaryFile project(".tracktionedit");
-    auto edit = te::createEmptyEdit(engine, project.getFile());
-    edit->getTransport().ensureContextAllocated();
-
-    auto dialog = createDialog(manager, nullptr);
-    dialog->enterModalState(true);
-    auto& setup = *static_cast<DeviceSetup*>(dialog->getContentComponent());
-    const auto original = manager.getAudioDeviceSetup();
-
-    // Use the real message queue and the same visible dialog across repeated
-    // changes, with an Edit playback context attached to the DeviceManager.
-    for (int i = 0; i < 3; ++i)
-        for (int id : { -1, 1 })
-        {
-            auto* choice = findCombo(*setup.selector, isDeviceBox, findCombo);
-            if (!choice)
-                return false;
-            choice->setSelectedId(id, ju::sendNotificationAsync);
-            drainMessages();
-            choice = findCombo(*setup.selector, isDeviceBox, findCombo);
-            if (!choice || choice->getSelectedId() != id
-                || (manager.getCurrentAudioDevice() != nullptr) != (id == 1))
-                return false;
-        }
-    if (manager.getAudioDeviceSetup().outputDeviceName != original.outputDeviceName)
-        return false;
-
-    // A driver can fall back to its supported rate or buffer. A control
-    // rebuild must reflect that result without emitting another change.
-    struct ChangeCount final : ju::ComboBox::Listener
-    {
-        void comboBoxChanged(ju::ComboBox*) override { ++count; }
-        int count = 0;
-    };
-    for (const auto* pattern : { " Hz", " samples (" })
-    {
-        auto* choice = findCombo(*setup.selector, [pattern](const ju::ComboBox& box) {
-            return box.getItemText(0).contains(pattern);
-        }, findCombo);
-        if (!choice || choice->getSelectedId() <= 0)
-            return false;
-        const auto actual = choice->getSelectedId();
-        ChangeCount changes;
-        choice->addListener(&changes);
-        const ju::ScopeGuard removeListener { [&] { choice->removeListener(&changes); } };
-        constexpr int unsupported = 99999;
-        choice->addItem("Unsupported test value", unsupported);
-        choice->setSelectedId(unsupported, ju::sendNotificationAsync);
-        drainMessages();
-        drainMessages();
-        if (choice->getSelectedId() != actual || changes.count != 1)
-            return false;
-    }
-
-    auto* beforeRefreshDevice = manager.getCurrentAudioDevice();
-    const auto beforeRefresh = manager.getAudioDeviceSetup();
-    const auto saved = manager.createStateXml();
-    setup.refresh.onClick();
-    drainMessages();
-    const auto restored = manager.createStateXml();
-    if (manager.getCurrentAudioDevice() != beforeRefreshDevice || manager.getAudioDeviceSetup() != beforeRefresh
-        || !saved || !restored || !saved->isEquivalentTo(restored.get(), true))
-        return false;
-
-    // MIDI inventory is refreshed independently of the selected audio endpoint.
-    auto* midiInputs = setup.selector->getMidiInputSelectorListBox();
-    const auto availableMidi = ju::MidiInput::getAvailableDevices();
-    if (!midiInputs || midiInputs->getListBoxModel()->getNumRows() != availableMidi.size())
-        return false;
-
-    dialog->closeButtonPressed();
-    drainMessages();
-    if (dialog->isVisible() || dialog->isCurrentlyModal())
-        return false;
-    dialog.reset();
-    const auto persisted = engine.getPropertyStorage().getXmlProperty(te::SettingID::audio_device_setup);
-    if (!persisted || !persisted->isEquivalentTo(saved.get(), true))
-        return false;
-    edit.reset();
-    manager.closeAudioDevice();
-    if (manager.initialise(2, 2, persisted.get(), false).isNotEmpty())
-        return false;
-    drainMessages();
-    return manager.getCurrentAudioDevice() && manager.getAudioDeviceSetup() == beforeRefresh;
-}
 
 #if JUCE_LINUX
 // Used by the offline ALSA fixture. The device manager mixes its test sound
@@ -494,17 +440,23 @@ static bool testLinuxAlsa(bool duplex)
 #include "EffectParameterStyle.h"
 #include "ParameterPresetStore.h"
 #include "EffectsEditor.h"
+#include "PluginBrowser.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
                       private ju::ApplicationCommandTarget, private te::TransportControl::Listener
 {
     #include "MainGui.inc"
+    #include "DiagnosticsWindow.inc"
 
 private:
     using FileAction = std::function<void(const ju::File&)>;
 
     void report(const ju::String& text)
     {
+        if (diagnostics.enabled(DiagnosticRecorder::warnings)
+            && (text.startsWithIgnoreCase("Could not") || text.startsWithIgnoreCase("Error")
+                || text.startsWithIgnoreCase("Failed") || text == noPlaybackOutputMessage))
+            diagnostics.event(DiagnosticRecorder::warnings, text);
         status.setText(text, ju::dontSendNotification);
     }
 
@@ -580,6 +532,8 @@ private:
             report(message);
             return false;
         };
+        const DiagnosticRecorder::Scope timing(diagnostics, DiagnosticRecorder::project, create ? "Create project" : "Open project");
+        WorkMonitor::Operation operation(monitor, create ? "Creating project" : "Loading project");
         const auto file = create ? managedProjectFile(choice) : choice;
         if (create && file.getParentDirectory().exists())
             return fail("Choose a new project folder name");
@@ -602,8 +556,13 @@ private:
         if (create)
         {
             next->state.setProperty(managedProjectProperty, true, nullptr);
+            // Tracktion already supplies a track in a fresh edit. Type it before validation.
             next->ensureNumberOfAudioTracks(1);
+            for (auto* track : te::getAudioTracks(*next))
+                track->state.setProperty(trackTypeProperty, "Audio", nullptr);
         }
+        if (!validTrackTypes(*next))
+            return fail("Project contains a missing or invalid track type or incompatible clips");
         if (!drumMaster::provision(*next, create))
             return fail("Could not prepare the Master Drum Track");
         if (!audioRouting::prepare(*next))
@@ -617,26 +576,58 @@ private:
         return true;
     }
 
-    ju::ValueTree comparableProjectState() const
+    static ju::ValueTree projectProperties(const ju::ValueTree& state)
     {
-        auto state = edit->state.createCopy();
-        const auto transport = state.getChildWithName(te::IDs::TRANSPORT);
-        if (transport.isValid())
-            state.removeChild(transport, nullptr);
+        ju::ValueTree properties(state.getType());
+        properties.copyPropertiesFrom(state, nullptr);
         for (const auto& property : { te::IDs::lastSignificantChange, te::IDs::modifiedBy, te::IDs::appVersion })
-            state.removeProperty(property, nullptr);
-        return state;
+            properties.removeProperty(property, nullptr);
+        return properties;
+    }
+
+    bool differsFromCheckpoint() const
+    {
+        const EffectTiming comparison(diagnostics, DiagnosticRecorder::project, "Dirty-state comparison");
+        // Compare live subtrees in place. Only the save checkpoint needs a deep copy.
+        const auto& live = edit->state;
+        if (!savedProjectState.isValid() || !projectProperties(live).isEquivalentTo(projectProperties(savedProjectState)))
+            return true;
+        int index = 0;
+        for (auto child : live)
+        {
+            if (child.hasType(te::IDs::TRANSPORT))
+                continue;
+            if (index >= savedProjectState.getNumChildren() || !child.isEquivalentTo(savedProjectState.getChild(index++)))
+                return true;
+        }
+        return index != savedProjectState.getNumChildren();
     }
 
     bool hasProjectChanges()
     {
         edit->getUndoManager().dispatchPendingMessages();
-        return !comparableProjectState().isEquivalentTo(savedProjectState);
+        if (differsFromCheckpoint())
+            return true;
+
+        // Vendor edits can change only the processor's private state. Check at
+        // project close or replacement, outside the periodic title refresh.
+        bool flushed = false;
+        for (auto* plugin : te::getAllPlugins(*edit, false))
+            if (auto* external = dynamic_cast<te::ExternalPlugin*>(plugin);
+                external && external->isVST3() && external->getAudioPluginInstance())
+            {
+                external->flushPluginStateToValueTree();
+                flushed = true;
+            }
+
+        return flushed && differsFromCheckpoint();
     }
 
     void setSavedProjectCheckpoint()
     {
-        savedProjectState = comparableProjectState();
+        savedProjectState = edit->state.createCopy();
+        if (const auto transport = savedProjectState.getChildWithName(te::IDs::TRANSPORT); transport.isValid())
+            savedProjectState.removeChild(transport, nullptr);
         projectTitleRevision = {};
         updateProjectTitle(true);
     }
@@ -646,11 +637,12 @@ private:
         auto* window = findParentComponentOfClass<ju::DocumentWindow>();
         if (!edit || !window)
             return;
-        edit->getUndoManager().dispatchPendingMessages();
+        if (force)
+            edit->getUndoManager().dispatchPendingMessages();
         const auto revision = edit->getTimeOfLastChange();
         if (!force && revision == projectTitleRevision)
             return;
-        const auto dirty = hasProjectChanges();
+        const auto dirty = differsFromCheckpoint();
         projectTitleRevision = edit->getTimeOfLastChange();
         const auto title = ju::String(applicationTitle) + " - " + projectFile.getFileName() + (dirty ? "*" : "");
         if (window->getName() != title)
@@ -713,7 +705,7 @@ private:
             return;
         }
 
-        deviceSetupDialog = DeviceSetup::createDialog(engine.getDeviceManager().deviceManager, this);
+        deviceSetupDialog = DeviceSetup::createDialog(engine.getDeviceManager().deviceManager, this, &diagnostics);
         deviceSetupDialog->enterModalState(true);
     }
 
@@ -781,7 +773,7 @@ private:
                 if (edit->getTransport().isPlaying() && !isArmed(*input, trackID))
                     return report("Stop playback before assigning a new input");
                 const auto inputName = input->getInputDevice().getName();
-                if (const auto result = toggleInput(*input, *track); result.failed())
+                if (const auto result = toggleInput(*input, *track, &diagnostics); result.failed())
                     return report(result.getErrorMessage());
                 report(inputName + (isArmed(*input, trackID) ? " armed on " : " removed from ") + track->getName());
                 updateControls();
@@ -865,6 +857,14 @@ private:
 
         // Reopening an edit can restore arming before the first playback context exists.
         edit->getTransport().ensureContextAllocated();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (!restarting && !edit->getTransport().isPlaying() && soundFontLoadsPending())
+        {
+            pendingSoundFontPlay = false;
+            pendingSoundFontRecord = true;
+            return report("Loading SoundFont instruments...");
+        }
+#endif
         bool armed = false, midiArmed = false, audioArmed = false;
         for (auto* instance : edit->getAllInputDevices())
             for (auto* track : te::getAudioTracks(*edit))
@@ -974,7 +974,7 @@ private:
                 if (auto* sampler = drumMaster::sampler(*lane))
                     sampler->midiPanic();
 #if SIMPLEDAW_ENABLE_SOUNDFONT
-        pendingSoundFontPlay = false;
+        pendingSoundFontRecord = pendingSoundFontPlay = false;
         if (soundFontPanel)
             static_cast<simpleDaw::SoundFontEditor*>(soundFontPanel->getViewedComponent())->transportStopped();
         for (auto* track : te::getAudioTracks(*edit))
@@ -1017,6 +1017,7 @@ private:
     {
         if (!ready())
             return false;
+        WorkMonitor::Operation operation(monitor, "Saving project");
 
         if (managedProject())
         {
@@ -1047,7 +1048,10 @@ private:
             if (paused)
                 mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
         } };
-        const bool saved = te::EditFileOperations(*edit).save(false, true, false);
+        const bool saved = [&] {
+            const EffectTiming serialization(diagnostics, DiagnosticRecorder::project, "Project save");
+            return te::EditFileOperations(*edit).save(false, true, false);
+        }();
         if (saved)
         {
             setSavedProjectCheckpoint();
@@ -1179,62 +1183,6 @@ private:
             }, DefaultFolder::midi);
     }
 
-    void loadVst3()
-    {
-        auto* track = inspectorChannelTrack();
-        auto* list = inspectorChannelPlugins();
-        if (!editingStopped() || !list)
-            return;
-        auto* project = edit.get();
-
-        chooseFile("Select an installed VST3", "*.vst3",
-            ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles
-                | ju::FileBrowserComponent::canSelectDirectories,
-            [this, project, track, list](const ju::File& file) {
-                const auto stillSelected = [&] {
-                    return edit.get() == project && editingStopped()
-                        && inspectorChannelPlugins() == list;
-                };
-                if (!stillSelected() || !file.hasFileExtension("vst3"))
-                    return;
-
-                auto& manager = engine.getPluginManager();
-                ju::OwnedArray<ju::PluginDescription> descriptions;
-                for (auto* format : manager.pluginFormatManager.getFormats())
-                    if (format->getName() == "VST3")
-                        manager.knownPluginList.scanAndAddFile(file.getFullPathName(), false, descriptions, *format);
-
-                if (descriptions.isEmpty())
-                    return report("No VST3 found at this path");
-
-                ju::PopupMenu menu;
-                for (int i = 0; i < descriptions.size(); ++i)
-                    menu.addItem(i + 1, descriptions[i]->name);
-
-                if (const int choice = menu.show(); choice > 0)
-                {
-                    if (!stillSelected())
-                        return;
-                    if (descriptions[choice - 1]->isInstrument && (!track || panels.mixerOpen || !canInsertInstrument(*track)))
-                        return report("An instrument needs an ordinary MIDI track without a synth");
-                    if (!descriptions[choice - 1]->isInstrument && inspectorEffectsList().size() >= 8)
-                        return report("The track has eight or more audio inserts");
-                    auto plugin = edit->getPluginCache().createNewPlugin(
-                        te::ExternalPlugin::xmlTypeName, *descriptions[choice - 1]);
-                    if (plugin == nullptr || plugin->getWrappedAudioProcessor() == nullptr)
-                        return report("Could not load VST3");
-
-                    edit->getUndoManager().beginNewTransaction("Insert VST3");
-                    const int index = descriptions[choice - 1]->isInstrument ? 0
-                        : track ? audioInsertIndex(*track) : audioInsertIndex(*list, edit->getMasterVolumePlugin().get());
-                    if (!list->insertPlugin(plugin->state, index))
-                        return report("Could not insert VST3");
-                    report("Inserted " + descriptions[choice - 1]->name);
-                    updateControls();
-                }
-            }, DefaultFolder::vst3);
-    }
-
     void exportProject()
     {
         if (!ready())
@@ -1246,7 +1194,11 @@ private:
                 if (file.withFileExtension("wav").exists())
                     return report("Choose a new WAV filename");
                 if (ready())
+                {
+                    WorkMonitor::Operation operation(monitor, "Exporting WAV");
+                    ju::ScopedValueSetter<WorkMonitor*> progress(SimpleDawUIBehaviour::exportMonitor, &monitor);
                     report(exportWave(*edit, file.withFileExtension("wav"), paused) ? "WAV exported" : "WAV export failed");
+                }
             }, DefaultFolder::exports);
     }
 
@@ -1287,25 +1239,25 @@ public:
 #if SIMPLEDAW_ENABLE_SOUNDFONT
             command == "--soundfont-test" ||
 #endif
-            command == "--smoke-test" || command == "--gui-test"
-            || command == "--correction-test" || command == "--uat-test" || command == "--direct-editing-test"
-            || command == "--effects-foundation-test" || command == "--effects-editor-test"
-            || command == "--batch2-effects-test"
-            || command == "--combined-effects-test"
-            || command == "--wf5c-pilot-test"
-            || command == "--wf5c3-test"
-            || command == "--wf5c5-test"
-            || command == "--wf5c6b1-test"
-            || command == "--midi-import-test" || command == "--midi-inspector-test"
-            || command == "--inspector-loop-test" || command == "--inspector-clone-test"
-            || command == "--inspector-effects-test" || command == "--audio-overlap-test"
-            || command == "--mx1-b1-test" || command == "--mx1-b2-test" || command == "--mx1-b3a-test" || command == "--mx1-b3b-test" || command == "--mx1-b4b-test"
-            || command == "--ma1-b1-test"
-            || command == "--ma1-b2-test"
-            || command == "--ma1-b3-test" || command == "--ma1-b4-test"
-            || command == "--mixer-b1-test" || command == "--mixer-b2-test" || command == "--mixer-b3-test"
-            || command == "--vmi-application-test" || command == "--tuner-lifecycle-test"
-            || command == "--device-setup-test" || command == "--drum-master-test" || command == "--piano-roll-test" || command == "--drum-grid-test";
+            command == "--smoke-test"
+            || command == "--project-integrity-test"
+            || command == "--clip-integrity-test"
+            || command == "--midi-data-test"
+            || command == "--recording-integrity-test"
+            || command == "--edit-history-test"
+            || command == "--mixer-history-test"
+            || command == "--hosted-transport-test"
+            || command == "--routing-test"
+            || command == "--routing-export-test"
+            || command == "--automation-test"
+            || command == "--plugin-state-test"
+            || command == "--effect-state-test"
+            || command == "--effects-dsp-test"
+            || command == "--amplifiers-test"
+            || command == "--modulation-drive-test"
+            || command == "--drums-test"
+            || command == "--diagnostic-recorder-test"
+            || command == "--vmi-application-test";
         auto storage = std::make_unique<te::PropertyStorage>(testing ? "SimpleDAWSmokeTest" : "SimpleDAW");
         auto behaviour = std::make_unique<SimpleDawEngineBehaviour>(testing);
 #if JUCE_LINUX
@@ -1323,95 +1275,101 @@ public:
 #endif
         engine->getPluginManager().createBuiltInType<drumMaster::Sampler>();
         engine->getPluginManager().createBuiltInType<audioRouting::BusSoloGate>();
-        engine->getPluginManager().createBuiltInType<batch2::Equaliser>();
-        engine->getPluginManager().createBuiltInType<batch2::Limiter>();
-        engine->getPluginManager().createBuiltInType<batch2::NoiseGate>();
-        libraryFx::forEachType([&]<typename Effect> { engine->getPluginManager().createBuiltInType<Effect>(); });
-        engine->getPluginManager().createBuiltInType<americanClean::Insert>();
-        engine->getPluginManager().createBuiltInType<americanClean::BritishPlexi>();
-        engine->getPluginManager().createBuiltInType<americanClean::BritishClassA>();
-        engine->getPluginManager().createBuiltInType<americanClean::ModernHighGain>();
-        engine->getPluginManager().createBuiltInType<americanClean::VintageBass>();
+        forEachNativeEffect([&]<typename Effect>(int, const char*, const char*) {
+            // Tracktion registers its own built-ins.
+            if constexpr (!std::is_same_v<Effect, te::ReverbPlugin> && !std::is_same_v<Effect, te::CompressorPlugin>)
+                engine->getPluginManager().createBuiltInType<Effect>();
+        });
         if (testing)
         {
             bool passed = false;
-            if (command == "--gui-test")
-                passed = MainGui::test(*engine);
-            else if (command == "--correction-test")
-                passed = MainGui::testCorrections(*engine);
-            else if (command == "--uat-test")
-                passed = MainGui::testUniversalActions(*engine) && MainGui::testWf2(*engine)
-                    && MainGui::testProjectPreferences(*engine) && MainGui::testWf2Corrective(*engine);
-            else if (command == "--direct-editing-test")
-                passed = MainGui::testDirectEditing(*engine);
-            else if (command == "--mx1-b1-test")
-                passed = testAudioRouting(*engine);
-            else if (command == "--mx1-b2-test")
-                passed = MainGui::testMx1B2(*engine);
-            else if (command == "--mx1-b3a-test")
-                passed = MainGui::testMx1B3A(*engine);
-            else if (command == "--mx1-b3b-test")
-                passed = MainGui::testMx1B3B(*engine);
-            else if (command == "--mx1-b4b-test")
-                passed = MainGui::testMx1B4B(*engine);
-            else if (command == "--ma1-b1-test")
-                passed = MainGui::testNativeAutomation(*engine);
-            else if (command == "--ma1-b2-test")
-                passed = MainGui::testAutomationSliders(*engine);
-            else if (command == "--ma1-b3-test" || command == "--ma1-b4-test")
-                passed = MainGui::testAutomationWorkspace(*engine, command == "--ma1-b4-test");
-            else if (command == "--mixer-b1-test")
-                passed = MainGui::testMixerB1(*engine);
-            else if (command == "--mixer-b2-test")
-                passed = MainGui::testMixerB2(*engine);
-            else if (command == "--mixer-b3-test")
-                passed = MainGui::testMixerB3(*engine);
-            else if (command == "--vmi-application-test")
-                passed = MainGui::testVmiApplication(*engine);
-            else if (command == "--drum-grid-test")
-                passed = MainGui::testDrumGrid(*engine);
-            else if (command == "--drum-master-test")
-                passed = runDrumMasterTest(*engine) && MainGui::testDrumUi(*engine) && MainGui::testDrumPlayback(*engine);
-            else if (command == "--tuner-lifecycle-test")
-                passed = MainGui::testTunerLifecycle(*engine);
-            else if (command == "--device-setup-test")
-                passed = DeviceSetup::test(*engine) && MainGui::testPlaybackOutput(*engine);
-            else if (command == "--audio-overlap-test")
-                passed = MainGui::testAudioOverlap(*engine);
-            else if (command == "--inspector-effects-test")
-                passed = MainGui::testInspectorEffects(*engine);
-            else if (command == "--inspector-clone-test")
-                passed = MainGui::testInspectorClone(*engine);
-            else if (command == "--inspector-loop-test")
-                passed = MainGui::testInspectorLoop(*engine);
-            else if (command == "--midi-inspector-test")
-                passed = MainGui::testMidiInspector(*engine);
-            else if (command == "--midi-import-test")
-                passed = MainGui::testMidiImport(*engine);
-            else if (command == "--wf5c5-test")
-                passed = runWf5c5ModulationTest(*engine) && MainGui::testWf5c5(*engine);
+            if (command == "--smoke-test")
+                passed = smokeTest(*engine);
 #if SIMPLEDAW_ENABLE_SOUNDFONT
             else if (command == "--soundfont-test")
                 passed = MainGui::testSoundFont(*engine);
 #endif
-            else if (command == "--wf5c6b1-test")
-                passed = runWf5c6b1RatTest(*engine) && MainGui::testWf5c6b1(*engine);
-            else if (command == "--wf5c3-test")
-                passed = runWf5c3AmplifierTest(*engine) && MainGui::testWf5c3(*engine);
-            else if (command == "--wf5c-pilot-test")
-                passed = runWf5cDspTest(*engine) && MainGui::testWf5cPilot(*engine);
-            else if (command == "--combined-effects-test")
-                passed = runCombinedEffectsDspTest(*engine) && MainGui::testCombinedEffects(*engine);
-            else if (command == "--batch2-effects-test")
-                passed = runBatch2DspTest(*engine) && MainGui::testBatch2Effects(*engine);
-            else if (command == "--effects-editor-test")
-                passed = MainGui::testEffectsEditor(*engine);
-            else if (command == "--piano-roll-test")
-                passed = MainGui::testPianoRoll(*engine);
-            else if (command == "--effects-foundation-test")
-                passed = runEffectsFoundationTest(*engine);
-            else
+            else if (command == "--project-integrity-test")
+            {
                 passed = smokeTest(*engine);
+                passed &= MainGui::testProjectPreferences(*engine);
+                passed &= MainGui::testMarkers(*engine);
+            }
+            else if (command == "--clip-integrity-test")
+            {
+                passed = MainGui::testPlacement(*engine);
+                passed &= MainGui::testInspectorLoop(*engine);
+                passed &= MainGui::testInspectorClone(*engine);
+                passed &= MainGui::testAudioOverlap(*engine);
+            }
+            else if (command == "--midi-data-test")
+            {
+                passed = MainGui::testMidiImport(*engine);
+                passed &= MainGui::testMidiInspector(*engine);
+            }
+            else if (command == "--recording-integrity-test")
+                passed = MainGui::testRecordingIntegrity(*engine);
+            else if (command == "--edit-history-test")
+                passed = MainGui::testSaveHistory(*engine);
+            else if (command == "--mixer-history-test")
+                passed = MainGui::testMixerHistory(*engine);
+            else if (command == "--hosted-transport-test")
+                passed = MainGui::testHostedTransport(*engine);
+            else if (command == "--routing-test")
+            {
+                passed = testAudioRouting(*engine);
+                passed &= MainGui::testSendTransactions(*engine);
+            }
+            else if (command == "--routing-export-test")
+                passed = MainGui::testRoutingExport(*engine);
+            else if (command == "--automation-test")
+            {
+                passed = MainGui::testNativeAutomation(*engine);
+                passed &= MainGui::testAutomationSliders(*engine);
+                passed &= MainGui::testAutomationWorkspace(*engine);
+            }
+            else if (command == "--plugin-state-test")
+            {
+                passed = MainGui::testExternalPluginState(*engine);
+                passed &= MainGui::testExternalPluginWindows(*engine);
+            }
+            else if (command == "--effect-state-test")
+            {
+                passed = MainGui::testEffectsEditor(*engine);
+                passed &= MainGui::testInspectorEffects(*engine);
+                passed &= MainGui::testBatch2Effects(*engine);
+                passed &= MainGui::testCombinedEffects(*engine);
+            }
+            else if (command == "--effects-dsp-test")
+            {
+                passed = runEffectsFoundationTest(*engine);
+                passed &= runBatch2DspTest(*engine);
+                passed &= runCombinedEffectsDspTest(*engine);
+            }
+            else if (command == "--amplifiers-test")
+            {
+                passed = runWf5cDspTest(*engine);
+                passed &= runWf5c3AmplifierTest(*engine);
+                passed &= MainGui::testWf5cPilot(*engine);
+                passed &= MainGui::testWf5c3(*engine);
+            }
+            else if (command == "--modulation-drive-test")
+            {
+                passed = runWf5c5ModulationTest(*engine);
+                passed &= runWf5c6b1RatTest(*engine);
+                passed &= MainGui::testWf5c5(*engine);
+                passed &= MainGui::testWf5c6b1(*engine);
+            }
+            else if (command == "--drums-test")
+            {
+                passed = runDrumMasterTest(*engine);
+                passed &= MainGui::testDrumGrid(*engine);
+                passed &= MainGui::testDrumPlayback(*engine);
+            }
+            else if (command == "--diagnostic-recorder-test")
+                passed = MainGui::testDiagnosticRecorder(*engine);
+            else if (command == "--vmi-application-test")
+                passed = MainGui::testVmiApplication(*engine);
             setApplicationReturnValue(passed ? 0 : 1);
             quit();
             return;

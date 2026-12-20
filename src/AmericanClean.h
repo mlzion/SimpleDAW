@@ -165,7 +165,6 @@ public:
             values[i] = { *this, p.id, ju::Identifier(p.id), p.name, p.initial, { p.low, p.high } };
         }
         cabinetBypassed.store(static_cast<bool>(state.getProperty(cabinetIR::bypass, false)));
-        retired.update(state);
     }
 
     ~Insert() override
@@ -227,24 +226,19 @@ public:
             core.prepare(spec, stages, previousVoiceValues());
         else
             ampVoice.prepare(spec, currentValues(), knobDefinitions().size(), AmplifierVoice::productionStages(model));
-        retired.prepare(ju::roundToInt(getLatencySeconds() * sampleRate));
         const auto id = cabinetId();
         cabinet.prepare(spec, id, cabinetIR::fileFor(edit, id), cabinetBypassed.load());
     }
 
     void deinitialise() override {}
-    void reset() override
-    {
-        if (plexi)
-            retired.reset();
-    }
+    void reset() override {}
     double getLatencySeconds() override { return (plexi ? plexi->latency() : model == Model::american ? core.latency() : ampVoice.latency()) / sampleRate; }
 
     void restorePluginStateFromValueTree(const ju::ValueTree& saved) override
     {
         for (size_t i = 0; i < knobDefinitions().size(); ++i)
             values[i].setFromValueTree(saved);
-        for (const auto& property : { cabinetIR::selection, cabinetIR::name, cabinetIR::bypass, retiredComparison::variant })
+        for (const auto& property : { cabinetIR::selection, cabinetIR::name, cabinetIR::bypass })
         {
             if (saved.hasProperty(property))
                 state.setProperty(property, saved.getProperty(property), getUndoManager());
@@ -266,11 +260,7 @@ public:
             auto block = view.getSubBlock(static_cast<size_t>(context.bufferStartSample + offset),
                 static_cast<size_t>(std::min(maxFrames, context.bufferNumSamples - offset)));
             if (plexi)
-            {
-                if (retired.passDry(block))
-                    continue;
                 plexi->process(block, legacyValues);
-            }
             else if (model == Model::american)
                 core.process(block, legacyValues);
             else
@@ -295,8 +285,6 @@ private:
         {
             if (property == cabinetIR::selection)
                 reloadCabinet();
-            if (property == retiredComparison::variant)
-                retired.update(state);
             if (property == cabinetIR::bypass)
                 cabinetBypassed.store(static_cast<bool>(state.getProperty(cabinetIR::bypass, false)));
         }
@@ -327,7 +315,6 @@ private:
     Core core;
     std::unique_ptr<NativePlexi> plexi;
     AmplifierVoice ampVoice;
-    retiredComparison::PassThrough retired;
     cabinetIR::Processor cabinet;
     std::atomic<bool> cabinetBypassed { false };
     double sampleRate = 44100;

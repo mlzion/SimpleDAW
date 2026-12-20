@@ -13,7 +13,11 @@ if [[ -n $(git -C "$root" status --porcelain) ]]; then
     echo "Commit packaging and source changes before creating a traceable artifact." >&2
     exit 1
 fi
-if [[ $(cat "$build/SimpleDAW-tested-source-commit") != "$source_commit" ]]; then
+stamp=SimpleDAW-tested-source-commit
+if [[ ${SIMPLEDAW_LEVEL:-} == 2 && -f "$build/SimpleDAW-evaluation-source-commit" ]]; then
+    stamp=SimpleDAW-evaluation-source-commit
+fi
+if [[ $(cat "$build/$stamp") != "$source_commit" ]]; then
     echo "Build and test this checkout with scripts/linux/build.sh first." >&2
     exit 1
 fi
@@ -24,6 +28,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 app="$scratch/AppDir"
 mkdir -p "$app/usr/"{bin,lib,share/doc,share/applications,share/icons/hicolor/scalable/apps} "$out"
+install -m644 "$build/Qualification.txt" "$app/usr/share/doc/SimpleDAW-verification.txt"
 install -m755 "$root/scripts/linux/AppRun" "$app/AppRun"
 install -m755 "$exe" "$app/usr/bin/SimpleDAW"
 strip --strip-unneeded "$app/usr/bin/SimpleDAW"

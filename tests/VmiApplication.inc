@@ -13,7 +13,7 @@
         MainGui gui(engine, preferences.getFile());
         gui.setVisible(true); // JUCE hit testing requires a visible root component.
         auto project = te::createEmptyEdit(engine, file.getFile());
-        project->ensureNumberOfAudioTracks(2);
+        ensureTypedAudioTracks(*project, 2);
         gui.setProject(std::move(project), file.getFile());
 
         const auto targets = gui.vmiTargets();
@@ -77,17 +77,47 @@
                    && sent[{ 5, 9 }] == 127, "absolute grouped mute, grouped send and Master EQ"))
             return false;
 
+        const auto feedback = [&](int channel, int cc, bool state, const char* label) {
+            const auto found = sent.find({ channel, cc });
+            const int actual = found == sent.end() ? -1 : found->second;
+            const int expected = state ? 127 : 0;
+            if (actual != expected)
+                std::fprintf(stderr, "VMI %s expected=%d actual=%d (-1 absent)\n", label, expected, actual);
+            return actual == expected;
+        };
         command(0, Control::arm, 127);
+        poll();
+        const bool armed = gui.trackIsArmed(*first);
+        bool valid = check(!armed, "Arm requires an assigned input");
+        valid &= feedback(1, 4, armed, "Arm");
+
         command(master, Control::solo, 127);
+        poll();
+        valid &= check(!sent.contains({ 5, 3 }), "unsupported Master Solo sends no feedback");
+
         gui.applyVmiTransportCommand({ Control::recordingMode, 127 });
+        poll();
+        const bool punch = gui.edit->recordingPunchInOut;
+        valid &= check(punch, "stopped Punch selection");
+        valid &= feedback(6, 5, punch, "Punch");
+
         gui.applyVmiTransportCommand({ Control::loop, 127 });
         poll();
-        if (!check(sent.contains({ 1, 4 }) && sent[{ 1, 4 }] == 0 && !sent.contains({ 5, 3 })
-                   && sent.contains({ 6, 4 }) && sent[{ 6, 4 }] == 0 && sent[{ 6, 5 }] == 127,
-                   "return unchanged actual feedback for rejected Arm and Loop, ignore Master Solo"))
-            return false;
+        const bool looping = gui.edit->getTransport().looping.get();
+        valid &= check(looping, "Loop enables while stopped with Punch selected");
+        valid &= feedback(6, 4, looping, "Loop during stopped Punch");
+        valid &= check(gui.loopButton->getToggleState() == looping, "Loop indicator follows transport");
+        valid &= check(gui.edit->recordingPunchInOut, "Loop command preserves Punch selection");
+        valid &= check(!sent.contains({ 6, 5 }) || sent.at({ 6, 5 }) == 127,
+                       "Loop command never reports Punch off");
+
+        gui.vmiFeedback.reset();
         poll();
-        if (!check(sent.empty(), "resume idle suppression after rejection"))
+        valid &= feedback(6, 4, true, "Loop on full refresh");
+        valid &= feedback(6, 5, true, "Punch on full refresh");
+        poll();
+        valid &= check(sent.empty(), "resume idle suppression after commands");
+        if (!valid)
             return false;
 
         auto parent = first->state.getParent();
