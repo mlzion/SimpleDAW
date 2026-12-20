@@ -1101,8 +1101,9 @@ public:
         if (exportEditor.isVisible())
         {
             editorAnimator.cancelAnimation(&exportEditor, false);
-            const auto height = std::min(278, ju::roundToInt(0.68 * arrangementArea.getHeight()));
-            editingPanelArea.setBounds(arrangementArea.removeFromBottom(height));
+            auto timeline = area.withTrimmedLeft(headerWidth);
+            const auto height = std::min(278, ju::roundToInt(0.68 * timeline.getHeight()));
+            editingPanelArea.setBounds(timeline.removeFromBottom(height));
             exportEditor.setBounds(editingPanelArea.getLocalBounds());
         }
         else if (browser.isVisible())

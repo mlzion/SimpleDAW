@@ -14,6 +14,7 @@ struct Editor final : ju::Component
     ju::Label title { {}, "EXPORT" }, ending { {}, "End silence" }, folderLabel { {}, "Folder" },
         nameLabel { {}, "Filename" }, status;
     ju::TextEditor folder, name;
+    ju::TextButton close { "X" };
     ju::TextButton browse { "Browse..." }, open { "Open Folder" }, start { "Export" }, cancel { "Cancel" };
     ju::ChildProcess opener;
     bool busy = false, cancelled = false;
@@ -22,12 +23,13 @@ struct Editor final : ju::Component
     {
         setOpaque(true);
         viewport.setViewedComponent(&form, false);
-        for (auto* c : std::initializer_list<ju::Component*> { &viewport, &title, &status, &open, &start, &cancel })
+        for (auto* c : std::initializer_list<ju::Component*> { &viewport, &title, &status, &close, &open, &start, &cancel })
             addAndMakeVisible(c);
         for (auto* c : std::initializer_list<ju::Component*> { &tracks, &clips, &window, &tails, &count, &click,
                 &mode, &format, &rate, &channels, &depth, &bitrate, &ending, &silence,
                 &folderLabel, &folder, &browse, &nameLabel, &name })
             form.addAndMakeVisible(c);
+        close.setTooltip("Close Export Editor");
         title.setColour(ju::Label::textColourId, ju::Colours::white);
         start.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff006e17));
         open.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff193c57));
@@ -67,7 +69,8 @@ struct Editor final : ju::Component
         auto area = getLocalBounds().reduced(8, 0);
         auto header = area.removeFromTop(30);
         title.setBounds(header.removeFromLeft(85));
-        status.setBounds(header);
+        close.setBounds(getWidth() - 36, 3, 32, 26);
+        status.setBounds(header.withTrimmedRight(36));
         auto footer = area.removeFromBottom(38).reduced(0, 4);
         start.setBounds(footer.removeFromRight(94).reduced(2, 0));
         cancel.setBounds(footer.removeFromRight(94).reduced(2, 0));

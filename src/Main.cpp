@@ -1251,6 +1251,10 @@ private:
             slideEditorOut(snapshot);
             updateControls();
         };
+        exportEditor.close.onClick = [this] {
+            if (!exportEditor.busy)
+                exportEditor.cancel.onClick();
+        };
         exportEditor.start.onClick = [this] { runExport(); };
     }
 
@@ -1278,12 +1282,14 @@ private:
         panel.busy = true;
         panel.cancelled = false;
         panel.form.setEnabled(false);
+        panel.close.setEnabled(false);
         panel.open.setEnabled(false);
         panel.start.setEnabled(false);
         panel.enterModalState(false);
         const ju::ScopeGuard restore { [&] {
             panel.exitModalState(0);
             panel.form.setEnabled(true);
+            panel.close.setEnabled(true);
             panel.open.setEnabled(true);
             panel.start.setEnabled(true);
             panel.busy = false;
