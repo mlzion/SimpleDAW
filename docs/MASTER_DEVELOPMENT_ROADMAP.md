@@ -24,7 +24,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.34.0 | Advanced Audio Export and Z1 cleanup | Integrated via PR #68; owner accepted 34/34. [Closure](v0.34.0-CLOSURE.md). |
 | v0.34.1 | Mandatory delta audit and Z1 incremental audit | Closed; no required corrections. [Audit](audits/v0.34.1-AE1.md). |
 
-| v0.35.0 | Live Editing and Transport Restrictions | Active; A01 source audit pending. [Scope](acceptance/v0.35.0-live-editing.md). |
+| v0.35.0 | Live Editing and Transport Restrictions | Active; A01/A02 source qualification and A03 owner policy complete; B1 next. Playback editing prioritized; normal recording live mixing only, punch protected. [Scope](acceptance/v0.35.0-live-editing.md). |
 
 ## Recording scope split — owner approved 2026-12-13
 
@@ -42,7 +42,7 @@ Cleanup: [Z register](Z-register.md). Z-002, Z-010 refinement and Z-011–014 ac
 | v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
 | v0.58.0 | Advanced automation and LFO — deferred UAT integration and copy/paste qualification, other extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
 | v0.60.0 | Project safety and workflow refinement; Inspector Explode delivered in v0.32.0; review advanced mixed takes. Live editing restrictions moved to v0.35.0. |
-| v0.62.0 | Advanced MIDI Control — deferred VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
+| v0.62.0 | Advanced MIDI Control — deferred GUI/VMI automation envelope behavior alignment, VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
 
 ## Closed planned inventory
 
