@@ -1,5 +1,7 @@
 # Acceptance Records
 
+- [v0.33.2 Stabilization and Streamlining closure](v0.33.2-stabilization.md) — functional acceptance complete; formal publication pending.
+
 - [v0.33.0 B3-A02 VST3 state checklist](v0.33.0-B3-A02.md)
 - [v0.33.0 B3-A01 original VST3 editor acceptance](v0.33.0-B3-A01.md)
 - [v0.33.0 B2 plugin browser and corrective closure](v0.33.0-B2.md)
