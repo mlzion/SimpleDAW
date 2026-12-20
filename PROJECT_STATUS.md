@@ -2,7 +2,7 @@
 
 ## Current — v0.33.2 Stabilization and Streamlining
 
-Engineering complete; 23/23 automated regression and 6/6 Level 3 owner checks passed on source `006c88c5`. Version-only correction `3f8a1444` verified; corrected Level 3 run 50575027112 pending. Formal publication, exact-build confirmation, tag and main integration remain pending. [Closure and carry-forward](docs/acceptance/v0.33.2-stabilization.md). v0.33.1 audit closed; v0.33.0 external hosting suspended after accepted B3-A02-R1. Next scope not selected. Historical status below is retained for traceability.
+v0.33.2 accepted development baseline integrated via PR #67, merge a277ab464cef56b4e7ee47742b378e7e3b00a98b. Corrected L3 23/23 PASS, owner startup/version PASS; prior functional 6/6 PASS. Owner authorized deferral of independent archive verification, permanent publication and tag. Next scope not selected. [Closure](docs/acceptance/v0.33.2-stabilization.md). Historical status below retained.
 
 ## v0.33.0 — B3-A01 closed, B3-A02 at owner acceptance
 
