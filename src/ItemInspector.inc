@@ -111,17 +111,30 @@
         return canControlLoop(wave);
     }
 
+    bool itemTransportAllows(te::WaveAudioClip& wave, ItemEdit action) const
+    {
+        if (editingStopped())
+            return true;
+        if (!canEditClips())
+            return false;
+        // No offline scans, reverse renders, plugin insertion or proxy creation.
+        if (action == ItemEdit::polarity)
+            return polarityStage(wave) != nullptr;
+        return liveClipSupported(wave) && (action == ItemEdit::slip
+            || ((action == ItemEdit::pitch || action == ItemEdit::stretch) && !wave.canUseProxy()));
+    }
+
     void editAudioItem(ItemEdit action, ParameterSlider* slider = nullptr)
     {
         auto* target = dynamic_cast<te::WaveAudioClip*>(inspectedAudioClip());
-        if (!editingStopped() || !target || !familyWritable(*target))
+        if (!target || !canEditClips() || !familyWritable(*target))
             return;
         const auto value = slider ? slider->getValue() : 0.0;
         const auto members = cloneMembers(*target);
         for (auto* member : members)
         {
             auto* wave = dynamic_cast<te::WaveAudioClip*>(member);
-            if (!wave || !supportsItemEdit(*wave, action))
+            if (!wave || !supportsItemEdit(*wave, action) || !itemTransportAllows(*wave, action))
                 return;
             if (action == ItemEdit::stretch)
             {
@@ -228,7 +241,7 @@
         itemNormalize.onClick = [this] { editAudioItem(ItemEdit::normalize); };
         itemLock.onClick = [this] {
             auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
-            if (!clip || !editingStopped())
+            if (!clip || !canEditClips())
                 return;
             auto& undo = edit->getUndoManager();
             undo.beginNewTransaction("Clip lock");
@@ -299,7 +312,7 @@
             inspectorViewport.setViewPosition(0, 0);
         }
         itemLock.setVisible(clip != nullptr);
-        itemLock.setEnabled(clip && editingStopped());
+        itemLock.setEnabled(clip && canEditClips());
         itemLock.setToggleState(clip && clipLock::locked(*clip), ju::dontSendNotification);
         itemLock.setButtonText(itemLock.getToggleState() ? "LOCKED" : "CLIP LOCK");
         if (clip && clipLock::takeMember(*clip))
@@ -322,8 +335,21 @@
         if (!wave)
             return;
         const auto canProcess = writable && supportsItemEdit(*wave, ItemEdit::pitch);
-        itemPitch.setEnabled(canProcess);
-        itemPolarity.setEnabled(canProcess);
+        const auto allowed = [&](ItemEdit action) {
+            for (auto* member : cloneMembers(*wave))
+            {
+                auto* part = dynamic_cast<te::WaveAudioClip*>(member);
+                if (!part || !itemTransportAllows(*part, action))
+                    return false;
+            }
+            return true;
+        };
+        itemPitch.setEnabled(canProcess && allowed(ItemEdit::pitch));
+        itemPolarity.setEnabled(canProcess && allowed(ItemEdit::polarity));
+        itemReverse.setEnabled(enabled && editingStopped());
+        itemNormalize.setEnabled(enabled && editingStopped());
+        itemStretch.setEnabled(enabled && allowed(ItemEdit::stretch));
+        itemSlip.setEnabled(enabled && allowed(ItemEdit::slip));
         itemReverse.setToggleState(wave->getIsReversed(), ju::dontSendNotification);
         itemPolarity.setToggleState(inverted(*wave), ju::dontSendNotification);
         if (!itemPitch.isMouseButtonDown())

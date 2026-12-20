@@ -35,6 +35,8 @@
 
         void syncTarget()
         {
+            if (gesture != Gesture::none && !owner.ordinaryTransport())
+                resetSelection();
             if (target != owner.displayedAutomation || viewport != owner.timeSelection)
             {
                 resetSelection();
@@ -49,7 +51,7 @@
         {
             return owner.autoEditing && target && target == owner.displayedAutomation
                 && viewport == owner.timeSelection && owner.validAutomationWindow()
-                && owner.mixerLive() && !owner.edit->isRendering() && owner.mixerAutomationParameter(*target);
+                && owner.ordinaryTransport() && !owner.edit->isRendering() && owner.mixerAutomationParameter(*target);
         }
 
         ju::Rectangle<int> graph() const

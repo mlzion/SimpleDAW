@@ -135,7 +135,25 @@
 
     bool canSelectTake() const
     {
-        return edit && !recordActive() && punchDestinations.empty();
+        return canEditClips();
+    }
+
+    bool canChangeTakes(const Alternatives& takes) const
+    {
+        if (!canSelectTake() || takes.empty() || !takesUnlocked(takes))
+            return false;
+        if (!editingStopped())
+            for (const auto& entry : takes)
+                for (auto* member : entry.second)
+                    if (!liveClipSupported(*member))
+                        return false;
+        return true;
+    }
+
+    bool canEditNotes(te::MidiClip& clip) const
+    {
+        return midiTake(clip) ? pianoRollWritable(clip) && canChangeTakes(alternativesFor(&clip))
+                              : canEditFamily(clip);
     }
 
     bool pianoRollWritable(te::MidiClip& clip) const
@@ -164,7 +182,7 @@
         if (!midiTake(target) || !canSelectTake())
             return false;
         const auto takes = alternativesFor(&target);
-        if (takes.empty() || !takesUnlocked(takes))
+        if (!canChangeTakes(takes))
             return false;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Select MIDI take");
@@ -212,7 +230,7 @@
             return;
         const auto takes = alternativesFor(member);
         const auto current = takes.find(takeNumber(*member));
-        if (current == takes.end() || !takesUnlocked(takes))
+        if (current == takes.end() || !canChangeTakes(takes))
             return;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction(soloing ? "Solo MIDI take" : "Mute MIDI take");
@@ -250,11 +268,11 @@
     void changeTake(TakeAction action, int number = -1)
     {
         auto* member = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
-        if (!member || !canSelectTake() || (action != TakeAction::select && !editingStopped()))
+        if (!member || !canSelectTake())
             return;
         const auto takes = alternativesFor(member);
         const auto current = takes.find(takeNumber(*member));
-        if (current == takes.end() || !visibleTake(*member) || !takesUnlocked(takes))
+        if (current == takes.end() || !visibleTake(*member) || !canChangeTakes(takes))
             return;
         auto target = current;
         if (action == TakeAction::select)
@@ -375,9 +393,9 @@
             displayedOverdub = overdub;
         }
         activeTake.setSelectedId(takeNumber(*clip) + 1, ju::dontSendNotification);
-        const bool enabled = canSelectTake() && takesUnlocked(takes);
+        const bool enabled = canChangeTakes(takes);
         activeTake.setEnabled(enabled && takes.size() > 1);
-        keepTake.setEnabled(enabled && editingStopped());
+        keepTake.setEnabled(enabled);
         muteTake.setEnabled(enabled && overdub);
         soloTake.setEnabled(enabled && overdub);
         muteTake.setToggleState(overdub && alternativeMuted(takes.at(takeNumber(*clip))), ju::dontSendNotification);

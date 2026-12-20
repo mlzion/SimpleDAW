@@ -52,7 +52,7 @@
             gui.moveSongMarker(marker, seconds(30));
             gui.editSongMarker(marker, "BAD", ju::Colours::red);
             gui.deleteSongMarker(marker);
-            return !gui.addSongMarker(at, "BAD", ju::Colours::red, 1).isValid()
+            return !gui.canEditClips() && !gui.canSelectTake() && !gui.addSongMarker(at, "BAD", ju::Colours::red, 1).isValid()
                 && gui.songMarkers().getChild(0) == marker && markerPosition(marker) == at
                 && marker["designation"].toString() == "C1" && gui.editCursor == cursor
                 && gui.timeSelection == oldTimeWindow;

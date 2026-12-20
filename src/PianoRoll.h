@@ -782,7 +782,7 @@ private:
 
     void audition(int pitch, int strength)
     {
-        if (clip && editable)
+        if (clip && canMutate())
             if (auto* track = dynamic_cast<te::AudioTrack*>(clip->getTrack()))
             {
                 stopAudition();

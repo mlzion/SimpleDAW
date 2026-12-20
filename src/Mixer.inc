@@ -746,7 +746,7 @@
     template<typename Mutation>
     bool editMixerCurve(const MixerStrip::Destination& destination, Mutation mutate)
     {
-        if (!ju::MessageManager::getInstance()->isThisTheMessageThread() || !mixerLive() || edit->isRendering())
+        if (!ju::MessageManager::getInstance()->isThisTheMessageThread() || !ordinaryTransport() || edit->isRendering())
             return false;
         auto* parameter = mixerAutomationParameter(destination);
         if (!parameter)

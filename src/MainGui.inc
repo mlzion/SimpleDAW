@@ -202,7 +202,7 @@
         void mouseMove(const ju::MouseEvent& event) override
         {
             const auto* clip = owner.arrangementClipAt(event.getPosition());
-            const bool resize = clip && owner.editingStopped() && owner.actionSelection.clips.contains(clip->itemID)
+            const bool resize = clip && owner.canEditClips() && owner.actionSelection.clips.contains(clip->itemID)
                 && owner.clipEdgeAt(*clip, event.x) != ClipDragEdge::none;
             setMouseCursor(resize ? ju::MouseCursor::LeftRightResizeCursor : ju::MouseCursor::NormalCursor);
         }
@@ -344,10 +344,10 @@ public:
         drumEditor.addMouseListener(this, true);
         pianoRoll.addMouseListener(this, true);
         pianoRoll.canAccessNotes = [this](bool copying) {
-            return (copying ? ordinaryTransport() : editingStopped()) && pianoRoll.clip
+            return (copying ? ordinaryTransport() : canEditClips()) && pianoRoll.clip
                 && pianoRoll.clip->itemID == pianoRollClip && !panels.mixerOpen && pianoRoll.isVisible()
                 && te::findClipForID(*edit, pianoRollClip) == pianoRoll.clip.get()
-                && pianoRollWritable(*pianoRoll.clip);
+                && (copying ? pianoRollWritable(*pianoRoll.clip) : canEditNotes(*pianoRoll.clip));
         };
         pianoRoll.onFocus = [this] { focusPianoRoll(); };
         pianoRoll.onChange = [this] { updateControls(); };
@@ -530,7 +530,7 @@ public:
             control.setBounds(static_cast<int>(i * 28), 0, 28, 30);
             control.setWantsKeyboardFocus(false);
             control.onClick = [this, i] {
-                if (auto* clip = selectedDrumPattern(); clip && drumPopupStep && editingStopped())
+                if (auto* clip = selectedDrumPattern(); clip && drumPopupStep && canEditFamily(*clip))
                 {
                     auto editor = makeDrumEditor(*clip);
                     DrumPattern(*clip, editor).toggleSubdivision(*drumPopupStep, static_cast<int>(i), drumPopupVelocity);
@@ -716,7 +716,7 @@ public:
             inspectorControls.addChildComponent(slider);
         }
         inspectorGain.onValueChange = [this] {
-            if (auto* clip = inspectedAudioClip(); clip && familyWritable(*clip))
+            if (auto* clip = inspectedAudioClip(); clip && canEditClips() && familyWritable(*clip))
             {
                 beginParameterChange(inspectorGain, "Clip gain");
                 for (auto* member : cloneMembers(*clip))
@@ -748,7 +748,7 @@ public:
             setMidiInspectorValue(midiTransposeProperty, static_cast<int>(inspectorTranspose.getValue()), 0, "Clip transpose");
         };
         clipMute.onClick = [this] {
-            if (auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr; clip && familyWritable(*clip))
+            if (auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr; clip && canMuteClip(*clip))
             {
                 edit->getUndoManager().beginNewTransaction("Clip mute");
                 const bool mute = !clip->isMuted();
@@ -785,7 +785,15 @@ public:
         inspectorLoopCount.setColour(ju::Label::backgroundColourId, ju::Colour(0xff161d23));
         inspectorLoopCount.setColour(ju::Label::outlineColourId, ju::Colour(0xff67818f));
         inspectorLoopCount.setTooltip("Clip loop repeat count (1–" + ju::String(maxLoopCount) + "). Click to edit.");
-        inspectorLoopCount.onTextChange = [this] { changeClipLoop(inspectorContext == EditingArea::timeline ? selectedClip() : nullptr, false); };
+        inspectorLoopCount.onEditorShow = [this] {
+            auto* clip = selectedClip();
+            loopTarget = clip ? clip->state : ju::ValueTree{};
+        };
+        inspectorLoopCount.onTextChange = [this] {
+            const auto target = std::exchange(loopTarget, ju::ValueTree{});
+            if (auto* clip = selectedClip(); inspectorContext == EditingArea::timeline && clip && clip->state == target)
+                changeClipLoop(clip, false);
+        };
         button(trackInputButtons, "INPUT", [this] { chooseInspectorInput(); });
         auto& arm = button(trackInputButtons, "RECORD ARM", [this] { armInspectorInput(); });
         configureStatusButton(arm, armColour, ju::Colours::white);
@@ -1589,8 +1597,38 @@ public:
             && untouched->state.isEquivalentTo(before) && midiOverdub(*track) == overdub;
     }
 
+    static bool testEmittedNoteRelease()
+    {
+        simpleDaw::MidiPlaybackNotes notes;
+        std::vector<std::pair<int, int>> released;
+        const auto off = [&](ju::MidiMessage message) {
+            released.emplace_back(message.isNoteOff() ? message.getChannel() : 0, message.getNoteNumber());
+        };
+        const auto start = [&](int channel, int pitch, int shift) {
+            auto message = ju::MidiMessage::noteOn(channel, pitch, 1.0f);
+            return notes.map(message, shift, 100, off, true);
+        };
+        if (!start(3, 60, 12) || !start(4, 50, -12) || !start(3, 120, 12) || !start(3, 121, 12))
+            return false;
+        // The two clamped pitches retrigger one key. Removing its old owner
+        // must not silence the new owner. The other channel is untouched.
+        simpleDaw::MidiPlaybackNotes::PitchMask removed {};
+        removed[60] = removed[120] = true;
+        notes.release(off, &removed);
+        if (released != std::vector<std::pair<int, int>> { { 3, 127 }, { 3, 72 } })
+            return false;
+        auto stale = ju::MidiMessage::noteOff(3, 60);
+        if (notes.map(stale, -24, 100, off))
+            return false;
+        notes.release(off);
+        notes.release(off);
+        return released == std::vector<std::pair<int, int>> { { 3, 127 }, { 3, 72 }, { 3, 127 }, { 4, 38 } };
+    }
+
     static bool testMidiInspector(te::Engine& engine)
     {
+        if (!testEmittedNoteRelease())
+            return false;
         const auto dir = ju::File::getSpecialLocation(ju::File::tempDirectory)
             .getNonexistentChildFile("SimpleDAW-midi-inspector", {});
         if (dir.createDirectory().failed())
@@ -1641,8 +1679,19 @@ public:
                 && notes[0]->getLengthBeats().inBeats() == 1;
         };
 
-        if (!verify(*clip, 120, 90))
+        if (!verify(*clip, 120, 90) || !liveClipSupported(*clip))
             return false;
+        {
+            const auto state = clip->state.createCopy();
+            const auto history = gui.edit->getUndoManager().getUndoDescription();
+            const ju::ScopedValueSetter<bool> transition(gui.recordingTransition, true);
+            gui.setMidiInspectorValue(midiTransposeProperty, 12, 0, "Rejected transpose");
+            gui.clipMute.onClick();
+            gui.itemLock.onClick();
+            gui.changeClipLoop(clip.get(), true);
+            if (!state.isEquivalentTo(clip->state) || gui.edit->getUndoManager().getUndoDescription() != history)
+                return false;
+        }
         gui.setMidiInspectorValue(midiTransposeProperty, 24, 0, "Transpose");
         gui.setMidiInspectorValue(midiVelocityProperty, 200, 100, "Velocity");
         if (!verify(*clip, 127, 127))
@@ -3778,7 +3827,7 @@ private:
                         || gui.editCursor.inSeconds() != 0.1 || wave->isMuted() == split)
                         return fail(__LINE__);
                     if (gui.transportPhase() != TransportPhase::punch || gui.canEditMetadata()
-                        || gui.canNavigateTimeline() || gui.editingStopped())
+                        || gui.canNavigateTimeline() || gui.editingStopped() || gui.canEditClips() || gui.canSelectTake())
                         return fail(__LINE__);
                     auto changed = gui.punchDestinations;
                     ++changed.at(first.itemID).inputs;
@@ -4268,7 +4317,7 @@ private:
                 add({ audioTrack, midiTrack });
                 ju::PopupMenu lengths;
                 auto* track = selectedTrack();
-                const bool canInsertMidi = editingStopped() && track && placementError(TrackType::midi, *track).isEmpty();
+                const bool canInsertMidi = canEditClips() && track && placementError(TrackType::midi, *track).isEmpty();
                 for (int bars = 1; bars <= 4; ++bars)
                     lengths.addItem(midiLengthMenuBase + bars, ju::String(bars) + (bars == 1 ? " bar" : " bars"),
                                     true, bars == midiInsertBars);
@@ -4375,7 +4424,7 @@ private:
             case audioTrack: case midiTrack: info.setActive(editingStopped() && canAddTrack()); break;
             case importMidiFile: info.setActive(stopped && track); break;
             case importAudio: info.setActive(stopped && track && !drumMaster::isDrum(*track)); break;
-            case midiItem: info.setActive(stopped && track && !drumMaster::isLane(*track)); break;
+            case midiItem: info.setActive(canEditClips() && track && !drumMaster::isLane(*track)); break;
             case playStop: case startRecording: info.setActive(edit != nullptr); break;
             case cancelRulerGesture:
                 info.setActive(draggingRange || pressedRulerHandle != RulerHandle::none || trackDragAnchor.isValid()
@@ -4565,7 +4614,7 @@ private:
 
     enum class TransportPhase { idle, paused, playback, playbackCountIn, recording, punch };
     bool recordingTransition = false;
-    ju::ValueTree nameTarget;
+    ju::ValueTree nameTarget, loopTarget;
 
     TransportPhase transportPhase() const
     {
@@ -4588,7 +4637,7 @@ private:
         return paused ? TransportPhase::paused : TransportPhase::idle;
     }
 
-    // Metadata, navigation and read-only Copy share this transport boundary.
+    // Project edits must stay outside count-in and every capture phase.
     bool ordinaryTransport() const
     {
         const auto phase = transportPhase();
@@ -4619,9 +4668,51 @@ private:
         return edit && (phase == TransportPhase::idle || phase == TransportPhase::paused);
     }
 
+    bool canEditClips() const { return ordinaryTransport() && !edit->isRendering(); }
+
+    // A clip plugin can force a SummingNode instead of the track combiner
+    // that owns emitted-note retirement. Do not transfer pedal state between
+    // instruments or discard an upcoming pedal release.
+    static bool liveClipSupported(te::Clip& clip)
+    {
+        auto* track = clip.getTrack();
+        if (!track || track->isFrozen(te::Track::anyFreeze) || clip.isLinked() || clip.isGrouped()
+            || !clip.getAllPlugins().isEmpty())
+            return false;
+        if (auto* midi = dynamic_cast<te::MidiClip*>(&clip))
+        {
+            if (!midi->hasValidSequence() || midi->getMPEMode())
+                return false;
+            for (auto* event : midi->getSequence().getControllerEvents())
+                if (event->getType() == 64 || event->getType() == 66 || event->getType() == 69)
+                    return false;
+            return true;
+        }
+        auto* wave = dynamic_cast<te::WaveAudioClip*>(&clip);
+        return wave && !wave->getClipEffects() && !wave->isUsingMelodyne() && !wave->getWarpTime()
+            && !(wave->canUseProxy() && wave->usesTimeStretchedProxy());
+    }
+
+    bool canEditFamily(te::Clip& clip) const
+    {
+        if (!canEditClips())
+            return false;
+        const auto members = cloneMembers(clip);
+        return !members.empty() && clipLock::writable(members)
+            && (editingStopped() || std::all_of(members.begin(), members.end(),
+                [](auto* member) { return liveClipSupported(*member); }));
+    }
+
+    bool canMuteClip(te::Clip& clip) const
+    {
+        // Audio mute changes the live level without replacing source media.
+        return dynamic_cast<te::AudioClipBase*>(&clip) ? canEditClips() && familyWritable(clip)
+                                                       : canEditFamily(clip);
+    }
+
     bool canEditTimeline() const
     {
-        return editingStopped() && activeEditingArea() == EditingArea::timeline;
+        return canEditClips() && activeEditingArea() == EditingArea::timeline;
     }
 
     bool canUseHistory(bool redoAction) const
@@ -5063,7 +5154,7 @@ private:
     std::vector<Placement> pastePlan(ju::String* reason = nullptr) const
     {
         auto* selected = trackAt(selection);
-        if (!clipClipboard || !selected || drumMaster::isLane(*selected))
+        if ((!editingStopped() && !liveClipboard) || !clipClipboard || !selected || drumMaster::isLane(*selected))
             return {};
         auto tracks = visibleTracks();
         tracks.removeIf([](auto* track) { return drumMaster::isLane(*track); });
@@ -5120,6 +5211,7 @@ private:
             firstFull = std::min(firstFull, allTracks.indexOf(clip->getTrack()));
         for (auto& item : snapshot->clips)
             item.trackOffset = tracks.indexOf(dynamic_cast<te::AudioTrack*>(allTracks[firstFull + item.trackOffset])) - first;
+        liveClipboard = std::all_of(clips.begin(), clips.end(), [](auto* clip) { return liveClipSupported(*clip); });
         clipClipboard = std::move(snapshot);
         return true;
     }
@@ -5271,8 +5363,7 @@ private:
     te::Clip* explodableLoop() const
     {
         auto* clip = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
-        return clip && editingStopped() && clip->isLooping() && canControlLoop(*clip)
-            && familyWritable(*clip) ? clip : nullptr;
+        return clip && canEditFamily(*clip) && clip->isLooping() && canControlLoop(*clip) ? clip : nullptr;
     }
 
     void explodeClipLoops()
@@ -5366,7 +5457,7 @@ private:
 
     void changeClipLoop(te::Clip* clip, bool toggle)
     {
-        if (!editingStopped() || !clip)
+        if (!clip || !canEditFamily(*clip))
             return;
         const auto text = inspectorLoopCount.getText().trim();
         const auto count = toggle ? static_cast<int>(clip->state.getProperty(loopCountProperty, 1))
@@ -5446,11 +5537,17 @@ private:
         slider.getProperties().set("fillFromMinimum", true);
     }
 
+    bool clipSlider(const ju::Slider& slider) const
+    {
+        return &slider == &inspectorGain || &slider == &inspectorVelocity || &slider == &inspectorTranspose
+            || &slider == &itemPitch || &slider == &itemStretch || &slider == &itemSlip;
+    }
+
     void configureLiveSlider(ju::Slider& slider)
     {
         slider.setChangeNotificationOnlyOnRelease(false);
         slider.onDragStart = [this, &slider] {
-            if (edit)
+            if (edit && (!clipSlider(slider) || canEditClips()))
             {
                 parameterGesture = &slider;
                 envelopeGesture.reset();
@@ -5468,7 +5565,8 @@ private:
         {
             envelopeGesture.reset();
             parameterGesture = nullptr;
-            edit->getUndoManager().beginNewTransaction();
+            if (!clipSlider(slider) || canEditClips())
+                edit->getUndoManager().beginNewTransaction();
         }
     }
 
@@ -5480,7 +5578,7 @@ private:
 
     void setMidiInspectorValue(const ju::Identifier& property, int value, int defaultValue, const char* transaction)
     {
-        if (!edit || edit->getTransport().isRecording() || inspectorContext != EditingArea::timeline)
+        if (!canEditClips() || inspectorContext != EditingArea::timeline)
             return;
         auto* clip = dynamic_cast<te::MidiClip*>(selectedClip());
         if (!clip || !familyWritable(*clip) || static_cast<int>(clip->state.getProperty(property, defaultValue)) == value)
@@ -5502,7 +5600,7 @@ private:
     void setInspectorFade(bool fadeIn)
     {
         auto* clip = inspectedAudioClip();
-        if (!editingStopped() || !clip || !familyWritable(*clip) || clip->isLooping())
+        if (!canEditClips() || !clip || !familyWritable(*clip) || clip->isLooping())
             return;
         const auto opposite = fadeIn ? clip->getFadeOut() : clip->getFadeIn();
         const auto remaining = std::max(0.0, (clip->getPosition().getLength() - opposite).inSeconds());
@@ -5795,7 +5893,8 @@ private:
         for (auto* clip : clips)
         {
             auto* source = dynamic_cast<te::AudioTrack*>(clip->getTrack());
-            if ((!ordinaryClip(*clip) && !clipLock::takeMember(*clip)) || !source || source->isFrozen(te::Track::anyFreeze))
+            if ((!ordinaryClip(*clip) && !clipLock::takeMember(*clip)) || !source || source->isFrozen(te::Track::anyFreeze)
+                || (!editingStopped() && !liveClipSupported(*clip)))
                 return {};
             auto position = clip->getPosition();
             if (dynamic_cast<te::MidiClip*>(clip) && (clip->isLooping() || clip->state.hasProperty(cloneFamilyProperty)))
@@ -5844,13 +5943,13 @@ private:
 
     bool applyClipChanges(const std::vector<ClipChange>& changes, const ju::String& transaction)
     {
-        if (changes.empty())
+        if (!canEditClips() || changes.empty())
             return false;
         // Revalidate the drag plan at commit. A group may only translate as a unit.
         std::map<te::Clip*, const ClipChange*> grouped;
         for (const auto& change : changes)
         {
-            if (clipLock::locked(*change.clip))
+            if (clipLock::locked(*change.clip) || (!editingStopped() && !liveClipSupported(*change.clip)))
                 return false;
             if (clipLock::takeMember(*change.clip) && !grouped.emplace(change.clip, &change).second)
                 return false;
@@ -5963,7 +6062,7 @@ private:
     {
         auto* clip = &target;
         auto* source = dynamic_cast<te::AudioTrack*>(clip->getTrack());
-        if (!familyWritable(target) || !ordinaryClip(*clip) || !source || source->isFrozen(te::Track::anyFreeze)
+        if (!canEditFamily(target) || !ordinaryClip(*clip) || !source || source->isFrozen(te::Track::anyFreeze)
             || (clip->isLooping() && !canControlLoop(*clip)) || clip->getNumTakes(true) > 1)
             return {};
 
@@ -6568,12 +6667,7 @@ private:
     {
         using Action = UniversalAction;
         const bool playbackCopy = action == Action::copy && transportPhase() == TransportPhase::playback;
-        if (playbackCopy)
-        {
-            if (area != EditingArea::timeline && !(area == EditingArea::window && pianoRoll.isVisible()))
-                return false;
-        }
-        else if (!editingStopped())
+        if (!editingStopped() && (!canEditClips() || (area != EditingArea::timeline && area != EditingArea::window)))
             return false;
         if (area == EditingArea::tracks)
         {
@@ -6613,12 +6707,16 @@ private:
             return false;
         if (action == Action::paste)
             return !pastePlan().empty();
-        if (action == Action::split || action == Action::trim)
-            return modifyRange(action).has_value();
         const auto clips = selectedClips();
         if (playbackCopy)
             return !clips.empty() && std::all_of(clips.begin(), clips.end(),
                 [this](auto* clip) { return canCopyPlayingClip(*clip); });
+        if (!editingStopped() && !std::all_of(clips.begin(), clips.end(), [](auto* clip) {
+                return liveClipSupported(*clip);
+            }))
+            return false;
+        if (action == Action::split || action == Action::trim)
+            return modifyRange(action).has_value();
         if (action == Action::glue)
             return canGlue(clips);
         if (action == Action::duplicate || action == Action::clone)
@@ -7936,7 +8034,7 @@ private:
     bool insertMidi(int requestedBars = 0)
     {
         auto* track = selectedTrack();
-        if (!track || !editingStopped())
+        if (!track || !canEditClips())
             return false;
         if (const auto error = placementError(TrackType::midi, *track); error.isNotEmpty())
         {
@@ -9938,9 +10036,8 @@ private:
             if (draggable)
             {
                 dragItem = clip->itemID;
-                // A click may select while running, but stopping mid-press
-                // must not promote it to a move or resize.
-                if (editingStopped())
+                // Never promote a protected selection into a drag after Stop.
+                if (canEditClips())
                     clipDragSelection = actionSelection.clips;
                 if (wasSelected)
                     clipDragEdge = clipEdgeAt(*clip, event.x);
@@ -10176,7 +10273,7 @@ private:
             updateSelectionBox(event.getPosition());
             updateControls();
         }
-        else if (clipDragSelection && editingStopped() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
+        else if (clipDragSelection && canEditClips() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
         {
             clipDragged = true;
             updateDragPreview(timeAt(event.x), dragTargetRow(event));
@@ -10305,7 +10402,7 @@ private:
             if (event.getDistanceFromDragStart() >= 5 || !selectionBox.isEmpty())
                 updateSelectionBox(event.getPosition());
         }
-        else if (clipDragSelection && editingStopped() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
+        else if (clipDragSelection && canEditClips() && dragItem.isValid() && (clipDragged || event.getDistanceFromDragStart() >= 5))
         {
             updateDragPreview(timeAt(event.x), dragTargetRow(event));
             finishDrag();
@@ -10433,7 +10530,13 @@ private:
         loopButton->setToggleState(edit && loopEnabled(), ju::dontSendNotification);
         clickButton->setToggleState(settings.getBoolValue("metronomeEnabled"), ju::dontSendNotification);
         countButton->setToggleState(settings.getBoolValue("countInEnabled"), ju::dontSendNotification);
-        if (clipDragSelection && !editingStopped())
+        if (!canEditClips())
+        {
+            loopTarget = {};
+            if (parameterGesture && clipSlider(*parameterGesture))
+                finishParameterGesture(*parameterGesture);
+        }
+        if (clipDragSelection && !canEditClips())
         {
             clipDragSelection.reset();
             clipDragPlan.clear();
@@ -10490,8 +10593,8 @@ private:
         }
         const auto active = activeEditingArea();
         const bool pianoFocused = pianoRollHasFocus();
-        pianoRoll.refresh(editedMidiClip, !panels.mixerOpen && pianoRoll.isVisible() && editingStopped()
-            && editedMidiClip && pianoRollWritable(*editedMidiClip), pianoFocused);
+        pianoRoll.refresh(editedMidiClip, !panels.mixerOpen && pianoRoll.isVisible()
+            && editedMidiClip && canEditNotes(*editedMidiClip), pianoFocused);
         const auto playing = edit && edit->getTransport().isPlaying();
         if (!panels.mixerOpen)
             pianoRoll.updatePlayback(playing ? std::optional { edit->getTransport().getPosition() } : std::nullopt,
@@ -10755,14 +10858,15 @@ private:
         }
         const auto canLoop = inspectorClip && canControlLoop(*inspectorClip);
         clipLoop.setVisible(canLoop);
-        clipLoop.setEnabled(canLoop && canEditInspector);
+        const bool editableClip = inspectorClip && canEditFamily(*inspectorClip);
+        clipLoop.setEnabled(canLoop && editableClip);
         const bool loopingClip = canLoop && inspectorClip->isLooping();
         clipLoop.setToggleState(loopingClip, ju::dontSendNotification);
         clipLoop.setButtonText(loopingClip ? "LOOP ON" : "LOOP OFF");
         explodeLoop.setVisible(canLoop);
         explodeLoop.setEnabled(canLoop && explodableLoop() == inspectorClip);
         inspectorLoopCount.setVisible(canLoop);
-        inspectorLoopCount.setEnabled(canEditInspector);
+        inspectorLoopCount.setEnabled(editableClip);
         if (canLoop && !inspectorLoopCount.isBeingEdited())
             inspectorLoopCount.setText(ju::String(static_cast<int>(inspectorClip->state.getProperty(loopCountProperty, 1))),
                                        ju::dontSendNotification);
@@ -10770,15 +10874,15 @@ private:
         auto* midi = grouped ? nullptr : dynamic_cast<te::MidiClip*>(inspectorClip);
         const auto syncMidi = [&](ju::Slider& slider, const ju::Identifier& property, int defaultValue) {
             slider.setVisible(midi != nullptr);
-            slider.setEnabled(liveInspector && writableItem);
+            slider.setEnabled(canEditClips() && writableItem);
             if (midi && !slider.isMouseButtonDown())
                 slider.setValue(static_cast<int>(midi->state.getProperty(property, defaultValue)), ju::dontSendNotification);
         };
         syncMidi(inspectorVelocity, midiVelocityProperty, 100);
         syncMidi(inspectorTranspose, midiTransposeProperty, 0);
-        syncItemInspector(inspectorClip, canEditInspector && writableItem);
+        syncItemInspector(inspectorClip, canEditClips() && writableItem);
         clipMute.setVisible(inspectorClip && !grouped);
-        clipMute.setEnabled(liveInspector && inspectorClip && writableItem);
+        clipMute.setEnabled(inspectorClip && canMuteClip(*inspectorClip));
         const bool mutedClip = inspectorClip && inspectorClip->isMuted();
         clipMute.setToggleState(mutedClip, ju::dontSendNotification);
         clipMute.setButtonText(mutedClip ? "CLIP MUTED" : "CLIP MUTE");
@@ -10790,7 +10894,7 @@ private:
         for (auto* control : { &fadeInCurve, &fadeOutCurve })
         {
             control->setVisible(audio != nullptr);
-            control->setEnabled(audio && canEditInspector && writableItem && !audio->isLooping());
+            control->setEnabled(audio && canEditClips() && writableItem && !audio->isLooping());
         }
         inCurveLabel.setVisible(audio != nullptr);
         outCurveLabel.setVisible(audio != nullptr);
@@ -10798,12 +10902,12 @@ private:
         {
             fadeInCurve.setSelectedId(audio->getFadeInType(), ju::dontSendNotification);
             fadeOutCurve.setSelectedId(audio->getFadeOutType(), ju::dontSendNotification);
-            inspectorGain.setEnabled(liveInspector && writableItem);
+            inspectorGain.setEnabled(canEditClips() && writableItem);
             if (!inspectorGain.isMouseButtonDown())
                 inspectorGain.setValue(audio->getGainDB(), ju::dontSendNotification);
             const auto duration = audio->getPosition().getLength().inSeconds();
             const auto syncFade = [&](ju::Slider& slider, te::TimeDuration fade, te::TimeDuration opposite) {
-                slider.setEnabled(canEditInspector && writableItem && !audio->isLooping());
+                slider.setEnabled(canEditClips() && writableItem && !audio->isLooping());
                 if (!slider.isMouseButtonDown())
                 {
                     slider.setRange(0, std::max(0.001, duration - opposite.inSeconds()), 0.001);
@@ -11145,6 +11249,7 @@ private:
     RulerHandle pressedRulerHandle = RulerHandle::none;
     bool rulerDragged = false;
     EditingArea inspectorContext = EditingArea::timeline;
+    bool liveClipboard = false;
     std::unique_ptr<te::Clipboard::Clips> clipClipboard;
     std::optional<TrackSnapshot> trackClipboard;
     std::optional<TrackSettings> inspectorClipboard;

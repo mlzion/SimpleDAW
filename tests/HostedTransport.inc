@@ -223,16 +223,17 @@
         gui.getCommandInfo(copy, copyInfo);
         if (!check(gui.transportPhase() == TransportPhase::playback && gui.canDispatch(Action::copy)
                    && !(copyInfo.flags & ju::ApplicationCommandInfo::isDisabled)
-                   && !gui.canDispatch(Action::cut) && !gui.canDispatch(Action::remove)
+                   && gui.canDispatch(Action::cut) && gui.canDispatch(Action::remove)
                    && !gui.canDispatch(Action::copy, EditingArea::tracks) && !gui.canUseHistory(false),
-                   "B1 playback permits ordinary clip Copy only"))
+                   "B2 playback permits clip edits but protects tracks and history"))
             return false;
+        gui.selection = gui.visibleTracks().indexOf(drum);
         gui.dispatchAction(Action::copy);
         gui.setTimeSelection({ seconds(1), seconds(3) });
         const auto marker = gui.addSongMarker(seconds(2), "B1", ju::Colours::gold, 1);
         if (!check(gui.clipClipboard && gui.clipClipboard->clips.size() == 1 && marker.isValid()
                    && transport.getLoopRange().getStart() == seconds(1) && transport.isPlaying()
-                   && !gui.canDispatch(Action::paste), "B1 playback copy, marker and range execution"))
+                   && gui.canDispatch(Action::paste), "B2 playback copy, compatible paste, marker and range execution"))
             return false;
         // Exercise the Piano Roll model with the fixture's existing MIDI notes.
         auto& roll = gui.pianoRoll;
@@ -245,14 +246,30 @@
         roll.selected = { originalNotes.front().id };
         roll.gesture = PianoRoll::Gesture::box;
         gui.updateControls();
-        if (!check(!roll.editable && roll.gesture == PianoRoll::Gesture::box
-                   && gui.canDispatch(Action::copy) && !gui.canDispatch(Action::cut)
-                   && !gui.canDispatch(Action::remove), "B1 read-only note selection survives refresh"))
+        if (!check(roll.editable && roll.gesture == PianoRoll::Gesture::box
+                   && gui.canDispatch(Action::copy) && gui.canDispatch(Action::cut)
+                   && gui.canDispatch(Action::remove), "B2 editable note selection survives refresh"))
             return false;
         roll.cancelGesture();
         gui.dispatchAction(Action::copy);
         if (!check(roll.clipboard.size() == 1 && MidiNoteEditor(*pattern).notes() == originalNotes,
                    "B1 note copy leaves the sequence unchanged"))
+            return false;
+        {
+            // A command enabled at mouse-down must not join recording's transaction.
+            const auto before = gui.edit->getUndoManager().getUndoDescription();
+            const ju::ScopedValueSetter<bool> transition(gui.recordingTransition, true);
+            roll.apply(PianoRoll::Action::remove);
+            if (!check(!gui.canDispatch(Action::cut) && !gui.canDispatch(Action::remove, EditingArea::timeline)
+                       && gui.edit->getUndoManager().getUndoDescription() == before
+                       && MidiNoteEditor(*pattern).notes() == originalNotes, "B2 transition rejects stale note actions"))
+                return false;
+        }
+        gui.dispatchAction(Action::remove);
+        step();
+        if (!check(MidiNoteEditor(*pattern).notes().empty() && transport.isPlaying()
+                   && gui.edit->getUndoManager().getUndoDescription() == "Delete MIDI notes",
+                   "B2 playback deletion keeps transport running in one named transaction"))
             return false;
         gui.hidePianoRoll();
         gui.pause();

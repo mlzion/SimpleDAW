@@ -64,7 +64,7 @@
     void setInspectorCurve(bool in)
     {
         auto* clip = inspectedAudioClip();
-        if (!editingStopped() || !clip || !familyWritable(*clip) || clip->isLooping())
+        if (!canEditClips() || !clip || !familyWritable(*clip) || clip->isLooping())
             return;
         const auto id = (in ? fadeInCurve : fadeOutCurve).getSelectedId();
         if (id < 1 || id > 4)
