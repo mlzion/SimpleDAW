@@ -24,7 +24,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.34.0 | Advanced Audio Export and Z1 cleanup | Integrated via PR #68; owner accepted 34/34. [Closure](v0.34.0-CLOSURE.md). |
 | v0.34.1 | Mandatory delta audit and Z1 incremental audit | Closed; no required corrections. [Audit](audits/v0.34.1-AE1.md). |
 
-| v0.35.0 | Live Editing and Transport Restrictions | Active; A01–A03 complete; B1 owner accepted (19/19), hosted_transport exception deferred to v0.35.1; B2 next. Playback editing prioritized; normal recording live mixing only, punch protected. [Scope](acceptance/v0.35.0-live-editing.md). |
+| v0.35.0 | Live Editing and Transport Restrictions | Active; A01–A03 complete; B1 and B2 owner accepted (19/19 and 29/29); B2 automated 23/23 PASS; original B1 hosted_transport failure cause deferred to v0.35.1; B3 next. Playback editing prioritized; normal recording live mixing only, punch protected. [Scope](acceptance/v0.35.0-live-editing.md). |
 
 ## Recording scope split — owner approved 2026-12-13
 
