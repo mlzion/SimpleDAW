@@ -3463,23 +3463,53 @@ private:
             return false;
         }
         std::fprintf(stderr, "Stopping playback and starting hosted recording\n");
-        if (!gui.invokeShortcut(playStop, ju::KeyPress::spaceKey, false) || !transport.isPlaying()
-            || !gui.invokeShortcut(playStop, ju::KeyPress::spaceKey) || transport.isPlaying())
+        const auto routeFailure = [&](int line, const char* check) {
+            const auto* playback = transport.getCurrentPlaybackContext();
+            std::fprintf(stderr, "recording_integrity MainGui.inc:%d %s (%.0f Hz, %d frames) "
+                "playing=%d recording=%d stopping=%d transition=%d countIn=%d punchMode=%d punchDestinationsPresent=%d "
+                "context=%d running=%d activeDevices=%d mixerLive=%d undoActions=%d\n",
+                line, check, rate, frames, transport.isPlaying(), transport.isRecording(), transport.isRecordingStopping(),
+                gui.recordingTransition, gui.countInPending(), static_cast<bool>(routeEdit->recordingPunchInOut),
+                !gui.punchDestinations.empty(), playback != nullptr, playback && playback->isPlaying(),
+                playback ? playback->getNumActivelyRecordingDevices() : -1, gui.mixerLive(),
+                routeEdit->getUndoManager().getNumActionsInCurrentTransaction());
             return false;
+        };
+        if (!gui.invokeShortcut(playStop, ju::KeyPress::spaceKey, false))
+            return routeFailure(__LINE__, "Space release rejected");
+        if (!transport.isPlaying())
+            return routeFailure(__LINE__, "Space release stopped playback");
+        if (!gui.invokeShortcut(playStop, ju::KeyPress::spaceKey))
+            return routeFailure(__LINE__, "Space press rejected");
+        if (transport.isPlaying())
+            return routeFailure(__LINE__, "Space press did not stop playback");
         currentInput = findInput();
-        if (!currentInput || toggleInput(*currentInput, first).failed())
-            return false;
+        if (!currentInput)
+            return routeFailure(__LINE__, "hosted input missing");
+        if (toggleInput(*currentInput, first).failed())
+            return routeFailure(__LINE__, "first route restoration failed");
         transport.record(false);
-        bool bothRecording = false;
+        bool bothRecording = false, foundDevice = false;
         for (auto* current : routeEdit->getAllInputDevices())
             if (current->getInputDevice().getDeviceID() == deviceID)
             {
+                foundDevice = true;
                 const auto firstFile = current->getRecordingFile(first.itemID);
                 const auto secondFile = current->getRecordingFile(second.itemID);
-                bothRecording = transport.isRecording() && firstFile != ju::File{}
-                    && secondFile != ju::File{} && firstFile != secondFile;
+                const bool recording = transport.isRecording();
+                bothRecording = recording && firstFile != ju::File{} && secondFile != ju::File{} && firstFile != secondFile;
+                if (!bothRecording)
+                {
+                    std::fprintf(stderr, "Native probe firstAssigned=%d secondAssigned=%d distinct=%d firstExists=%d secondExists=%d\n",
+                        firstFile != ju::File{}, secondFile != ju::File{}, firstFile != secondFile,
+                        firstFile.existsAsFile(), secondFile.existsAsFile());
+                    routeFailure(__LINE__, !recording ? "native recording inactive" : firstFile == ju::File{} ? "first file missing"
+                        : secondFile == ju::File{} ? "second file missing" : "shared recording file");
+                }
                 break;
             }
+        if (!foundDevice)
+            routeFailure(__LINE__, "native recording device missing");
         transport.stop(true, false);
         if (!bothRecording)
             return false;
@@ -3517,13 +3547,26 @@ private:
             else
                 gui.play();
             const auto* context = transport.getCurrentPlaybackContext();
+            const auto startFailure = [&](int line, const char* check) {
+                std::fprintf(stderr, "Start=%.9f recordingRequested=%d punch=%d bars=%d loop=%d metronome=%d\n",
+                    start, recording, punch, bars, loop.has_value(), metronome);
+                return routeFailure(line, check);
+            };
             if ((bars || (recording && punch)) && gui.mixerLive())
-                return false;
-            if (!context || gui.countInPending() != (bars != 0))
-                return false;
-            if ((recording || bars != 0) && (gui.canNavigateTimeline() || gui.canEditMetadata()
-                || gui.canDispatch(UniversalAction::copy, EditingArea::timeline)))
-                return false;
+                return startFailure(__LINE__, "protected mixer enabled");
+            if (!context)
+                return startFailure(__LINE__, "missing playback context");
+            if (gui.countInPending() != (bars != 0))
+                return startFailure(__LINE__, "unexpected count-in state");
+            if (recording || bars != 0)
+            {
+                if (gui.canNavigateTimeline())
+                    return startFailure(__LINE__, "navigation permitted");
+                if (gui.canEditMetadata())
+                    return startFailure(__LINE__, "metadata edits permitted");
+                if (gui.canDispatch(UniversalAction::copy, EditingArea::timeline))
+                    return startFailure(__LINE__, "timeline copy permitted");
+            }
             const auto blockSeconds = params.blockSize / params.sampleRate;
             const auto tolerance = 2.0 / params.sampleRate;
             int callbacks = 0;
@@ -3534,14 +3577,19 @@ private:
             }
             const auto sync = context->getSyncPoint();
             const auto firstPosition = context->getPosition().inSeconds();
-            if (!context->isPlaying() || !sync || std::abs(firstPosition - start) > tolerance
-                || gui.editCursor.inSeconds() != start
-                || (bars && routeEdit->simpleDawTransportStart.started.load() != gui.pendingCountGeneration))
+            if (!context->isPlaying())
+                return startFailure(__LINE__, "playback did not start within 5000 callbacks");
+            if (!sync)
+                return startFailure(__LINE__, "missing sync point");
+            if (std::abs(firstPosition - start) > tolerance)
             {
-                std::fprintf(stderr, "TC1 start expected %.6f actual %.6f after %d device callbacks\n",
-                    start, firstPosition, callbacks);
-                return false;
+                std::fprintf(stderr, "First position=%.9f tolerance=%.9f callbacks=%d\n", firstPosition, tolerance, callbacks);
+                return startFailure(__LINE__, "first position mismatch");
             }
+            if (gui.editCursor.inSeconds() != start)
+                return startFailure(__LINE__, "edit cursor moved");
+            if (bars && routeEdit->simpleDawTransportStart.started.load() != gui.pendingCountGeneration)
+                return startFailure(__LINE__, "count-in generation mismatch");
             if (bars)
             {
                 const auto target = te::TimePosition::fromSeconds(start);
@@ -3551,7 +3599,7 @@ private:
                 if (callbacks != expected)
                 {
                     std::fprintf(stderr, "TC1 %d-bar countdown expected %d callbacks got %d\n", bars, expected, callbacks);
-                    return false;
+                    return startFailure(__LINE__, "count-in duration");
                 }
             }
             // Exercise the actual command paths with two armed destinations.
@@ -3565,10 +3613,25 @@ private:
                 gui.setMixerParameter(mixerTarget(first), MixerStrip::gain, -12);
                 gui.actionSelection.tracks = selected;
                 const auto gain = gui.mixerParameterValue(mixerTarget(first), MixerStrip::gain);
-                if (gui.mixerLive() == punch || first.isMuted(false) == punch || second.isMuted(false) == punch
-                    || !gain || (std::abs(*gain + 12) < 0.01) == punch
-                    || (punch && routeEdit->getUndoManager().getNumActionsInCurrentTransaction() != actions))
-                    return false;
+                const auto mixFailure = [&](int line, const char* check) {
+                    std::fprintf(stderr, "Expected live/muted=%d firstMuted=%d secondMuted=%d gainAvailable=%d "
+                        "gainDb=%.9f requestedDb=-12 undoBefore=%d undoAfter=%d\n",
+                        !punch, first.isMuted(false), second.isMuted(false), gain.has_value(), gain.value_or(0.0),
+                        actions, routeEdit->getUndoManager().getNumActionsInCurrentTransaction());
+                    return startFailure(line, check);
+                };
+                if (gui.mixerLive() == punch)
+                    return mixFailure(__LINE__, "mixer eligibility");
+                if (first.isMuted(false) == punch)
+                    return mixFailure(__LINE__, "first grouped mute");
+                if (second.isMuted(false) == punch)
+                    return mixFailure(__LINE__, "second grouped mute");
+                if (!gain)
+                    return mixFailure(__LINE__, "missing gain");
+                if ((std::abs(*gain + 12) < 0.01) == punch)
+                    return mixFailure(__LINE__, "gain eligibility at -12 dB");
+                if (punch && routeEdit->getUndoManager().getNumActionsInCurrentTransaction() != actions)
+                    return mixFailure(__LINE__, "punch Undo action count");
             }
             bool wrapped = false;
             auto last = sync->time;
@@ -3584,11 +3647,11 @@ private:
             }
             const bool expectedWrap = loop && !(recording && punch) && start < loop->getEnd().inSeconds();
             gui.serviceCountIn();
-            const bool state = !gui.countInPending() && transport.isPlaying()
-                && transport.isRecording() == recording && wrapped == expectedWrap;
-            if (!state)
-                std::fprintf(stderr, "TC1 transport state mismatch at %.3f (loop wrap %d, expected %d)\n",
-                    start, static_cast<int>(wrapped), static_cast<int>(expectedWrap));
+            // Preserve the original cleanup even when a transport assertion fails.
+            const bool state = (!gui.countInPending() || startFailure(__LINE__, "count-in still pending"))
+                && (transport.isPlaying() || startFailure(__LINE__, "transport stopped early"))
+                && (transport.isRecording() == recording || startFailure(__LINE__, "recording state mismatch"))
+                && (wrapped == expectedWrap || startFailure(__LINE__, expectedWrap ? "missing loop wrap" : "unexpected loop wrap"));
             if (recording)
             {
                 if (punch)
@@ -3596,17 +3659,20 @@ private:
                 else
                     gui.stop();
                 if (transport.isRecording())
-                    return false;
+                    return startFailure(__LINE__, "still recording after completion");
                 const auto clips = first.getClips();
                 if (clips.size() != clipCount + 1)
                 {
                     std::fprintf(stderr, "TC1 audio clip count %d, expected %d\n", clips.size(), clipCount + 1);
-                    return false;
+                    return startFailure(__LINE__, "first clip count");
                 }
                 auto* capture = dynamic_cast<te::AudioClipBase*>(clips.getLast());
-                if (!capture || capture->getFadeInType() != te::AudioFadeCurve::sCurve
-                    || capture->getFadeOutType() != te::AudioFadeCurve::sCurve)
-                    return false;
+                if (!capture)
+                    return startFailure(__LINE__, "missing audio capture");
+                if (capture->getFadeInType() != te::AudioFadeCurve::sCurve)
+                    return startFailure(__LINE__, "fade-in type");
+                if (capture->getFadeOutType() != te::AudioFadeCurve::sCurve)
+                    return startFailure(__LINE__, "fade-out type");
                 if (exerciseMix && !punch)
                 {
                     gui.setMixerSwitch(first, MixerStrip::mute, false);
@@ -3615,31 +3681,51 @@ private:
                     // The native file must contain the original input while both outputs were muted.
                     auto* wave = dynamic_cast<te::WaveAudioClip*>(capture);
                     if (!wave)
-                        return false;
+                        return startFailure(__LINE__, "expected WaveAudioClip");
                     std::unique_ptr<ju::AudioFormatReader> reader(gui.arrangement.formats.createReaderFor(wave->getOriginalFile()));
                     ju::AudioBuffer<float> samples(1, 512);
-                    if (!reader || !reader->read(&samples, 0, 512, reader->lengthInSamples / 2, true, false))
-                        return false;
+                    if (!reader)
+                    {
+                        std::fprintf(stderr, "Recording file exists=%d bytes=%lld\n", wave->getOriginalFile().existsAsFile(),
+                            static_cast<long long>(wave->getOriginalFile().getSize()));
+                        return startFailure(__LINE__, "cannot open recording");
+                    }
+                    const auto midpoint = reader->lengthInSamples / 2;
+                    if (!reader->read(&samples, 0, 512, midpoint, true, false))
+                    {
+                        std::fprintf(stderr, "Recording length=%lld readStart=%lld frames=512\n",
+                            static_cast<long long>(reader->lengthInSamples), static_cast<long long>(midpoint));
+                        return startFailure(__LINE__, "recording read failed");
+                    }
                     for (int n = 0; n < 512; ++n)
                         if (std::abs(std::abs(samples.getSample(0, n)) - 0.2f) > 0.0001f)
-                            return false;
+                        {
+                            std::fprintf(stderr, "Recording length=%lld frame=%lld windowIndex=%d expectedMagnitude=0.2 "
+                                "actual=%.9f tolerance=0.0001\n", static_cast<long long>(reader->lengthInSamples),
+                                static_cast<long long>(midpoint + n), n, samples.getSample(0, n));
+                            return startFailure(__LINE__, "source sample mismatch");
+                        }
                 }
                 const auto recorded = capture->getPosition().time;
                 const auto edge = std::min(0.005, recorded.getLength().inSeconds() / 2);
-                if (std::abs(capture->getFadeIn().inSeconds() - edge) > 1e-8
-                    || std::abs(capture->getFadeOut().inSeconds() - edge) > 1e-8)
-                    return false;
+                if (std::abs(capture->getFadeIn().inSeconds() - edge) > 1e-8)
+                    return startFailure(__LINE__, "fade-in duration");
+                if (std::abs(capture->getFadeOut().inSeconds() - edge) > 1e-8)
+                    return startFailure(__LINE__, "fade-out duration");
                 const double expectedStart = punch ? loop->getStart().inSeconds() : start;
-                if (std::abs(recorded.getStart().inSeconds() - expectedStart) > blockSeconds
-                    || (punch && std::abs((recorded.getEnd() - loop->getEnd()).inSeconds()) > blockSeconds))
+                if (std::abs(recorded.getStart().inSeconds() - expectedStart) > blockSeconds)
                 {
-                    std::fprintf(stderr, "TC1 unexpected audio capture %.6f–%.6f at %.6f\n",
-                        recorded.getStart().inSeconds(), recorded.getEnd().inSeconds(), expectedStart);
-                    return false;
+                    std::fprintf(stderr, "Capture start=%.9f expected=%.9f\n", recorded.getStart().inSeconds(), expectedStart);
+                    return startFailure(__LINE__, "capture start");
+                }
+                if (punch && std::abs((recorded.getEnd() - loop->getEnd()).inSeconds()) > blockSeconds)
+                {
+                    std::fprintf(stderr, "Capture end=%.9f expected=%.9f\n", recorded.getEnd().inSeconds(), loop->getEnd().inSeconds());
+                    return startFailure(__LINE__, "punch end");
                 }
                 clips.getLast()->removeFromParent();
                 if (second.getClips().size() != 1)
-                    return false;
+                    return startFailure(__LINE__, "second clip count");
                 second.getClips().getLast()->removeFromParent();
             }
             else
@@ -3670,7 +3756,7 @@ private:
             const auto fail = [&](int line) {
                 std::fprintf(stderr, "B4 Punch failure at %d, %.0f Hz, cursor %.3f, window %.3f-%.3f\n",
                              line, rate, cursor, in, out);
-                return false;
+                return routeFailure(line, "indexed punch");
             };
             auto* route = findInput();
             auto* device = route ? dynamic_cast<te::WaveInputDevice*>(&route->getInputDevice()) : nullptr;
@@ -3702,7 +3788,11 @@ private:
             else
                 gui.record();
             if (cursor >= in)
-                return !transport.isRecording() && first.getClips().size() == before;
+            {
+                if (transport.isRecording())
+                    return routeFailure(__LINE__, "punch started at or beyond punch-in");
+                return first.getClips().size() == before || routeFailure(__LINE__, "rejected punch changed clip count");
+            }
             const auto* context = transport.getCurrentPlaybackContext();
             if (!context || !transport.isRecording())
                 return fail(__LINE__);
@@ -3858,12 +3948,30 @@ private:
                 gui.record();
                 for (int pass = 1; pass <= 2; ++pass)
                 {
-                    if (!transport.isRecording() || !gui.countInPending() || transport.looping.get()
-                        || gui.editCursor.inSeconds() != 0.1 || wave->isMuted() == split)
-                        return fail(__LINE__);
-                    if (gui.transportPhase() != TransportPhase::punch || gui.mixerLive() || gui.canEditMetadata()
-                        || gui.canNavigateTimeline() || gui.editingStopped() || gui.canEditClips() || gui.canSelectTake())
-                        return fail(__LINE__);
+                    if (!transport.isRecording())
+                        return routeFailure(__LINE__, "repeat inactive");
+                    if (!gui.countInPending())
+                        return routeFailure(__LINE__, "repeat count-in missing");
+                    if (transport.looping.get())
+                        return routeFailure(__LINE__, "repeat loop enabled");
+                    if (gui.editCursor.inSeconds() != 0.1)
+                        return routeFailure(__LINE__, "repeat cursor");
+                    if (wave->isMuted() == split)
+                        return routeFailure(__LINE__, "repeat mute");
+                    if (gui.transportPhase() != TransportPhase::punch)
+                        return routeFailure(__LINE__, "repeat phase");
+                    if (gui.mixerLive())
+                        return routeFailure(__LINE__, "repeat mixer live");
+                    if (gui.canEditMetadata())
+                        return routeFailure(__LINE__, "repeat metadata");
+                    if (gui.canNavigateTimeline())
+                        return routeFailure(__LINE__, "repeat navigation");
+                    if (gui.editingStopped())
+                        return routeFailure(__LINE__, "repeat editing stopped");
+                    if (gui.canEditClips())
+                        return routeFailure(__LINE__, "repeat clip edit");
+                    if (gui.canSelectTake())
+                        return routeFailure(__LINE__, "repeat take selection");
                     auto changed = gui.punchDestinations;
                     ++changed.at(first.itemID).inputs;
                     if (gui.prepareNextPass(changed, gui.punchWindow)
@@ -4000,12 +4108,15 @@ private:
         transport.looping = true;
         gui.record();
         const auto* loopContext = transport.getCurrentPlaybackContext();
-        if (!loopContext || !transport.isRecording())
-            return false;
+        if (!loopContext)
+            return routeFailure(__LINE__, "loop context missing");
+        if (!transport.isRecording())
+            return routeFailure(__LINE__, "loop recording inactive");
         for (int n = 0; n < static_cast<int>(2.4 * rate / frames); ++n)
             processBlock();
-        const bool loopRecorded = transport.isRecording() && loopContext->getPosition().inSeconds() < 0.6
-            && loopContext->getUnloopedPosition().inSeconds() > 2.4;
+        const bool loopRecorded = (transport.isRecording() || routeFailure(__LINE__, "loop recording stopped"))
+            && (loopContext->getPosition().inSeconds() < 0.6 || routeFailure(__LINE__, "loop did not wrap"))
+            && (loopContext->getUnloopedPosition().inSeconds() > 2.4 || routeFailure(__LINE__, "loop clock did not advance"));
         transport.stop(true, false);
         transport.looping = false;
         if (!loopRecorded)
@@ -4018,8 +4129,12 @@ private:
             const auto* device = dynamic_cast<const te::MidiInputDevice*>(&instance->getInputDevice());
             return device && te::HostedAudioDeviceInterface::isHostedMidiInputDevice(*device);
         });
-        if (!midiTrack || midiRoute == inputsForMidi.end() || toggleInput(**midiRoute, *midiTrack).failed())
-            return false;
+        if (!midiTrack)
+            return routeFailure(__LINE__, "MIDI track missing");
+        if (midiRoute == inputsForMidi.end())
+            return routeFailure(__LINE__, "hosted MIDI input missing");
+        if (toggleInput(**midiRoute, *midiTrack).failed())
+            return routeFailure(__LINE__, "MIDI input assignment failed");
 
         const auto sendNote = [&](int pitch, bool on) {
             block.clear();
@@ -4033,20 +4148,27 @@ private:
         gui.settings.setValue("countInBars", 1);
         gui.record();
         if (!gui.countInPending())
-            return false;
+            return routeFailure(__LINE__, "MIDI count-in missing");
         sendNote(65, true);
         sendNote(65, false);
         const auto* midiContext = transport.getCurrentPlaybackContext();
         for (int n = 0; midiContext && !midiContext->isPlaying() && n < 5000; ++n)
             processBlock();
-        if (!midiContext || !midiContext->isPlaying())
-            return false;
+        if (!midiContext)
+            return routeFailure(__LINE__, "MIDI context missing");
+        if (!midiContext->isPlaying())
+            return routeFailure(__LINE__, "MIDI context stopped");
         gui.serviceCountIn();
         sendNote(60, true);
         gui.setMixerParameter(mixerTarget(*midiTrack), MixerStrip::balance, 25);
         const auto livePan = gui.mixerParameterValue(mixerTarget(*midiTrack), MixerStrip::balance);
-        if (!livePan || std::abs(*livePan - 25) > 0.01)
-            return false;
+        if (!livePan)
+            return routeFailure(__LINE__, "MIDI pan unavailable");
+        if (std::abs(*livePan - 25) > 0.01)
+        {
+            std::fprintf(stderr, "MIDI pan=%.9f expected=25 tolerance=0.01\n", *livePan);
+            return routeFailure(__LINE__, "MIDI pan mismatch");
+        }
         for (int n = 0; n < 8; ++n)
             processBlock();
         sendNote(60, false);
@@ -4054,19 +4176,27 @@ private:
         gui.serviceCountIn();
         gui.stop();
         const auto* recordedMidi = dynamic_cast<const te::MidiClip*>(midiTrack->getClips().getLast());
-        if (!recordedMidi || std::abs(recordedMidi->getPosition().time.getStart().inSeconds() - 0.8) > params.blockSize / params.sampleRate)
-            return false;
+        if (!recordedMidi)
+            return routeFailure(__LINE__, "recorded MIDI clip missing");
+        if (std::abs(recordedMidi->getPosition().time.getStart().inSeconds() - 0.8) > params.blockSize / params.sampleRate)
+            return routeFailure(__LINE__, "MIDI clip start");
         const auto& notes = recordedMidi->getSequence().getNotes();
-        if (notes.size() != 1 || notes[0]->getNoteNumber() != 60)
-            return false;
+        if (notes.size() != 1)
+            return routeFailure(__LINE__, "recorded MIDI note count");
+        if (notes[0]->getNoteNumber() != 60)
+            return routeFailure(__LINE__, "expected MIDI note 60");
 
         gui.record();
         if (!gui.countInPending())
-            return false;
+            return routeFailure(__LINE__, "MIDI count-in missing");
         gui.stop();
         processBlock();
-        if (gui.countInPending() || transport.isPlaying() || transport.isRecording())
-            return false;
+        if (gui.countInPending())
+            return routeFailure(__LINE__, "cancel left count-in pending");
+        if (transport.isPlaying())
+            return routeFailure(__LINE__, "cancel left playback active");
+        if (transport.isRecording())
+            return routeFailure(__LINE__, "cancel left recording active");
 
         // Same transport, different recording ranges. MIDI must still filter
         // both outside notes while audio keeps both handles.
@@ -4077,8 +4207,10 @@ private:
         gui.seek(2.1, false);
         gui.record();
         const auto* mixed = transport.getCurrentPlaybackContext();
-        if (!mixed || !transport.isRecording())
-            return false;
+        if (!mixed)
+            return routeFailure(__LINE__, "mixed context missing");
+        if (!transport.isRecording())
+            return routeFailure(__LINE__, "mixed recording inactive");
         const auto advance = [&](double target) {
             for (int n = 0; n < 2000 && mixed->getPosition().inSeconds() < target; ++n)
                 processBlock();
@@ -4095,11 +4227,18 @@ private:
         gui.stop();
         auto* audio = dynamic_cast<te::WaveAudioClip*>(first.getClips().getLast());
         auto* punched = dynamic_cast<te::MidiClip*>(midiTrack->getClips().getLast());
-        if (!audio || !punched || std::abs(sourceStart(*audio) - 0.5) > 1.0e-8
-            || std::abs(audio->getSourceLength().inSeconds() - 1.6) > 1.0e-8)
-            return false;
+        if (!audio)
+            return routeFailure(__LINE__, "mixed audio missing");
+        if (!punched)
+            return routeFailure(__LINE__, "mixed MIDI missing");
+        if (std::abs(sourceStart(*audio) - 0.5) > 1.0e-8)
+            return routeFailure(__LINE__, "mixed audio source start");
+        if (std::abs(audio->getSourceLength().inSeconds() - 1.6) > 1.0e-8)
+            return routeFailure(__LINE__, "mixed audio source length");
         const auto& punchedNotes = punched->getSequence().getNotes();
-        return punchedNotes.size() == 1 && punchedNotes[0]->getNoteNumber() == 71;
+        if (punchedNotes.size() != 1)
+            return routeFailure(__LINE__, "punched MIDI note count");
+        return punchedNotes[0]->getNoteNumber() == 71 || routeFailure(__LINE__, "expected punched MIDI note 71");
     }
 
     ju::TextButton& button(std::vector<ju::Component*>& row, const ju::String& label,
