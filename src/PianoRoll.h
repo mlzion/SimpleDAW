@@ -261,6 +261,7 @@ public:
                 &name, &close, &mode, &snap, &quantize, &velocity, &horizontal, &vertical })
             addAndMakeVisible(*child);
         close.setTitle("Close Piano Roll");
+        close.setTooltip("Close Piano Roll");
         close.onClick = [this] { if (onClose) onClose(); };
         name.setMinimumHorizontalScale(0.75f);
         mode.setClickingTogglesState(true);
@@ -591,7 +592,7 @@ private:
     {
         auto area = getLocalBounds();
         auto header = area.removeFromTop(32);
-        close.setBounds(header.removeFromRight(32).reduced(4));
+        close.setBounds(header.removeFromRight(40).reduced(4, 3));
         header = header.reduced(5, 3);
         for (auto [control, width] : std::array<std::pair<ju::Component*, int>, 4> {{
                  { &mode, 64 }, { &snap, 104 }, { &quantize, 82 }, { &velocity, 86 } }})
@@ -1178,7 +1179,7 @@ private:
     std::vector<ju::ValueTree> selected;
     std::vector<GridNote> originals, preview, clipboard;
     ju::Label name;
-    ju::TextButton close { "×" }, mode { "DRAW" }, quantize { "QUANTIZE" };
+    ju::TextButton close { "X" }, mode { "DRAW" }, quantize { "QUANTIZE" };
     ju::ComboBox snap;
     ju::Slider velocity;
     EditorScrollBar horizontal { false }, vertical { true };

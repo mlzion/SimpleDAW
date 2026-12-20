@@ -414,7 +414,7 @@ private:
     {
         ju::FileSearchPath extra(settings.getValue("extraVST3"));
         ju::PopupMenu menu;
-        menu.addItem(1, "Add VST3 folder…");
+        menu.addItem(1, "Add VST3 folder");
         for (int i = 0; i < extra.getNumPaths(); ++i)
             menu.addItem(i + 2, "Remove " + extra[i].getFullPathName());
         const auto result = menu.show();
@@ -512,7 +512,7 @@ private:
     ju::ComboBox format, category;
     ju::ToggleButton favourites { "Favorites" }, hidden { "Show Hidden" };
     ju::TextButton close { "Close" }, apply, star, hide, assign { "Set category" },
-                   scan { "Scan Plugins" }, paths { "Paths…" };
+                   scan { "Scan Plugins" }, paths { "Paths" };
     ju::ListBox rows;
 };
 }

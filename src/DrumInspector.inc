@@ -1,41 +1,24 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    void setDrumSend(te::AudioTrack& master, audioRouting::Bus bus, const ju::String& name)
+    void editDrumLanes(bool toggleCollapse)
     {
-        const auto send = audioRouting::sendLevel(master, bus);
-        if (!send)
+        auto* track = actionTrack();
+        if (!track || !editingStopped())
             return;
-        ju::AlertWindow dialog(name + " send", "Enter a level from -100 dB (off) to +6 dB.",
-                               ju::MessageBoxIconType::NoIcon);
-        dialog.addTextEditor("gain", ju::String(*send, 1));
-        dialog.addButton("Apply", 1);
-        dialog.addButton("Cancel", 0, ju::KeyPress(ju::KeyPress::escapeKey));
-        if (dialog.runModalLoop() != 1)
-            return;
-        const auto text = dialog.getTextEditorContents("gain").trim();
-        if (text.isEmpty() || !text.containsOnly("-+.0123456789")
-            || !std::isfinite(text.getFloatValue()) || text.getFloatValue() < -100.0f || text.getFloatValue() > 6.0f)
-            return report("Enter a send level from -100 to +6 dB");
-        edit->getUndoManager().beginNewTransaction("Set " + name + " send");
-        setMixerParameter(mixerTarget(master), bus == audioRouting::Bus::fx1 ? MixerStrip::fx1Send : MixerStrip::fx2Send,
-                          text.getFloatValue());
-    }
-
-    void showDrumMasterControls(te::AudioTrack& master)
-    {
-        const auto collapsed = static_cast<bool>(master.state[drumMaster::collapsedProperty]);
-        ju::PopupMenu menu;
-        menu.addItem(1, "Add lane", drumMaster::lanes(master).size() < drumMaster::maxLanes);
-        menu.addItem(2, collapsed ? "Show lanes" : "Collapse lanes");
-        menu.addItem(3, "FX1 send");
-        menu.addItem(4, "FX2 send");
-        const auto choice = menu.show();
-        if (!choice || !editingStopped())
-            return;
-        auto& undo = edit->getUndoManager();
-        if (choice == 1)
+        if (!drumMaster::isMaster(*track))
         {
+            if (!toggleCollapse)
+                if (auto* sampler = drumMaster::sampler(*track))
+                    showDrumLaneControls(*track, *sampler);
+            return;
+        }
+        auto& master = *track;
+        auto& undo = edit->getUndoManager();
+        if (!toggleCollapse)
+        {
+            if (drumMaster::lanes(master).size() >= drumMaster::maxLanes)
+                return;
             undo.beginNewTransaction("Add drum lane");
             if (auto* lane = drumMaster::addLane(master, "Drum " + ju::String(drumMaster::lanes(master).size() + 1), -1))
             {
@@ -45,16 +28,15 @@
                 edit->restartPlayback();
             }
         }
-        else if (choice == 2)
+        else
         {
+            const bool collapsed = static_cast<bool>(master.state[drumMaster::collapsedProperty]);
             undo.beginNewTransaction(collapsed ? "Show drum lanes" : "Collapse drum lanes");
             master.state.setProperty(drumMaster::collapsedProperty, !collapsed, &undo);
             edit->markAsChanged();
             selection = visibleTracks().indexOf(&master);
             revealTrack(selection);
         }
-        else if (choice == 3 || choice == 4)
-            setDrumSend(master, choice == 3 ? audioRouting::Bus::fx1 : audioRouting::Bus::fx2, choice == 3 ? "FX1" : "FX2");
         updateControls();
     }
 
@@ -213,15 +195,4 @@
             lane.setProperty(sampleProperty, reference, &history);
         }
         updateControls();
-    }
-
-    void showDrumLanes()
-    {
-        auto* track = actionTrack();
-        if (!track || !editingStopped())
-            return;
-        if (drumMaster::isMaster(*track))
-            showDrumMasterControls(*track);
-        else if (auto* sampler = drumMaster::sampler(*track))
-            showDrumLaneControls(*track, *sampler);
     }

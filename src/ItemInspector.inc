@@ -242,9 +242,62 @@
         };
     }
 
+    int itemInspectorHeight() const
+    {
+        if (!takeCount.isVisible())
+            return 536;
+        // Insets, shared identity and lock, count, selector and three take actions.
+        return 16 + 36 + 34 + 32 + 4 * 36 + (muteTake.isVisible() ? 36 : 0) + (mergeTakes.isVisible() ? 36 : 0);
+    }
+
+    void layoutItemInspector(ju::Rectangle<int> controls)
+    {
+        if (takeCount.isVisible())
+        {
+            itemLock.setBounds(controls.removeFromTop(34).reduced(2));
+            takeCount.setBounds(controls.removeFromTop(32));
+            layoutRow({ &activeTakeLabel, &activeTake }, controls.removeFromTop(36));
+            if (muteTake.isVisible())
+                layoutRow({ &muteTake, &soloTake }, controls.removeFromTop(36));
+            if (mergeTakes.isVisible())
+                mergeTakes.setBounds(controls.removeFromTop(36).reduced(2));
+            keepTake.setBounds(controls.removeFromTop(36).reduced(2));
+            explodeTakes.setBounds(controls.removeFromTop(36).reduced(2));
+            deleteTake.setBounds(controls.removeFromTop(36).reduced(2));
+            return;
+        }
+
+        layoutRow({ &clipMute, &itemLock }, controls.removeFromTop(34));
+        auto midiControls = controls;
+        inspectorVelocity.setBounds(midiControls.removeFromTop(36));
+        inspectorTranspose.setBounds(midiControls.removeFromTop(36));
+        auto layoutAudioSlider = [&controls](ju::Label& label, ju::Slider& slider) {
+            auto row = controls.removeFromTop(36);
+            label.setBounds(row.removeFromLeft(65));
+            slider.setBounds(row);
+        };
+        layoutAudioSlider(clipGainLabel, inspectorGain);
+        layoutAudioSlider(fadeInLabel, inspectorFadeIn);
+        layoutRow({ &inCurveLabel, &fadeInCurve }, controls.removeFromTop(36));
+        layoutAudioSlider(fadeOutLabel, inspectorFadeOut);
+        layoutRow({ &outCurveLabel, &fadeOutCurve }, controls.removeFromTop(36));
+        layoutRow({ &clipLoop, &inspectorLoopCount, &explodeLoop }, controls.removeFromTop(36), { 4, 2, 4 });
+        layoutAudioSlider(pitchLabel, itemPitch);
+        layoutAudioSlider(stretchLabel, itemStretch);
+        layoutAudioSlider(slipLabel, itemSlip);
+        layoutRow({ &itemReverse, &itemPolarity }, controls.removeFromTop(36));
+        itemNormalize.setBounds(controls.removeFromTop(36).reduced(2));
+    }
+
     void syncItemInspector(te::Clip* clip, bool writable)
     {
+        const auto oldHeight = itemInspectorHeight();
         syncTakes(clip);
+        if (!panels.mixerOpen && inspectorContext == EditingArea::timeline && itemInspectorHeight() != oldHeight)
+        {
+            resized();
+            inspectorViewport.setViewPosition(0, 0);
+        }
         itemLock.setVisible(clip != nullptr);
         itemLock.setEnabled(clip && editingStopped());
         itemLock.setToggleState(clip && clipLock::locked(*clip), ju::dontSendNotification);

@@ -461,24 +461,40 @@ public:
         auto& zoomOut = button(navigation, "ZOOM OUT", [this] { navigateZoom(0.8); }, 0xff193c57);
         zoomOut.setTooltip("Zoom out in the active workspace");
         configureNavigation(zoomOut);
-        const auto arrow = [&](int symbol, const char* hint, std::function<void()> action) {
-            auto& control = button(navigation, ju::String::charToString(symbol), std::move(action), 0xff193c57);
+        const auto arrow = [&](int dx, int dy, bool page, const char* hint, std::function<void()> action) {
+            auto& control = *navigationArrows.add(new ju::DrawableButton(hint, ju::DrawableButton::ImageOnButtonBackground));
+            ju::Path shape;
+            for (int i = 0; i < (page ? 2 : 1); ++i)
+            {
+                const float x = 12.0f * i;
+                shape.addTriangle(x, 0.0f, x + 10.0f, 7.0f, x, 14.0f);
+            }
+            shape.applyTransform(ju::AffineTransform::rotation(std::atan2(float(dy), float(dx))));
+            ju::DrawablePath icon;
+            icon.setPath(shape);
+            icon.setFill(ju::FillType(ju::Colours::white));
+            control.setImages(&icon);
+            control.setColour(ju::TextButton::buttonColourId, ju::Colour(0xff193c57));
             control.setTooltip(hint);
             control.setTitle(hint);
+            control.onClick = std::move(action);
             configureNavigation(control);
+            addAndMakeVisible(control);
+            navigation.push_back(&control);
         };
-        arrow(0x21d0, "Scroll left one page", [this] { navigateTime(-1, true); });
-        arrow(0x2190, "Scroll left one bar", [this] { navigateTime(-1, false); });
-        arrow(0x2191, "Scroll up one row", [this] { navigateRows(-1); });
-        arrow(0x2193, "Scroll down one row", [this] { navigateRows(1); });
-        arrow(0x2192, "Scroll right one bar", [this] { navigateTime(1, false); });
-        arrow(0x21d2, "Scroll right one page", [this] { navigateTime(1, true); });
+        arrow(-1, 0, true, "Scroll left one page", [this] { navigateTime(-1, true); });
+        arrow(-1, 0, false, "Scroll left one bar", [this] { navigateTime(-1, false); });
+        arrow(0, -1, false, "Scroll up one row", [this] { navigateRows(-1); });
+        arrow(0, 1, false, "Scroll down one row", [this] { navigateRows(1); });
+        arrow(1, 0, false, "Scroll right one bar", [this] { navigateTime(1, false); });
+        arrow(1, 0, true, "Scroll right one page", [this] { navigateTime(1, true); });
         auto& zoomIn = button(navigation, "ZOOM IN", [this] { navigateZoom(1.25); }, 0xff193c57);
         zoomIn.setTooltip("Zoom into the active workspace");
         configureNavigation(zoomIn);
-        drumKitButton = std::make_unique<ju::TextButton>("DRUM LANES");
-        inspectorControls.addChildComponent(*drumKitButton);
-        drumKitButton->onClick = [this] { showDrumLanes(); };
+        inspectorControls.addChildComponent(drumKitButton);
+        inspectorControls.addChildComponent(drumCollapse);
+        drumKitButton.onClick = [this] { editDrumLanes(false); };
+        drumCollapse.onClick = [this] { editDrumLanes(true); };
         inspectorControls.addChildComponent(instrumentLabel);
         inspectorControls.addChildComponent(instrumentChoice);
         inspectorControls.addChildComponent(instrumentEdit);
@@ -989,7 +1005,7 @@ public:
             const int trackContentHeight = 584 + mainControlsHeight + (showTrackSends ? 3 * sendRowHeight : 0);
             inspectorControls.setSize(std::max(0, inspectorViewport.getWidth() - inspectorViewport.getScrollBarThickness()),
                                       panels.mixerOpen ? 456 + mainControlsHeight
-                                          : inspectorContext == EditingArea::tracks ? trackContentHeight : 536);
+                                          : inspectorContext == EditingArea::tracks ? trackContentHeight : itemInspectorHeight());
             auto controls = inspectorControls.getLocalBounds().reduced(8);
             auto trackControls = controls;
             if (panels.mixerOpen)
@@ -1010,7 +1026,10 @@ public:
                 if (instrumentChoice.isVisible())
                     trackInputButtons[2]->setBounds(inputRow.removeFromRight(116).reduced(2));
                 trackInputButtons[0]->setBounds(inputRow.reduced(2));
-                drumKitButton->setBounds(trackInputButtons[0]->getBounds());
+                if (drumCollapse.isVisible())
+                    layoutRow({ &drumKitButton, &drumCollapse }, inputRow);
+                else
+                    drumKitButton.setBounds(trackInputButtons[0]->getBounds());
                 if (instrumentChoice.isVisible())
                 {
                     instrumentLabel.setBounds(trackControls.removeFromTop(20).reduced(2, 0));
@@ -1036,33 +1055,7 @@ public:
             inspectorEffects.setBounds(trackControls.removeFromTop(186).reduced(2));
             layoutRow({ effectButtons[0], effectButtons[1] }, trackControls.removeFromTop(36));
             layoutRow(inspectorButtons, trackControls.removeFromTop(36));
-            auto takeControls = controls.withTrimmedTop(34);
-            takeCount.setBounds(takeControls.removeFromTop(32));
-            layoutRow({ &activeTakeLabel, &activeTake }, takeControls.removeFromTop(36));
-            deleteTake.setBounds(takeControls.removeFromTop(36).reduced(2));
-            keepTake.setBounds(takeControls.removeFromTop(36).reduced(2));
-            explodeTakes.setBounds(takeControls.removeFromTop(36).reduced(2));
-            layoutRow({ &muteTake, &soloTake, &mergeTakes }, takeControls.removeFromTop(36));
-            layoutRow({ &clipMute, &itemLock }, controls.removeFromTop(34));
-            auto midiControls = controls;
-            inspectorVelocity.setBounds(midiControls.removeFromTop(36));
-            inspectorTranspose.setBounds(midiControls.removeFromTop(36));
-            auto layoutAudioSlider = [&controls](ju::Label& label, ju::Slider& slider) {
-                auto row = controls.removeFromTop(36);
-                label.setBounds(row.removeFromLeft(65));
-                slider.setBounds(row);
-            };
-            layoutAudioSlider(clipGainLabel, inspectorGain);
-            layoutAudioSlider(fadeInLabel, inspectorFadeIn);
-            layoutRow({ &inCurveLabel, &fadeInCurve }, controls.removeFromTop(36));
-            layoutAudioSlider(fadeOutLabel, inspectorFadeOut);
-            layoutRow({ &outCurveLabel, &fadeOutCurve }, controls.removeFromTop(36));
-            layoutRow({ &clipLoop, &inspectorLoopCount, &explodeLoop }, controls.removeFromTop(36), { 4, 2, 4 });
-            layoutAudioSlider(pitchLabel, itemPitch);
-            layoutAudioSlider(stretchLabel, itemStretch);
-            layoutAudioSlider(slipLabel, itemSlip);
-            layoutRow({ &itemReverse, &itemPolarity }, controls.removeFromTop(36));
-            itemNormalize.setBounds(controls.removeFromTop(36).reduced(2));
+            layoutItemInspector(controls);
         }
 
         if (panels.mixerOpen)
@@ -4236,8 +4229,21 @@ private:
                 addRecentProjects(menu);
                 break;
             case 1:
-                add({ undo, redo, locateFile });
+                add({ undo, redo });
+                for (const auto& slot : actionButtons)
+                {
+                    const auto action = slot.action;
+                    if (action == UniversalAction::cut || action == UniversalAction::duplicate || action == UniversalAction::split)
+                        menu.addSeparator();
+                    // Follow the toolbar label, including Clone/Unclone. Only
+                    // the toolbar offers a warning for incompatible placement.
+                    const auto label = slot.button->getButtonText();
+                    menu.addItem(label.substring(0, 1) + label.substring(1).toLowerCase(),
+                                 canDispatch(action), false, [this, action] { dispatchAction(action); });
+                }
+                menu.addSeparator();
                 menu.addItem("Explode Clip Loops", explodableLoop() != nullptr, false, [this] { explodeClipLoops(); });
+                add({ locateFile });
                 break;
             case 2:
             {
@@ -4254,13 +4260,13 @@ private:
             case 3:
             {
                 add({ devices, monitoringReport });
-                menu.addItem("Diagnostic Recorder…", [this] { showDiagnostics(); });
+                menu.addItem("Diagnostic Recorder", [this] { showDiagnostics(); });
                 addVmiPortMenu(menu, true);
                 addVmiPortMenu(menu, false);
-                menu.addItem("Audio Clip Fades…", [this] { showClipFadeSettings(); });
-                menu.addItem("Metronome & Count-in…", [this] { showMetronomeSettings(); });
-                menu.addItem("Manage Plugins…", [this] { openBrowser(pluginBrowser::Mode::management); });
-                menu.addItem("SimpleDAW Resource Root…", [this] { chooseResourceRoot(); });
+                menu.addItem("Audio Clip Fades", [this] { showClipFadeSettings(); });
+                menu.addItem("Metronome & Count-in", [this] { showMetronomeSettings(); });
+                menu.addItem("Manage Plugins", [this] { openBrowser(pluginBrowser::Mode::management); });
+                menu.addItem("SimpleDAW Resource Root", [this] { chooseResourceRoot(); });
                 menu.addItem("Refresh Drum Library", [this] { if (ensureResourceDirectories()) refreshDrumLibrary(); });
                 auto* master = edit ? drumMaster::find(*edit) : nullptr;
                 menu.addItem(enableDrumMasterMenuItem, "Enable Drum Master", master && editingStopped(),
@@ -10536,10 +10542,17 @@ private:
             static_cast<ju::Button*>(trackInspectorToggles[1])->setToggleState(inspectorTrack->isSolo(false), ju::dontSendNotification);
         }
         const bool isDrum = inspectorTrack && drumMaster::isDrum(*inspectorTrack);
-        drumKitButton->setVisible(isDrum);
-        if (isDrum)
-            drumKitButton->setButtonText(drumMaster::isLane(*inspectorTrack) ? "DRUM SAMPLE" : "DRUM LANES");
-        drumKitButton->setEnabled(canEditInspector);
+        const bool drumMasterSelected = isDrum && drumMaster::isMaster(*inspectorTrack);
+        const bool laneLayoutChanged = drumCollapse.isVisible() != drumMasterSelected;
+        drumKitButton.setVisible(isDrum);
+        drumKitButton.setButtonText(drumMasterSelected ? "ADD LANE" : "DRUM SAMPLE");
+        drumKitButton.setEnabled(canEditInspector && (!drumMasterSelected
+            || drumMaster::lanes(*inspectorTrack).size() < drumMaster::maxLanes));
+        drumCollapse.setVisible(drumMasterSelected);
+        drumCollapse.setEnabled(canEditInspector);
+        if (drumMasterSelected)
+            drumCollapse.setButtonText(static_cast<bool>(inspectorTrack->state[drumMaster::collapsedProperty])
+                                       ? "EXPAND" : "COLLAPSE");
         const bool hasInstrumentSection = inspectorTrack && !isDrum && trackType(*inspectorTrack) == TrackType::midi;
         const bool instrumentLayoutChanged = instrumentChoice.isVisible() != hasInstrumentSection;
         instrumentLabel.setVisible(hasInstrumentSection);
@@ -10560,7 +10573,7 @@ private:
             instrumentEdit.setTooltip(kind == InstrumentKind::fourOsc
                 ? "The dedicated Four Oscillator editor is planned" : "Open instrument editor");
         }
-        if (instrumentLayoutChanged)
+        if (instrumentLayoutChanged || laneLayoutChanged)
             resized();
         for (auto* control : trackInputButtons)
         {
@@ -10962,7 +10975,7 @@ private:
     LevelMeter inspectorMeter { "Track peak", false, 2 };
     te::EditItemID inspectorMeterTrack;
     ju::Label inspectorName, inspectorLoopCount;
-    std::unique_ptr<ju::TextButton> drumKitButton;
+    ju::TextButton drumKitButton { "ADD LANE" }, drumCollapse { "COLLAPSE" };
     ju::Label instrumentLabel { {}, "Instrument" };
     ju::TextButton instrumentChoice;
     ju::TextButton instrumentEdit { "Edit" };
@@ -11018,6 +11031,7 @@ private:
     ju::ComboBox signature;
     std::array<ju::TextButton, timelineSnapOrder.size()> snapButtons;
     ju::OwnedArray<ju::TextButton> buttons;
+    ju::OwnedArray<ju::DrawableButton> navigationArrows;
     ju::TextButton *playButton = nullptr, *pauseButton = nullptr, *loopButton = nullptr, *recordMode = nullptr,
         *clickButton = nullptr, *countButton = nullptr, *heightButton = nullptr, *inspectorButton = nullptr, *recordButton = nullptr;
     ju::TextButton *undoButton = nullptr, *redoButton = nullptr, *mixerButton = nullptr;
