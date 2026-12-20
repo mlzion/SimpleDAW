@@ -21,7 +21,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.33.1 | Mandatory delta audit | Closed; [audit](audits/v0.33.1-stabilization.md). |
 | v0.33.2 | Stabilization and Streamlining | Integrated via PR #67; 23/23 automated, owner accepted; formal publication deferred. [Closure](acceptance/v0.33.2-stabilization.md). |
 
-| v0.34.0 | Advanced Audio Export and Z1 cleanup | Owner accepted 34/34; ready for authorized integration. [Closure](v0.34.0-CLOSURE.md). |
+| v0.34.0 | Advanced Audio Export and Z1 cleanup | Integrated via PR #68; owner accepted 34/34. [Closure](v0.34.0-CLOSURE.md). |
 | v0.34.1 | Mandatory delta audit and Z1 incremental audit | Closed; no required corrections. [Audit](audits/v0.34.1-AE1.md). |
 
 ## Recording scope split — owner approved 2026-12-13
