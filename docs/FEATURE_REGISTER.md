@@ -74,3 +74,7 @@ Approval refers to design authority. Acceptance applies to the cited version, pl
 | F33 | Arbitrary history-position selection deferred in WF4. The accepted Undo/Redo list is read-only. Any navigation expansion requires owner scope and transaction rules. |
 | F34 | Original audio/MIDI asset portability and import refinements. Reconcile project creation metadata, missing-media folder search, sample rate and supported-format error handling, and MIDI controller/program retention against current managed folders and F17/F26. |
 | F35 | Device disconnection and setup. Approved design expects safe transport stop, preservation of recordings and device reselection. Qualify the behavior alongside startup/reconnect and hardware testing (T03/T04/T06). |
+
+## v0.33.2 accepted stabilization baseline
+
+Existing feature acceptance remains scoped to its original evidence. Stabilization C01–C08-R1 complete, including shared plugin transactions, history/graph lifecycle, refresh reductions, framework patch review and consolidated verification. 23/23 automated and 6/6 owner L3 checks passed; final version-only build qualification pending. VST3 hosting accepted through B3-A02-R1; unfinished external hosting scope is not accepted. [Closure](acceptance/v0.33.2-stabilization.md).
