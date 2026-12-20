@@ -24,12 +24,14 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.34.0 | Advanced Audio Export and Z1 cleanup | Integrated via PR #68; owner accepted 34/34. [Closure](v0.34.0-CLOSURE.md). |
 | v0.34.1 | Mandatory delta audit and Z1 incremental audit | Closed; no required corrections. [Audit](audits/v0.34.1-AE1.md). |
 
+| v0.35.0 | Live Editing and Transport Restrictions | Active; A01 source audit pending. [Scope](acceptance/v0.35.0-live-editing.md). |
+
 ## Recording scope split — owner approved 2026-12-13
 
 - v0.29.0: accepted independent punch passes, persistent audio take groups, Original split/mute recovery, active take selection, Delete Active Take, Keep Active Take, Explode Takes, group editing, undo/redo and persistence. Incomplete passes discarded. Audio Combine excluded. Separate take Inspector accepted; integration and optional click-to-audition deferred. B4 owner acceptance 15 PASS, 0 FAIL, 0 unverified; Level 2 run 49401532012 passed at `1bb6f1f3b85f7fdaa0b1623c07168b98a39f8d72`; merged via PR #63 (`d5b6ca29014ce6bfa3c4d72e9dcb1abb577b52a9`).
 - v0.30.0: MIDI punch takes and overdubs, individual Mute/Solo/Merge, shared take management and Z1 cleanup accepted. [Closure](v0.30.0-CLOSURE.md). B4 advanced mixed takes deferred; standard mixed recording retained. Drum Master V2 and B5 independent velocity/expression deferred to planned inventory. MIDI editing during playback and Inspector Explode button deferred.
 
-Outstanding cleanup: [Z register](Z-register.md). Z-010 icon refinement and Z-011 deferred to next version; Z-002 remains deferred.
+Cleanup: [Z register](Z-register.md). Z-002, Z-010 refinement and Z-011–014 accepted in v0.34.0-Z1.
 
 ## Planned inventory — not execution order
 
@@ -39,7 +41,7 @@ Outstanding cleanup: [Z register](Z-register.md). Z-010 icon refinement and Z-01
 | v0.52.0 | Track management and parent/child routing |
 | v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
 | v0.58.0 | Advanced automation and LFO — deferred UAT integration and copy/paste qualification, other extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
-| v0.60.0 | Project safety and workflow refinement; Inspector Explode delivered in v0.32.0; review advanced mixed takes and MIDI editing during playback |
+| v0.60.0 | Project safety and workflow refinement; Inspector Explode delivered in v0.32.0; review advanced mixed takes. Live editing restrictions moved to v0.35.0. |
 | v0.62.0 | Advanced MIDI Control — deferred VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
 
 ## Closed planned inventory
