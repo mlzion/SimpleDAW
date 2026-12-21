@@ -3656,6 +3656,15 @@ private:
                     last = next->time;
                 }
             }
+            // The activation callback consumes input before the graph applies
+            // the seek. Its input ends at the requested start. Map the exclusive
+            // device boundary before Stop resets the playhead (as in punchCase).
+            long long generated = 0;
+            if (exerciseMix && !punch)
+            {
+                const auto end = context->globalStreamTimeToEditTimeUnlooped(manager.getCurrentStreamTime());
+                generated = std::llround(end.inSeconds() * rate) - std::llround(start * rate);
+            }
             const bool expectedWrap = loop && !(recording && punch) && start < loop->getEnd().inSeconds();
             gui.serviceCountIn();
             // Preserve the original cleanup even when a transport assertion fails.
@@ -3717,11 +3726,15 @@ private:
                             return startFailure(__LINE__, "source sample mismatch");
                         }
 
-                    // nextBlockStarted precedes wave input. The callback
-                    // starting playback and all subsequent blocks supply PCM.
+                    const auto scheduled = static_cast<long long>(extra) * frames;
+                    if (generated != scheduled)
+                    {
+                        std::fprintf(stderr, "C03 scheduled=%lld mapped=%lld startCallbacks=%d\n",
+                                     scheduled, generated, callbacks);
+                        return startFailure(__LINE__, "normal capture clock interval");
+                    }
                     // A negative native adjustment writes a silence block in
                     // place of the first input block. A positive one trims PCM.
-                    const auto generated = static_cast<long long>(extra + (callbacks > 0 ? 1 : 0)) * frames;
                     const auto padding = std::max(0LL, -compensation);
                     const auto skipped = compensation < 0 ? static_cast<long long>(frames) : compensation;
                     const auto expectedLength = generated - skipped + padding;
