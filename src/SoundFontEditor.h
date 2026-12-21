@@ -181,10 +181,11 @@ public:
         favorite.onClick = [this] { storeEntry("FAVORITE"); };
         savePreset.onClick = [this] { storeEntry("PRESET"); };
         browse.onClick = [this] {
+            const auto ticket = ++selectionGeneration;
             chooser = std::make_unique<juce::FileChooser>("Find SoundFont", root, "*.sf2");
             chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                [safe = juce::Component::SafePointer<SoundFontEditor>(this)] (const juce::FileChooser& pick) {
-                    if (safe && pick.getResult().existsAsFile())
+                [safe = juce::Component::SafePointer<SoundFontEditor>(this), ticket] (const juce::FileChooser& pick) {
+                    if (safe && safe->isEnabled() && safe->selectionGeneration == ticket && pick.getResult().existsAsFile())
                     {
                         safe->currentFile = pick.getResult();
                         safe->refreshLibraries();
@@ -363,7 +364,7 @@ public:
         }
     }
 
-    void transportStopped() { stopAudition(); }
+    void transportStopped() { ++selectionGeneration; stopAudition(); }
 
     static constexpr std::array<double, 7> defaults {0, 0, 0, 0, 0, 100, 2};
 
@@ -377,8 +378,11 @@ private:
         }
     }
 
+    unsigned selectionGeneration = 0;
+
     bool selectInstrument()
     {
+        ++selectionGeneration;
         const auto index = presets.getSelectedItemIndex();
         if (!juce::isPositiveAndBelow(index, static_cast<int>(instruments.size())))
             return false;
@@ -440,6 +444,7 @@ private:
     void showLibrary(const juce::File& file, int bank, int program, int category = 1,
                      const std::vector<SoundFontPreset>* prepared = nullptr)
     {
+        ++selectionGeneration;
         currentFile = file;
         selectedBank = bank;
         selectedProgram = program;

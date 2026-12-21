@@ -3,11 +3,12 @@
 
     bool canGlue(const std::vector<te::Clip*>& clips) const
     {
-        if (clips.size() < 2 || !clipLock::writable(clips))
+        if (!canEditClips() || clips.size() < 2 || !clipLock::writable(clips))
             return false;
         auto* track = dynamic_cast<te::AudioTrack*>(clips.front()->getTrack());
         auto* midi = dynamic_cast<te::MidiClip*>(clips.front());
-        if (!destinationAvailable(track, 1) || drumMaster::isLane(*track))
+        // Audio glue runs a synchronous offline file render.
+        if ((!midi && !editingStopped()) || !destinationAvailable(track, 1) || drumMaster::isLane(*track))
             return false;
         for (auto* clip : clips)
         {
@@ -107,7 +108,7 @@
     // properties of contributors. Original can contain several fragments.
     te::MidiClip* mergeSource(const Alternatives& takes) const
     {
-        if (!takesUnlocked(takes))
+        if (!canChangeTakes(takes))
             return nullptr;
         te::MidiClip* source = nullptr;
         for (const auto& entry : takes)
@@ -131,7 +132,7 @@
     void mergeMidiTakes()
     {
         auto* member = inspectorContext == EditingArea::timeline ? selectedClip() : nullptr;
-        if (!member || !midiTake(*member) || !visibleTake(*member) || !canSelectTake() || !editingStopped())
+        if (!member || !midiTake(*member) || !visibleTake(*member) || !canSelectTake())
             return;
         const auto takes = alternativesFor(member);
         if (auto* source = mergeSource(takes))

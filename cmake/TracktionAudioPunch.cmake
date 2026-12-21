@@ -57,6 +57,26 @@ simpledaw_patch_midi("${punch_wave}" [=[
                 else
                     rc->recordingBlockRange = rc->punchTimes.withEnd (rc->punchTimes.getEnd() + adjustSeconds);]=])
 
+# Normal Record can start before the device has processed the stopped seek.
+# Input precedes the graph's pending position update. Use the same reference
+# boundary as bounded punch below, leaving native latency adjustment intact.
+simpledaw_patch_midi("${punch_wave}" [=[
+                const TimeRange blockRange (blockStart, TimeDuration::fromSamples (numSamples, recordingContext->sampleRate));]=] [=[
+                auto inputStart = blockStart;
+                if (recordingContext->firstRecCallback && ! recordingContext->recordingWithPunch
+                    && ! context.isLooping() && ! getWaveInput().isTrackDevice())
+                    if (const auto pending = context.getPendingPositionChange();
+                        pending && *pending == recordingContext->punchTimes.getStart())
+                        if (auto* head = context.getNodePlayHead())
+                        {
+                            const auto rate = recordingContext->sampleRate;
+                            const auto offset = tracktion::graph::timeToSample (streamTime, rate)
+                                              - head->getReferenceSampleRange().getEnd();
+                            inputStart = *pending + TimeDuration::fromSamples (offset, rate);
+                        }
+
+                const TimeRange blockRange (inputStart, TimeDuration::fromSamples (numSamples, recordingContext->sampleRate));]=])
+
 # Use half-open sample intervals. Never enter the native silence insertion
 # branch for a late callback, late trigger or negative record adjustment.
 simpledaw_patch_midi("${punch_wave}" [=[

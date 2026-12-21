@@ -230,6 +230,7 @@ public:
     std::function<void(const ju::String&)> scanStatus;
     std::function<void()> dismiss;
     std::function<void(const Entry&)> choose;
+    std::function<bool(const Entry&)> allowed;
     std::function<ju::File()> root;
     std::vector<Entry> builtins;
     Mode mode = Mode::management;
@@ -261,7 +262,7 @@ public:
         title.setText(ju::String(mode == Mode::effects ? "Effects" : mode == Mode::instrument
             ? "Instrument" : "Plugin Management") + " — " + name, ju::dontSendNotification);
         ready = available;
-        apply.setEnabled(ready && selected());
+        apply.setEnabled(ready && selected() && (!allowed || allowed(*selected())));
     }
 
     void paint(ju::Graphics& g) override { g.fillAll(ju::Colour(0xff202020)); }
@@ -363,7 +364,7 @@ private:
     void selectedRowsChanged(int) override
     {
         auto* item = selected();
-        apply.setEnabled(item && ready);
+        apply.setEnabled(item && ready && (!allowed || allowed(*item)));
         for (auto* control : { &star, &hide, &assign })
             control->setEnabled(item && item->key != "instrument_1");
         star.setButtonText(item && item->favourite ? "Unfavorite" : "Favorite");
@@ -384,7 +385,7 @@ private:
     }
     void activate()
     {
-        if (auto* item = selected(); item && ready && mode != Mode::management)
+        if (auto* item = selected(); item && ready && mode != Mode::management && (!allowed || allowed(*item)))
             choose(*item);
     }
     void listBoxItemDoubleClicked(int, const ju::MouseEvent&) override { activate(); }

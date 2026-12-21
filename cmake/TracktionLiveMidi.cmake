@@ -83,3 +83,54 @@ simpledaw_patch_midi("${graph_source}" [=[clip.getSequenceLooped().exportToPlayb
 simpledaw_patch_midi("${graph_source}" [=[return createNodeForMidiClip (*midiClip, trackMuteState, params, role);]=] [=[
 return graph::makeNode<SimpleDawMidiPlaybackNode> (
             createUnmappedNodeForMidiClip (*midiClip, trackMuteState, params, role), *midiClip);]=])
+
+# Source-pitch cleanup cannot follow a removed transpose wrapper. Keep the old
+# emitted-note state alive on its original track until the first replacement block.
+set(combining_header playback/graph/tracktion_CombiningNode.h)
+set(combining_source playback/graph/tracktion_CombiningNode.cpp)
+simpledaw_patch_midi("${combining_header}" [=[/** An Node that mixes]=] [=[
+struct SimpleDawMidiSource
+{
+    struct Emitted
+    {
+        virtual ~Emitted() = default;
+        virtual void release (MidiMessageArray&) = 0;
+    };
+    virtual ~SimpleDawMidiSource() = default;
+    virtual std::shared_ptr<Emitted> emittedNotes() const = 0;
+};
+
+/** An Node that mixes]=])
+simpledaw_patch_midi("${combining_header}" [=[    MidiMessageArray noteOffEventsToSend;]=] [=[
+    MidiMessageArray noteOffEventsToSend;
+    std::vector<std::shared_ptr<SimpleDawMidiSource::Emitted>> retiredSources;
+    std::atomic<bool> retiredSourcesReleased { false };]=])
+simpledaw_patch_midi("${combining_source}" [=[    pc.buffers.midi.mergeFromAndClear (noteOffEventsToSend);]=] [=[
+    if (! retiredSourcesReleased.load (std::memory_order_relaxed))
+    {
+        for (auto& source : retiredSources)
+            source->release (pc.buffers.midi);
+        retiredSourcesReleased.store (true, std::memory_order_release);
+    }
+    pc.buffers.midi.mergeFromAndClear (noteOffEventsToSend);]=])
+simpledaw_patch_midi("${combining_source}" [=[    for (auto oldTimedNode : oldCombiningNode.inputs)
+    {]=] [=[
+    // Preparation can overlap the last old block. Only read immutable
+    // ownership here, never the note map being written by the audio thread.
+    if (! oldCombiningNode.retiredSourcesReleased.load (std::memory_order_acquire))
+        retiredSources = oldCombiningNode.retiredSources;
+
+    std::unordered_set<SimpleDawMidiSource::Emitted*> retained;
+    for (auto timedNode : inputs)
+        if (auto* source = dynamic_cast<SimpleDawMidiSource*> (timedNode->getNodes().back()))
+            retained.insert (source->emittedNotes().get());
+
+    for (auto oldTimedNode : oldCombiningNode.inputs)
+    {
+        if (auto* source = dynamic_cast<SimpleDawMidiSource*> (oldTimedNode->getNodes().back()))
+        {
+            auto notes = source->emittedNotes();
+            if (retained.count (notes.get()) == 0)
+                retiredSources.push_back (std::move (notes));
+            continue;
+        }]=])

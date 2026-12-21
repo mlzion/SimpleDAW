@@ -479,7 +479,7 @@ private:
             report("Create or open a project first");
         else if (countInPending())
             report("Stop the count-in first");
-        else if (edit->getTransport().isRecording())
+        else if (!ordinaryTransport())
             report("Stop recording first");
         else if (edit->getTransport().isPlaying())
             report("Stop playback first");
@@ -601,7 +601,7 @@ private:
     bool differsFromCheckpoint() const
     {
         const EffectTiming comparison(diagnostics, DiagnosticRecorder::project, "Dirty-state comparison");
-        // Compare live subtrees in place. Only the save checkpoint needs a deep copy.
+        // Only normalise differing subtrees of a playback checkpoint.
         const auto& live = edit->state;
         if (!savedProjectState.isValid() || !projectProperties(live).isEquivalentTo(projectProperties(savedProjectState)))
             return true;
@@ -610,7 +610,11 @@ private:
         {
             if (child.hasType(te::IDs::TRANSPORT))
                 continue;
-            if (index >= savedProjectState.getNumChildren() || !child.isEquivalentTo(savedProjectState.getChild(index++)))
+            if (index >= savedProjectState.getNumChildren())
+                return true;
+            const auto saved = savedProjectState.getChild(index++);
+            if (!child.isEquivalentTo(saved)
+                && (!playbackCheckpoint || !explicitSnapshot(child).isEquivalentTo(saved)))
                 return true;
         }
         return index != savedProjectState.getNumChildren();
@@ -636,9 +640,12 @@ private:
         return flushed && differsFromCheckpoint();
     }
 
-    void setSavedProjectCheckpoint()
+    bool playbackCheckpoint = false;
+
+    void setSavedProjectCheckpoint(ju::ValueTree snapshot = ju::ValueTree())
     {
-        savedProjectState = edit->state.createCopy();
+        playbackCheckpoint = snapshot.isValid();
+        savedProjectState = playbackCheckpoint ? snapshot : edit->state.createCopy();
         if (const auto transport = savedProjectState.getChildWithName(te::IDs::TRANSPORT); transport.isValid())
             savedProjectState.removeChild(transport, nullptr);
         projectTitleRevision = {};
@@ -675,7 +682,7 @@ private:
         const int choice = ju::AlertWindow::showYesNoCancelBox(ju::MessageBoxIconType::QuestionIcon,
             "Unsaved changes", "Save changes to " + projectFile.getFileName() + "?",
             "Save", "Discard", "Cancel", this);
-        return choice == 2 || (choice == 1 && save());
+        return editingStopped() && (choice == 2 || (choice == 1 && save()));
     }
 
     te::AudioTrack* selectedTrack()
@@ -724,7 +731,7 @@ private:
 
     void armInput(bool midi)
     {
-        if (!edit || edit->getTransport().isRecording())
+        if (!editingStopped())
             return;
         const bool playing = edit->getTransport().isPlaying();
         if (midi && playing)
@@ -773,7 +780,7 @@ private:
         if (choice == 0)
             return;
 
-        if (!edit || edit->getTransport().isRecording())
+        if (!editingStopped())
             return;
         track = te::findAudioTrackForID(*edit, trackID);
         if (!track)
@@ -857,13 +864,38 @@ private:
 
     void record(bool restarting = false)
     {
-        if (!ready() || countInPending() || edit->getTransport().isRecording())
+        // Only the internal repeated-pass handoff may run inside the punch hold.
+        if ((!restarting && !ready()) || !edit || countInPending() || edit->getTransport().isPlaying()
+            || edit->getTransport().isRecording() || edit->getTransport().isRecordingStopping()
+            || (deviceSetupDialog && deviceSetupDialog->isVisible()))
             return;
 
         if (edit->recordingPunchInOut && (!timeSelection || timeSelection->isEmpty()))
             return report("Drag across the ruler to select the punch range");
         if (edit->recordingPunchInOut && editCursor >= timeSelection->getStart())
             return warnPunch("Place the edit cursor before the punch selection.");
+        if (!restarting)
+        {
+            if (parameterGesture)
+                finishParameterGesture(*parameterGesture);
+            mixerGestureValues.clear();
+            envelopeGesture.reset();
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+            pendingFontEditor.reset();
+            if (soundFontPanel)
+                static_cast<simpleDaw::SoundFontEditor*>(soundFontPanel->getViewedComponent())->transportStopped();
+#endif
+            effectsEditor.activeDrag = nullptr;
+            ++effectsEditor.targetGeneration; // Invalidate outstanding preset and IR dialogs.
+            // Vendor windows can write processor state outside our control callbacks.
+            for (auto* plugin : te::getAllPlugins(*edit, false))
+                if (dynamic_cast<te::ExternalPlugin*>(plugin) && plugin->windowState && plugin->windowState->isWindowShowing())
+                    plugin->windowState->closeWindowExplicitly();
+            edit->getUndoManager().beginNewTransaction();
+        }
+        const ju::ScopedValueSetter<bool> preparing(recordingTransition, true);
+        resetRulerDrag();
+        markerRow.cancel();
         PunchDestinations destinations;
         if (paused && !edit->recordingPunchInOut)
             editCursor = edit->getTransport().getPosition();
@@ -878,11 +910,14 @@ private:
             return report("Loading SoundFont instruments...");
         }
 #endif
+        recordingTrackOutput = false;
         bool armed = false, midiArmed = false, audioArmed = false;
         for (auto* instance : edit->getAllInputDevices())
             for (auto* track : te::getAudioTracks(*edit))
                 if (isArmed(*instance, track->itemID))
                 {
+                    // Track-to-track recording can include the post-mixer signal.
+                    recordingTrackOutput |= instance->getInputDevice().isTrackDevice();
                     const auto deviceType = instance->getInputDevice().getDeviceType();
                     const auto type = deviceType == te::InputDevice::waveDevice || deviceType == te::InputDevice::trackWaveDevice
                         ? TrackType::audio : TrackType::midi;
@@ -968,6 +1003,18 @@ private:
 
         const bool punching = !punchDestinations.empty();
         const bool recording = edit->getTransport().isRecording();
+        if (recording && !punching)
+        {
+            effectsEditor.activeDrag = nullptr;
+            // End the last mixer transaction before native recorded-clip insertion.
+            if (parameterGesture)
+                finishParameterGesture(*parameterGesture);
+            mixerGestureValues.clear();
+            envelopeGesture.reset();
+            edit->getUndoManager().beginNewTransaction();
+        }
+        // Native flags clear before insertion and application take recovery finish.
+        const ju::ScopedValueSetter<bool> finalising(recordingTransition, recordingTransition || punching || recording);
         const bool cancelled = countInPending() && pendingCountGeneration
             != edit->simpleDawTransportStart.started.load(std::memory_order_acquire);
         bool discard = cancelled;
@@ -1002,6 +1049,8 @@ private:
             edit->simpleDawMetronome.stopGeneration.fetch_add(1, std::memory_order_release);
         bool insertionFailed = false;
         const bool retained = punching ? finishPunch(!discard, &insertionFailed) : recording && !discard;
+        if (recording || punching || countInPending() || !ordinaryTransport())
+            discardProtectedVmiCommands();
         cancelCountIn();
         edit->getTransport().setPosition(editCursor);
         paused = false;
@@ -1028,7 +1077,7 @@ private:
 
     bool save()
     {
-        if (!ready())
+        if (!canSaveProject())
             return false;
         WorkMonitor::Operation operation(monitor, "Saving project");
 
@@ -1061,13 +1110,29 @@ private:
             if (paused)
                 mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
         } };
+        ju::ValueTree playbackState;
         const bool saved = [&] {
             const EffectTiming serialization(diagnostics, DiagnosticRecorder::project, "Project save");
-            return te::EditFileOperations(*edit).save(false, true, false);
+            if (!canSaveProject())
+                return false;
+            if (editingStopped())
+                return te::EditFileOperations(*edit).save(false, true, false);
+
+            // Native flush stores effective/explicit parameter differences
+            // through Undo. Snapshot the qualified tree-backed states directly
+            // so a live Save cannot extend history or discard Redo.
+            playbackState = explicitSnapshot(edit->state);
+            ju::TemporaryFile temporary(projectFile);
+            auto xml = playbackState.createXml();
+            if (!xml || !xml->writeTo(temporary.getFile()) || !canSaveProject()
+                || !temporary.overwriteTargetFileWithTemporary())
+                return false;
+            edit->resetChangedStatus();
+            return true;
         }();
         if (saved)
         {
-            setSavedProjectCheckpoint();
+            setSavedProjectCheckpoint(playbackState);
             rememberProject(projectFile);
         }
         report(saved ? "Project saved" : "Could not save project");

@@ -87,6 +87,12 @@
     {
         if (!mixerLive())
             return;
+        if (!returnTrack && !ordinaryTransport())
+        {
+            auto* gate = audioRouting::masterMuteGate(*edit);
+            if (!gate || gate->volParam->hasAutomationPoints())
+                return;
+        }
         auto& history = edit->getUndoManager();
         history.beginNewTransaction("Mute bus");
         if (returnTrack)

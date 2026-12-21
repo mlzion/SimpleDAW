@@ -96,12 +96,13 @@
 
         struct PendingClick
         {
+            te::EditItemID pattern;
             DrumStep step;
             std::vector<GridNote> hits;
         };
         void queueClick(DrumStep step, const std::vector<GridNote>& hits)
         {
-            pendingClick = PendingClick { step, hits };
+            pendingClick = PendingClick { owner.drumPatternID, step, hits };
             startTimer(ju::MouseEvent::getDoubleClickTimeout() + 25);
         }
         void cancelClick()
@@ -129,7 +130,7 @@
         ju::Point<int> velocityAnchor;
         ju::ValueTree velocityTarget;
         bool velocityBox = false;
-        bool rightPress = false, dragged = false, selecting = false;
+        bool rightPress = false, dragged = false, selecting = false, selectionOnly = false;
         std::optional<DrumStep> pressedStep;
         std::optional<DrumCell> subdivisionCell;
         std::optional<PendingClick> pendingClick;
@@ -275,11 +276,11 @@
         }
         if (clip->getPosition().time != drumViewportClipRange)
             fitDrumViewport(drumViewStart);
-        if (!editingStopped() || !familyWritable(*clip))
+        if (!canEditFamily(*clip))
         {
             closeDrumPopup();
             drumEditor.cancelClick();
-            if (drumAnchor)
+            if (drumAnchor && !drumEditor.selectionOnly)
                 resetDrumGesture();
         }
         else if (drumPopupStep)
@@ -748,7 +749,7 @@
         if (paste ? drumClipboard.empty() : !selectionCommand || drumSteps.empty())
             return false;
         auto* clip = selectedDrumPattern();
-        if (!clip || (action != UniversalAction::copy && !familyWritable(*clip)))
+        if (!clip || !canEditClips() || (action != UniversalAction::copy && !canEditFamily(*clip)))
             return false;
         auto model = makeDrumEditor(*clip);
         const DrumPattern pattern(*clip, model);
@@ -974,6 +975,7 @@
         drumEditor.moveDestinations.clear();
         drumEditor.displaced.clear();
         drumEditor.drawPreview.clear();
+        drumEditor.selectionOnly = false;
         drumEditor.rightPress = drumEditor.dragged = false;
     }
 
@@ -1009,13 +1011,14 @@
 
         closeDrumPopup();
         focusDrumEditor();
-        if (!editingStopped())
-            return;
+        drumEditor.selectionOnly = !canEditFamily(*clip);
+        drumEditor.selecting |= drumEditor.selectionOnly;
         if (right)
         {
             drumEditor.pressedStep = hit;
             drumAnchor = point;
-            beginDrumVelocity(*hit, pattern);
+            if (!drumEditor.selectionOnly)
+                beginDrumVelocity(*hit, pattern);
             return;
         }
         if (point.y >= 32 && point.y < drumHeaderHeight)
@@ -1027,7 +1030,7 @@
         if (point.y >= drumHeaderHeight && point.y < drumEditor.rowBottom())
             if (auto* lane = drumEditorLanes()[drumFirstLane + (point.y - drumHeaderHeight) / drumRowHeight])
                 drumLaneID = lane->itemID;
-        if (cell && multiple && (matchingClick || drumEditor.selecting))
+        if (!drumEditor.selectionOnly && cell && multiple && (matchingClick || drumEditor.selecting))
         {
             if (hit && (!matchingClick || originallyOccupied))
             {
@@ -1047,7 +1050,12 @@
             drumSteps = { *hit };
         if (!hit)
             drumSteps.clear();
-        if (laneHit)
+        if (drumEditor.selectionOnly)
+        {
+            if (laneHit)
+                drumSteps = { *laneHit };
+        }
+        else if (laneHit)
             beginDrumVelocity(*laneHit, pattern);
         else if (hit)
             drumEditor.moveSources = drumSteps;
@@ -1138,7 +1146,7 @@
     void drumDrag(ju::Point<int> point)
     {
         auto* clip = selectedDrumPattern();
-        if (!clip || !drumAnchor || !editingStopped() || drumEditor.subdivisionCell)
+        if (!clip || !drumAnchor || (!drumEditor.selectionOnly && !canEditFamily(*clip)) || drumEditor.subdivisionCell)
             return;
         if (drumEditor.velocityStep)
         {
@@ -1168,7 +1176,7 @@
                     }
                 });
         }
-        else if (drumEditor.pressedStep)
+        else if (drumEditor.pressedStep && !drumEditor.selectionOnly)
             previewDrumMove(point, *clip, pattern, model);
         else if (!drumEditor.selecting)
         {
@@ -1202,7 +1210,7 @@
     void commitDrumClick(const DrumEditorSurface::PendingClick& click)
     {
         auto* clip = selectedDrumPattern();
-        if (!clip || !drumGridHasFocus() || !editingStopped())
+        if (!clip || clip->itemID != click.pattern || !drumGridHasFocus() || !canEditFamily(*clip))
             return;
         auto model = makeDrumEditor(*clip);
         DrumPattern pattern(*clip, model);
@@ -1223,7 +1231,19 @@
 
     void drumMouseUp(const ju::MouseEvent& event)
     {
-        if (auto* clip = selectedDrumPattern(); clip && drumAnchor && editingStopped())
+        if (drumAnchor && drumEditor.selectionOnly)
+        {
+            if (drumEditor.dragged || event.getDistanceFromDragStart() >= 4)
+                drumDrag(event.getPosition());
+            else if (const auto hit = drumEditor.pressedStep)
+            {
+                if (!drumEditor.rightPress)
+                    drumSteps = { *hit };
+                else if (drumSteps.erase(*hit) == 0)
+                    drumSteps.insert(*hit);
+            }
+        }
+        else if (auto* clip = selectedDrumPattern(); clip && drumAnchor && canEditFamily(*clip))
         {
             auto model = makeDrumEditor(*clip);
             DrumPattern pattern(*clip, model);

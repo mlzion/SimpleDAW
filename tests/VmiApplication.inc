@@ -67,6 +67,15 @@
 
         gui.actionSelection.selectTrack(first->itemID, false);
         gui.actionSelection.selectTrack(second->itemID, true);
+        {
+            const ju::ScopedValueSetter<bool> transition(gui.recordingTransition, true);
+            command(0, Control::mute, 127);
+            command(master, Control::highEQ, 127);
+            gui.setMixerSwitch(*first, MixerStrip::solo, true);
+            if (!check(!first->isMuted(false) && !second->isMuted(false) && !first->isSolo(false)
+                       && !gui.channelEQ(targets[master].plugins), "protected group and lazy EQ rejection"))
+                return false;
+        }
         command(0, Control::mute, 127);
         command(0, Control::mute, 127);
         command(0, Control::fx1Send, 73);

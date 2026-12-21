@@ -20,8 +20,10 @@ class EffectsEditor final : public ju::Component, private ju::Timer
 {
 public:
     EffectsEditor(ju::PropertiesFile& settings, std::function<te::Edit*()> getEdit, std::function<void()> onClose,
-                  std::function<void()> onBypassChanged)
-        : edit(std::move(getEdit)), presetStore(settings),
+                  std::function<void()> onBypassChanged, std::function<bool()> allowResources,
+                  std::function<bool()> allowMix, std::function<bool(te::Plugin&)> allowBypass)
+        : edit(std::move(getEdit)), resourcesAllowed(std::move(allowResources)),
+          mixAllowed(std::move(allowMix)), bypassAllowed(std::move(allowBypass)), presetStore(settings),
           presetDirectory(settings.getFile().getSiblingFile("Preset Cabinet Media"))
     {
         for (auto* label : { &title, &mixGuide })
@@ -33,8 +35,8 @@ public:
         title.setMinimumHorizontalScale(0.65f);
         addAndMakeVisible(bypass);
         bypass.onClick = [this, onBypassChanged] {
-            if (target && !edit()->getTransport().isRecording())
-                if (auto* plugin = resolve(*target).second)
+            if (target)
+                if (auto* plugin = resolve(*target).second; plugin && bypassAllowed(*plugin))
                 {
                     toggleEffectBypass(*plugin);
                     refresh();
@@ -68,7 +70,7 @@ public:
                 changeCabinet(*amp, cabinetIR::factories[static_cast<size_t>(index)].id, {});
         };
         cabinetBypass.onClick = [this] {
-            if (auto* amp = selectedAmp(); amp && !amp->edit.getTransport().isRecording())
+            if (auto* amp = selectedAmp(); amp && resourcesAllowed())
             {
                 auto& undo = amp->edit.getUndoManager();
                 undo.beginNewTransaction("Toggle cabinet bypass");
@@ -118,11 +120,15 @@ public:
                 }
             };
             slider.onDragStart = [this, &control] {
-                if (parameterFor(control))
+                activeDrag = parameterFor(control) ? &control : nullptr;
+                if (activeDrag)
                     edit()->getUndoManager().beginNewTransaction(control.name.getText());
             };
-            slider.onDragEnd = [this] {
-                if (auto* project = edit())
+            slider.onDragEnd = [this, &control] {
+                if (activeDrag != &control)
+                    return;
+                activeDrag = nullptr;
+                if (auto* project = edit(); project && mixAllowed())
                     project->getUndoManager().beginNewTransaction();
             };
             slider.onValueChange = [this, &control] {
@@ -132,6 +138,8 @@ public:
                 const auto value = control.mapRatio(static_cast<float>(control.slider.getValue()));
                 const bool dragging = control.slider.getThumbBeingDragged() >= 0;
                 auto& history = edit()->getUndoManager();
+                if (dragging && activeDrag != &control)
+                    return;
                 if (!dragging)
                     history.beginNewTransaction(control.name.getText());
                 parameter->setParameter(parameter->getValueRange().clipValue(value), ju::sendNotification);
@@ -159,6 +167,7 @@ public:
 
     void close()
     {
+        activeDrag = nullptr;
         stopTimer();
         if (meterTarget)
             meterTarget->simpleDawMeter.active.store(false, std::memory_order_relaxed);
@@ -171,7 +180,7 @@ public:
         for (const auto& control : controls)
         {
             if (control->slider.getThumbBeingDragged() >= 0)
-                if (auto* project = edit())
+                if (auto* project = edit(); project && mixAllowed())
                     project->getUndoManager().beginNewTransaction();
             control->slider.onDragEnd = nullptr;
         }
@@ -201,10 +210,13 @@ public:
         const bool enabled = plugin->isEnabled();
         bypass.setButtonText(enabled ? "ACTIVE" : "BYPASSED");
         updateBypassIndicator(bypass, !enabled);
-        bypass.setEnabled(!edit()->getTransport().isRecording());
+        bypass.setEnabled(bypassAllowed(*plugin));
+        presetBox.setEnabled(resourcesAllowed());
+        savePresetButton.setEnabled(resourcesAllowed());
         for (const auto& control : controls)
             if (auto parameter = plugin->getAutomatableParameterByID(control->definition.id))
             {
+                control->setEnabled(parameterAllowed(*plugin, *parameter));
                 control->slider.setColour(ju::Slider::trackColourId,
                                           enabled ? ju::Colour(0xff44bddb) : ju::Colour(0xff65808a));
                 control->update(*parameter);
@@ -719,7 +731,7 @@ private:
     bool applyPreset(const ju::ValueTree& preset)
     {
         auto* plugin = target ? resolve(*target).second : nullptr;
-        if (!plugin)
+        if (!plugin || !resourcesAllowed())
             return false;
         auto parameters = presetValues(*plugin, preset);
         if (!parameters)
@@ -777,7 +789,7 @@ private:
     {
         auto* plugin = target ? resolve(*target).second : nullptr;
         name = name.trim();
-        if (!plugin || name.isEmpty() || name.length() > 48
+        if (!plugin || !resourcesAllowed() || name.isEmpty() || name.length() > 48
             || std::any_of(presets.begin(), presets.end(), [&](const auto& preset) {
                    return preset["name"].toString().equalsIgnoreCase(name);
                }))
@@ -808,7 +820,7 @@ private:
 
     void promptForPresetName()
     {
-        if (!target)
+        if (!target || !resourcesAllowed())
             return;
         auto dialog = std::make_unique<ju::AlertWindow>("Save effect preset", "Enter a new preset name.",
             ju::MessageBoxIconType::NoIcon, this);
@@ -821,7 +833,7 @@ private:
         const auto generation = targetGeneration;
         window->enterModalState(true, ju::ModalCallbackFunction::create(
             [safe, requested, generation, window](int result) {
-                if (result != 1 || safe == nullptr || !safe->target || safe->targetGeneration != generation
+                if (result != 1 || safe == nullptr || !safe->resourcesAllowed() || !safe->target || safe->targetGeneration != generation
                     || safe->target->plugin != requested.plugin)
                     return;
                 if (!safe->saveCurrentPreset(window->getTextEditorContents("name")))
@@ -908,7 +920,7 @@ private:
 
     void changeCabinet(americanClean::Insert& amp, const ju::String& id, const ju::String& name)
     {
-        if (amp.edit.getTransport().isRecording())
+        if (!resourcesAllowed())
             return;
         auto& undo = amp.edit.getUndoManager();
         undo.beginNewTransaction("Select cabinet IR");
@@ -919,7 +931,7 @@ private:
 
     bool importCabinet(americanClean::Insert& amp, const ju::File& source)
     {
-        if (amp.edit.getTransport().isRecording() || !amp.edit.editFileRetriever)
+        if (!resourcesAllowed() || !amp.edit.editFileRetriever)
             return false;
         bool truncated = false;
         const auto project = amp.edit.editFileRetriever();
@@ -938,7 +950,7 @@ private:
     void chooseCabinetFile()
     {
         auto* amp = selectedAmp();
-        if (!amp || amp->edit.getTransport().isRecording())
+        if (!amp || !resourcesAllowed())
             return;
         cabinetChooser = std::make_unique<ju::FileChooser>("Load or relink cabinet IR", ju::File{}, "*.wav");
         const auto generation = targetGeneration;
@@ -946,7 +958,7 @@ private:
         cabinetChooser->launchAsync(ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles,
             [safe, generation](const ju::FileChooser& chooser) {
                 const auto source = chooser.getResult();
-                if (safe == nullptr || generation != safe->targetGeneration || source == ju::File{})
+                if (safe == nullptr || !safe->resourcesAllowed() || generation != safe->targetGeneration || source == ju::File{})
                     return;
                 if (auto* selection = safe->selectedAmp(); selection && !safe->importCabinet(*selection, source))
                     ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "Cabinet IR",
@@ -984,7 +996,7 @@ private:
         const bool bypassed = static_cast<bool>(amp.state.getProperty(cabinetIR::bypass, false));
         cabinetBypass.setButtonText(bypassed ? "CAB BYPASSED" : "CAB BYPASS");
         updateBypassIndicator(cabinetBypass, bypassed);
-        const auto canChange = !amp.edit.getTransport().isRecording();
+        const auto canChange = resourcesAllowed();
         for (auto* component : std::array<ju::Component*, 3>{ &cabinetChoice, &cabinetLoad, &cabinetBypass })
             component->setEnabled(canChange);
     }
@@ -1004,15 +1016,28 @@ private:
         return {};
     }
 
+    bool parameterAllowed(te::Plugin& plugin, te::AutomatableParameter& parameter) const
+    {
+        // The editor only exposes fixed DSP controls from parameterDefinitions.
+        // IR selection, presets and vendor windows have separate entry points.
+        return mixAllowed() && (resourcesAllowed() || (!parameter.hasAutomationPoints()
+            && !plugin.isSynth() && !dynamic_cast<te::ExternalPlugin*>(&plugin) && parameterDefinitions(plugin)));
+    }
+
     te::AutomatableParameter::Ptr parameterFor(const Control& control) const
     {
         if (target)
             if (auto* plugin = resolve(*target).second)
-                return plugin->getAutomatableParameterByID(control.definition.id);
+                if (auto parameter = plugin->getAutomatableParameterByID(control.definition.id);
+                    parameter && parameterAllowed(*plugin, *parameter))
+                    return parameter;
         return {};
     }
 
+    Control* activeDrag = nullptr;
     std::function<te::Edit*()> edit;
+    std::function<bool()> resourcesAllowed, mixAllowed;
+    std::function<bool(te::Plugin&)> bypassAllowed;
     ParameterPresetStore presetStore;
     ju::File presetDirectory;
     ju::ComboBox cabinetChoice;

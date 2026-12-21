@@ -34,6 +34,8 @@
         count.remaining.store(meter * bars, std::memory_order_relaxed);
         count.beatsInBar.store(meter, std::memory_order_relaxed);
         count.secondsPerBeat.store(1.0 / std::max(0.1, tempo), std::memory_order_relaxed);
+        resetRulerDrag();
+        markerRow.cancel();
         pendingTransport = action;
         edit->simpleDawTransportStart.waitingForStart.store(true, std::memory_order_release);
         edit->simpleDawTransportStart.preparing.store(true, std::memory_order_release);
@@ -78,6 +80,7 @@
         }
         if (edit->simpleDawTransportStart.started.load(std::memory_order_acquire) == pendingCountGeneration)
         {
+            discardProtectedVmiCommands();
             const auto action = pendingTransport;
             pendingTransport = PendingTransport::none;
             if (action == PendingTransport::recording)

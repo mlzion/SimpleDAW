@@ -265,7 +265,7 @@
         void mouseDown(const ju::MouseEvent& event) override
         {
             if (event.eventComponent == this && event.y < 30 && event.mods.isLeftButtonDown()
-                && !event.mods.isPopupMenu() && owner.editingStopped() && !owner.autoEditing)
+                && !event.mods.isPopupMenu() && owner.canChangeGraph() && !owner.autoEditing)
             {
                 owner.trackDragAnchor = id;
                 owner.actionSelection.requestedArea = EditingArea::tracks;
@@ -600,7 +600,7 @@
         autoReadButton.setWantsKeyboardFocus(false);
         autoReadButton.setTooltip("Read mixer automation during playback, recording and export");
         autoReadButton.onClick = [this] {
-            if (!edit || edit->isRendering())
+            if (!ordinaryTransport() || edit->isRendering())
                 return;
             edit->state.setProperty(mixerAutomation::enabledProperty, !mixerAutomation::enabled(*edit), nullptr);
             mixerAutomation::followTransport(*edit, mixerAutomation::reading(*edit, paused),
@@ -682,7 +682,59 @@
         }
     }
 
-    bool mixerLive() const { return edit && !edit->getTransport().isRecording(); }
+    bool normalCapture() const
+    {
+        if (transportPhase() != TransportPhase::recording || recordingTransition || countInPending()
+            || recordingTrackOutput || edit->getAutomationRecordManager().isWritingAutomation())
+            return false;
+        const auto& transport = edit->getTransport();
+        const auto* context = transport.getCurrentPlaybackContext();
+        return transport.isRecording() && !transport.isRecordingStopping() && transport.isPlaying()
+            && context && context->isPlaying() && context->getNumActivelyRecordingDevices() > 0;
+    }
+
+    bool mixerLive() const
+    {
+        return edit && !edit->isRendering() && (ordinaryTransport() || normalCapture());
+    }
+
+    // Recording must not create a missing EQ or shift an existing envelope.
+    // The same preflight applies to the leader and every grouped destination.
+    bool canMixParameter(const MixerTarget& target, MixerStrip::Parameter parameter) const
+    {
+        if (!mixerLive() || !target.plugins)
+            return false;
+        if (ordinaryTransport())
+            return true;
+        if (auto* control = mixerAutomationParameter(target, parameter))
+            return !control->hasAutomationPoints();
+        if (parameter >= MixerStrip::lowEQ && parameter <= MixerStrip::highEQ)
+            if (auto* eq = channelEQ(target.plugins))
+                if (auto control = eq->getAutomatableParameterByID(eqGainIDs[parameter - MixerStrip::lowEQ]))
+                    return !control->hasAutomationPoints();
+        return false;
+    }
+
+    bool canMixGroup(const MixerTarget& leader, MixerStrip::Parameter parameter) const
+    {
+        if (!canMixParameter(leader, parameter))
+            return false;
+        if (!ordinaryTransport() && leader.track && !leader.fxBus && actionSelection.tracks.contains(leader.track->itemID))
+            for (auto* track : arrangementAndMixerTracks())
+                if (track != leader.track && actionSelection.tracks.contains(track->itemID)
+                    && mixerParameterValue(mixerTarget(*track), parameter)
+                    && !canMixParameter(mixerTarget(*track), parameter))
+                    return false;
+        return true;
+    }
+
+    bool canBypass(te::Plugin& plugin) const
+    {
+        return mixerLive() && (ordinaryTransport()
+            || ((EffectsEditor::parameterDefinitions(plugin) || dynamic_cast<te::EqualiserPlugin*>(&plugin))
+                && !dynamic_cast<te::ExternalPlugin*>(&plugin) && plugin.getLatencySeconds() == 0.0
+                && !engine.getEngineBehaviour().shouldBypassedPluginsBeRemovedFromPlaybackGraph()));
+    }
 
     int mixerDropX = -1;
 
@@ -746,7 +798,7 @@
     template<typename Mutation>
     bool editMixerCurve(const MixerStrip::Destination& destination, Mutation mutate)
     {
-        if (!ju::MessageManager::getInstance()->isThisTheMessageThread() || !mixerLive() || edit->isRendering())
+        if (!ju::MessageManager::getInstance()->isThisTheMessageThread() || !ordinaryTransport() || edit->isRendering())
             return false;
         auto* parameter = mixerAutomationParameter(destination);
         if (!parameter)
@@ -825,6 +877,8 @@
     // share the bounded static delta, but keep their own absolute automation.
     void setSliderValue(const MixerStrip::Destination& destination, double requested, const ju::Slider& slider)
     {
+        if (!canMixParameter(resolveMixerChannel(destination.channel), std::get<MixerStrip::Parameter>(destination.parameter)))
+            return;
         const bool discrete = parameterGesture != &slider;
         if (discrete)
             captureEnvelope(destination, slider);
@@ -874,7 +928,7 @@
 
     void setMixerParameter(const MixerTarget& target, MixerStrip::Parameter parameter, double value)
     {
-        if (!mixerLive() || edit->isRendering())
+        if (!canMixParameter(target, parameter))
             return;
         auto* control = mixerAutomationParameter(target, parameter);
         if (!control || !control->hasAutomationPoints())
@@ -936,6 +990,11 @@
                                     double leader, double requested, double minimum, double maximum,
                                     MixerStrip* source = nullptr)
     {
+        if (values.empty() || !mixerLive())
+            return leader;
+        for (const auto& entry : values)
+            if (!canMixParameter(resolveMixerChannel(entry.first), parameter))
+                return leader;
         const auto [low, high] = std::minmax_element(values.begin(), values.end(),
             [](const auto& a, const auto& b) { return a.second < b.second; });
         const auto delta = ju::jlimit(minimum - low->second, maximum - high->second, requested - leader);
@@ -953,7 +1012,7 @@
     void beginMixerParameter(MixerStrip& strip, MixerStrip::Parameter parameter)
     {
         mixerGestureValues.clear();
-        if (!mixerLive())
+        if (!canMixGroup(resolveMixerChannel(strip.id), parameter))
             return;
         if (!actionSelection.tracks.contains(strip.id))
             selectMixerTrack(strip.id, false);
@@ -966,9 +1025,11 @@
     void changeMixerParameter(MixerStrip& strip, MixerStrip::Parameter parameter)
     {
         const auto target = resolveMixerChannel(strip.id);
-        if (!mixerLive() || !mixerParameterValue(target, parameter))
+        if (!canMixGroup(target, parameter) || !mixerParameterValue(target, parameter))
             return;
         auto& slider = strip.slider(parameter);
+        if (slider.getThumbBeingDragged() >= 0 && parameterGesture != &slider)
+            return;
         const char* name = parameter == MixerStrip::gain ? "Track volume"
             : parameter == MixerStrip::balance ? "Track pan"
             : parameter == MixerStrip::fx1Send ? "FX1 send"
@@ -1053,18 +1114,39 @@
 
     void changeInspectorParameter(ju::Slider& slider, const char* name)
     {
-        if (!mixerLive())
+        if (!mixerLive() || (slider.getThumbBeingDragged() >= 0 && parameterGesture != &slider))
             return;
         if (const auto destination = inspectorDestinationFor(slider))
         {
+            if (!canMixParameter(resolveMixerChannel(destination->channel),
+                                 std::get<MixerStrip::Parameter>(destination->parameter)))
+                return;
             beginParameterChange(slider, name);
             setSliderValue(*destination, slider.getValue(), slider);
         }
     }
 
-    void setMixerSwitch(te::AudioTrack& leader, MixerStrip::Control control, bool requested)
+    bool canChangeMasterSend(te::AudioTrack& leader, bool grouped) const
     {
         if (!mixerLive())
+            return false;
+        if (ordinaryTransport())
+            return true;
+        const auto writable = [](te::AudioTrack& track) {
+            auto* gate = audioRouting::routingPlugin<te::VolumeAndPanPlugin>(track, audioRouting::directRole);
+            return gate && !gate->volParam->hasAutomationPoints();
+        };
+        if (grouped && actionSelection.tracks.contains(leader.itemID))
+            for (auto* track : arrangementAndMixerTracks())
+                if (actionSelection.tracks.contains(track->itemID)
+                    && mixerSwitchValue(*track, MixerStrip::masterSend) && !writable(*track))
+                    return false;
+        return writable(leader);
+    }
+
+    void setMixerSwitch(te::AudioTrack& leader, MixerStrip::Control control, bool requested)
+    {
+        if (!mixerLive() || (control == MixerStrip::masterSend && !canChangeMasterSend(leader, true)))
             return;
 
         const bool mute = control == MixerStrip::mute;
@@ -1123,7 +1205,7 @@
         const auto refresh = [&](MixerStrip::Parameter parameter) {
             auto& slider = strip.slider(parameter);
             const auto value = mixerParameterValue(target, parameter);
-            slider.setEnabled(value.has_value() && mixerLive());
+            slider.setEnabled(value.has_value() && canMixGroup(target, parameter));
             if (value && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*value, ju::dontSendNotification);
             refreshAutomationDot(slider, target, parameter);
@@ -1139,14 +1221,14 @@
     {
         const auto state = mixerSwitchValue(target, MixerStrip::masterSend);
         const bool live = mixerLive();
-        strip.masterSendButton.setEnabled(state.has_value() && live);
+        strip.masterSendButton.setEnabled(state && target.track && canChangeMasterSend(*target.track, true));
         strip.masterSendButton.setToggleState(state.value_or(false), ju::dontSendNotification);
         for (size_t index = 0; index < strip.sends.size(); ++index)
         {
             auto& slider = strip.sends[index];
             const auto parameter = static_cast<MixerStrip::Parameter>(MixerStrip::fx1Send + index);
             const auto level = mixerParameterValue(target, parameter);
-            slider.setEnabled(level.has_value() && live);
+            slider.setEnabled(level.has_value() && live && canMixGroup(target, parameter));
             if (level && parameterGesture != &slider && !slider.isMouseButtonDown())
                 slider.setValue(*level, ju::dontSendNotification);
             refreshAutomationDot(slider, target, parameter);

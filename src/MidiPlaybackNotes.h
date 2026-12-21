@@ -18,8 +18,27 @@ public:
             channel.fill(-1);
     }
 
+    using PitchMask = std::array<bool, 128>;
+
+    // Run on the audio thread after the old graph's final block. A second
+    // replacement before the first process callback may forward this same map.
     template<class SendNoteOff>
-    bool map(juce::MidiMessage& message, int transpose, int velocity, SendNoteOff&& sendNoteOff)
+    void release(SendNoteOff&& sendNoteOff, const PitchMask* removed = nullptr)
+    {
+        for (int channel = 0; channel < 16; ++channel)
+            for (int pitch = 0; pitch < 128; ++pitch)
+            {
+                auto& owner = pitchOwners[channel][pitch];
+                if (owner < 0 || (removed && !(*removed)[owner]))
+                    continue;
+                sendNoteOff(juce::MidiMessage::noteOff(channel + 1, pitch));
+                pitchedNotes[channel][owner] = -1;
+                owner = -1;
+            }
+    }
+
+    template<class SendNoteOff>
+    bool map(juce::MidiMessage& message, int transpose, int velocity, SendNoteOff&& sendNoteOff, bool retrigger = false)
     {
         if (message.isAllNotesOff() || message.isAllSoundOff())
         {
@@ -41,7 +60,7 @@ public:
                 return false;
 
             const auto outputPitch = juce::jlimit(0, 127, sourcePitch + transpose);
-            if (activePitch >= 0 && activePitch != outputPitch)
+            if (activePitch >= 0 && (retrigger || activePitch != outputPitch))
             {
                 auto off = juce::MidiMessage::noteOff(channel + 1, activePitch);
                 off.setTimeStamp(message.getTimeStamp());
@@ -51,7 +70,16 @@ public:
 
             auto& owner = pitchOwners[channel][outputPitch];
             if (owner >= 0 && owner != sourcePitch)
+            {
+                // Two source pitches can clamp to the same emitted pitch.
+                if (retrigger)
+                {
+                    auto off = juce::MidiMessage::noteOff(channel + 1, outputPitch);
+                    off.setTimeStamp(message.getTimeStamp());
+                    sendNoteOff(std::move(off));
+                }
                 pitchedNotes[channel][owner] = -1;
+            }
             owner = static_cast<std::int8_t>(sourcePitch);
             activePitch = static_cast<std::int8_t>(outputPitch);
             const auto scaled = juce::jlimit(1, 127, (message.getVelocity() * velocity + 50) / 100);

@@ -242,6 +242,8 @@
         double minimum = trackEQMin, maximum = trackEQMax;
         double requested = eqFromMidi(command.value, minimum, maximum);
         const auto parameter = vmiMixerParameter(command.control);
+        if (!canMixGroup(target, parameter))
+            return;
         if (parameter == MixerStrip::gain)
         {
             minimum = floorDb;
@@ -291,7 +293,9 @@
             const bool enabled = command.value == 127;
             switch (command.control)
             {
-                case Control::arm: setTrackInputArmed(*target.track, enabled); break;
+                case Control::arm:
+                    setTrackInputArmed(*target.track, enabled);
+                    break;
                 case Control::mute:
                     if (!target.track || target.fxBus)
                         setBusMuted(target.track, enabled);
@@ -329,6 +333,12 @@
     void applyVmiTransportCommand(const simpleDaw::vmi::Command& command)
     {
         using namespace simpleDaw::vmi;
+        if (command.control != Control::stop && !ordinaryTransport())
+        {
+            const auto cc = static_cast<int>(command.control) - static_cast<int>(Control::play);
+            vmiFeedback.forget({ transportChannel, cc });
+            return;
+        }
         if (command.control != Control::stop && vmiTransportValue(command.control) == command.value)
             return;
         switch (command.control)
@@ -366,12 +376,26 @@
 
     bool vmiTransportStopped() const { return editingStopped() && !paused; }
 
+    // Do not replay commands received during protection after its release.
+    void discardProtectedVmiCommands()
+    {
+        const std::scoped_lock lock(vmiInput.mutex);
+        size_t kept = 0;
+        for (size_t i = 0; i < vmiInput.count; ++i)
+            if (vmiInput.commands[i].control == simpleDaw::vmi::Control::stop)
+                vmiInput.commands[kept++] = vmiInput.commands[i];
+        if (kept != vmiInput.count)
+            vmiFeedback.reset();
+        vmiInput.count = kept;
+    }
+
     void serviceVmi()
     {
         using namespace simpleDaw::vmi;
         if (vmiInputSelection.identifier.isEmpty() && vmiOutputSelection.identifier.isEmpty())
             return;
-        scanVmiPorts();
+        if (!edit || ordinaryTransport())
+            scanVmiPorts();
 
         decltype(vmiInput.commands) commands;
         size_t count = 0;
@@ -390,7 +414,15 @@
             if (command.mixerSlot >= 0)
                 applyVmiMixerCommand(command, targets[command.mixerSlot]);
             else
+            {
+                const bool protectedBefore = !ordinaryTransport();
                 applyVmiTransportCommand(command);
+                if (protectedBefore && ordinaryTransport() && index + 1 < count)
+                {
+                    vmiFeedback.reset();
+                    break;
+                }
+            }
         }
 
         if (!vmiOutput)

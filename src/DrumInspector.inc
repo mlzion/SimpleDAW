@@ -4,7 +4,7 @@
     void editDrumLanes(bool toggleCollapse)
     {
         auto* track = actionTrack();
-        if (!track || !editingStopped())
+        if (!track || !(toggleCollapse ? canEditMetadata() : canChangeGraph()))
             return;
         if (!drumMaster::isMaster(*track))
         {
@@ -51,12 +51,13 @@
     void duplicateDrumLane(te::AudioTrack& track)
     {
         using namespace drumMaster;
-        if (!editingStopped() || !canDuplicateDrumLane(track))
+        if (!canChangeGraph() || !canDuplicateDrumLane(track) || (!editingStopped() && !liveTrackStructure(track, false)))
             return;
         auto* master = drumMaster::find(*edit);
         auto& history = edit->getUndoManager();
-        track.flushStateToValueTree();
-        auto copy = track.state.createCopy();
+        if (editingStopped())
+            track.flushStateToValueTree();
+        auto copy = editingStopped() ? track.state.createCopy() : explicitSnapshot(track.state);
         te::EditItemID::remapIDs(copy, nullptr, *edit);
         copy.setProperty(sourceProperty, master->itemID, nullptr);
         const auto base = track.getName() + " Copy";
@@ -78,6 +79,8 @@
 
     void toggleDrumOverlap(ju::ValueTree lane)
     {
+        if (!editingStopped())
+            return;
         auto& history = edit->getUndoManager();
         history.beginNewTransaction("Set drum overlap");
         lane.setProperty(drumMaster::overlapProperty, !static_cast<bool>(lane[drumMaster::overlapProperty]), &history);
@@ -85,6 +88,8 @@
 
     void refreshDrumLibrary()
     {
+        if (edit && !editingStopped())
+            return;
         if (edit)
             for (auto* track : te::getAudioTracks(*edit))
                 if (auto* instrument = drumMaster::sampler(*track))
@@ -106,9 +111,9 @@
         menu.addSectionHeader(reference.isEmpty() ? ju::String("No sample")
             : file.existsAsFile() ? file.getFileName() : "Missing sample: " + reference);
         menu.addItem(1, "GM note: " + (static_cast<int>(lane[noteProperty]) < 0 ? ju::String("Unassigned")
-            : lane[noteProperty].toString()));
-        menu.addItem(2, "Overlap", true, static_cast<bool>(lane[overlapProperty]));
-        menu.addItem(3, "Audition", file.existsAsFile());
+            : lane[noteProperty].toString()), editingStopped());
+        menu.addItem(2, "Overlap", editingStopped(), static_cast<bool>(lane[overlapProperty]));
+        menu.addItem(3, "Audition", editingStopped() && file.existsAsFile());
         menu.addItem(4, "Locate WAV");
 
         const auto files = scanLibrary(configuredFolder(DefaultFolder::drums));
@@ -129,9 +134,10 @@
             menu.addSubMenu(category, choices);
         }
 
-        menu.addItem(5, "Refresh Library");
+        menu.addItem(5, "Refresh Library", editingStopped());
         const int choice = menu.show();
-        if (!choice || !editingStopped())
+        if (!choice || !canChangeGraph() || !lane.isAChildOf(edit->state)
+            || (!editingStopped() && choice < 100 && choice != 4))
             return;
         auto& history = edit->getUndoManager();
         if (choice == 1)
@@ -141,7 +147,7 @@
             dialog.addTextEditor("note", lane[noteProperty].toString());
             dialog.addButton("Apply", 1);
             dialog.addButton("Cancel", 0, ju::KeyPress(ju::KeyPress::escapeKey));
-            if (dialog.runModalLoop() != 1)
+            if (dialog.runModalLoop() != 1 || !editingStopped() || !lane.isAChildOf(edit->state))
                 return;
             const auto text = dialog.getTextEditorContents("note").trim();
             const auto note = text.getIntValue();
@@ -164,12 +170,12 @@
                     | ju::FileBrowserComponent::canSelectFiles, [this, trackID, lane](const ju::File& selected) mutable {
                 auto* current = trackForID(trackID);
                 auto* instrument = current ? drumMaster::sampler(*current) : nullptr;
-                if (editingStopped() && instrument && lane.getParent() == instrument->state)
+                if (canChangeGraph() && instrument && lane.getParent() == instrument->state)
                 {
                     if (!te::AudioFile(engine, selected).isValid())
                         return report("Choose a readable drum sample");
                     const auto adopted = adoptProjectMedia(selected, "Samples");
-                    if (adopted == ju::File{})
+                    if (adopted == ju::File{} || !canChangeGraph() || !lane.isAChildOf(edit->state))
                         return;
                     auto& undo = edit->getUndoManager();
                     undo.beginNewTransaction("Locate drum sample");
@@ -191,6 +197,8 @@
                     return;
                 reference = te::SourceFileReference::findPathFromFile(*edit, adopted, true);
             }
+            if (!canChangeGraph() || !lane.isAChildOf(edit->state))
+                return;
             history.beginNewTransaction("Select drum sample");
             lane.setProperty(sampleProperty, reference, &history);
         }
