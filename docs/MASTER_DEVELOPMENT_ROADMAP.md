@@ -39,7 +39,7 @@ Cleanup: [Z register](Z-register.md). Z-002, Z-010 refinement and Z-011–014 ac
 
 | Placeholder | Scope |
 | --- | --- |
-| v0.51.0 | Advanced Drum Master Recording — lower priority; detailed scope deferred |
+| v0.51.0 | Advanced Drum Master Recording — lower priority; detailed scope deferred ; live MIDI recording (computer keyboard, physical MIDI, future VMI, monitoring, additive overdub and loop capture), explicitly deferred from alpha; [IDEA-010](https://github.com/mlzion/SimpleDAW/blob/design-sandbox/SIMPLEDAW_IDEAS.md#idea-010--drum-master-live-midi-recording-2026-12-21), technical feasibility and detailed design pending |
 | v0.52.0 | Track management and parent/child routing |
 | v0.56.0 | Advanced MIDI Recording — independent velocity and expression recording, controller overdubbing |
 | v0.58.0 | Advanced automation and LFO — deferred UAT integration and copy/paste qualification, other extensions; clip ADSR/LFO are separate clip effects, not Mixer automation; scope subject to review |
