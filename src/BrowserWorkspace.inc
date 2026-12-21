@@ -27,6 +27,10 @@
             resized();
             updateControls();
         };
+        browser.allowed = [this](const pluginBrowser::Entry& item) {
+            return editingStopped() || (canChangeGraph() && item.native
+                && (!item.instrument || item.native != int(InstrumentKind::fourOsc)));
+        };
         browser.choose = [this](pluginBrowser::Entry item) { applyBrowserEntry(item); };
         forEachNativeEffect([this]<typename Effect>(int id, const char* name, const char* category) {
             browser.builtins.push_back({"effect_" + ju::String(id), name, category, id, false, {}});
@@ -64,13 +68,14 @@
 
     bool browserDestination(const MixerTarget& target, bool instrument) const
     {
-        if (!editingStopped() || !target.plugins || !inspectorVisible())
+        if (!canChangePlugins(target.plugins) || !inspectorVisible())
             return false;
         auto* track = target.track;
         if (track && track->isFrozen(te::Track::anyFreeze))
             return false;
         return !instrument || (!panels.mixerOpen && track && !drumMaster::isDrum(*track)
-                               && trackType(*track) == TrackType::midi);
+                               && trackType(*track) == TrackType::midi
+                               && (editingStopped() || track->getOutput().usesDefaultAudioOut()));
     }
 
     te::Plugin::Ptr loadBrowserPlugin(const ju::PluginDescription& description, te::AudioTrack* track)
@@ -93,7 +98,7 @@
     void applyBrowserEntry(const pluginBrowser::Entry& item)
     {
         const auto target = resolveInspectorChannel();
-        if (!browserDestination(target, item.instrument))
+        if (!browserDestination(target, item.instrument) || (!editingStopped() && !item.native))
             return;
         if (item.instrument)
         {

@@ -601,7 +601,7 @@ private:
     bool differsFromCheckpoint() const
     {
         const EffectTiming comparison(diagnostics, DiagnosticRecorder::project, "Dirty-state comparison");
-        // Compare live subtrees in place. Only the save checkpoint needs a deep copy.
+        // Only normalise differing subtrees of a playback checkpoint.
         const auto& live = edit->state;
         if (!savedProjectState.isValid() || !projectProperties(live).isEquivalentTo(projectProperties(savedProjectState)))
             return true;
@@ -610,7 +610,11 @@ private:
         {
             if (child.hasType(te::IDs::TRANSPORT))
                 continue;
-            if (index >= savedProjectState.getNumChildren() || !child.isEquivalentTo(savedProjectState.getChild(index++)))
+            if (index >= savedProjectState.getNumChildren())
+                return true;
+            const auto saved = savedProjectState.getChild(index++);
+            if (!child.isEquivalentTo(saved)
+                && (!playbackCheckpoint || !explicitSnapshot(child).isEquivalentTo(saved)))
                 return true;
         }
         return index != savedProjectState.getNumChildren();
@@ -636,9 +640,12 @@ private:
         return flushed && differsFromCheckpoint();
     }
 
-    void setSavedProjectCheckpoint()
+    bool playbackCheckpoint = false;
+
+    void setSavedProjectCheckpoint(ju::ValueTree snapshot = ju::ValueTree())
     {
-        savedProjectState = edit->state.createCopy();
+        playbackCheckpoint = snapshot.isValid();
+        savedProjectState = playbackCheckpoint ? snapshot : edit->state.createCopy();
         if (const auto transport = savedProjectState.getChildWithName(te::IDs::TRANSPORT); transport.isValid())
             savedProjectState.removeChild(transport, nullptr);
         projectTitleRevision = {};
@@ -1070,7 +1077,7 @@ private:
 
     bool save()
     {
-        if (!ready())
+        if (!canSaveProject())
             return false;
         WorkMonitor::Operation operation(monitor, "Saving project");
 
@@ -1103,13 +1110,29 @@ private:
             if (paused)
                 mixerAutomation::followTransport(*edit, true, edit->getTransport().getPosition());
         } };
+        ju::ValueTree playbackState;
         const bool saved = [&] {
             const EffectTiming serialization(diagnostics, DiagnosticRecorder::project, "Project save");
-            return te::EditFileOperations(*edit).save(false, true, false);
+            if (!canSaveProject())
+                return false;
+            if (editingStopped())
+                return te::EditFileOperations(*edit).save(false, true, false);
+
+            // Native flush stores effective/explicit parameter differences
+            // through Undo. Snapshot the qualified tree-backed states directly
+            // so a live Save cannot extend history or discard Redo.
+            playbackState = explicitSnapshot(edit->state);
+            ju::TemporaryFile temporary(projectFile);
+            auto xml = playbackState.createXml();
+            if (!xml || !xml->writeTo(temporary.getFile()) || !canSaveProject()
+                || !temporary.overwriteTargetFileWithTemporary())
+                return false;
+            edit->resetChangedStatus();
+            return true;
         }();
         if (saved)
         {
-            setSavedProjectCheckpoint();
+            setSavedProjectCheckpoint(playbackState);
             rememberProject(projectFile);
         }
         report(saved ? "Project saved" : "Could not save project");

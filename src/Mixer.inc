@@ -265,7 +265,7 @@
         void mouseDown(const ju::MouseEvent& event) override
         {
             if (event.eventComponent == this && event.y < 30 && event.mods.isLeftButtonDown()
-                && !event.mods.isPopupMenu() && owner.editingStopped() && !owner.autoEditing)
+                && !event.mods.isPopupMenu() && owner.canChangeGraph() && !owner.autoEditing)
             {
                 owner.trackDragAnchor = id;
                 owner.actionSelection.requestedArea = EditingArea::tracks;

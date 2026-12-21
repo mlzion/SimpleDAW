@@ -272,6 +272,98 @@
                    "B2 playback deletion keeps transport running in one named transaction"))
             return false;
         gui.hidePianoRoll();
+        if (!check(!gui.canUseHistory(false), "B4 MIDI history stays stopped-only"))
+            return false;
+        gui.moveSongMarker(marker, seconds(2.5));
+        gui.useHistory(false);
+        if (!check(markerPosition(marker) == seconds(2) && gui.canUseHistory(true), "B4 live marker Undo"))
+            return false;
+        gui.useHistory(true);
+        if (!check(markerPosition(marker) == seconds(2.5) && transport.isPlaying(), "B4 live marker Redo"))
+            return false;
+
+        auto& history = gui.edit->getUndoManager();
+        history.beginNewTransaction("Move song marker");
+        auto mixedMarker = marker;
+        mixedMarker.setProperty("designation", "Mixed", &history);
+        live->setName("Mixed history");
+        history.beginNewTransaction();
+        if (!check(!gui.canUseHistory(false), "B4 mixed actions rejected even with a familiar name"))
+            return false;
+
+        gui.selectTrack(gui.visibleTracks().indexOf(live));
+        const int trackTotal = gui.visibleTracks().size();
+        {
+            const ju::ScopedValueSetter<bool> transition(gui.recordingTransition, true);
+            gui.addTrack(true);
+            if (!check(gui.visibleTracks().size() == trackTotal && !gui.canSaveProject()
+                       && !gui.canChangeInput(*live) && !gui.canDispatch(Action::copy, EditingArea::tracks),
+                       "B4 recording transition rejects stale structural and Save commands"))
+                return false;
+        }
+        const auto graphStart = transport.getPosition();
+        gui.addTrack(true);
+        auto* added = gui.actionTrack();
+        if (!check(added && gui.visibleTracks().size() == trackTotal + 1 && !gui.canUseHistory(false),
+                   "B4 live track insertion keeps structural history protected"))
+            return false;
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        gui.selectTrackInstrument(*added, InstrumentKind::soundFont);
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        step();
+        const auto generation = added->soundFontDisplay->stopGeneration.load();
+        {
+            const ju::ScopedValueSetter<bool> transition(gui.recordingTransition, true);
+            gui.selectTrackInstrument(*added, InstrumentKind::none);
+            if (!check(instrumentKind(*added) == InstrumentKind::soundFont, "B4 protected instrument replacement"))
+                return false;
+        }
+        gui.selectTrackInstrument(*added, InstrumentKind::none);
+        if (!check(instrumentKind(*added) == InstrumentKind::none
+                   && added->soundFontDisplay->stopGeneration.load() != generation,
+                   "B4 replacement requests local voice termination"))
+            return false;
+#endif
+        gui.edit->dispatchPendingUpdatesSynchronously();
+        if (!check(waitFor([&] {
+                return transport.isPlaying() && transport.getPosition() > graphStart
+                    && gui.edit->getCurrentPlaybackContext() == context
+                    && block.getMagnitude(0, 0, block.getNumSamples()) > 0.01f;
+            }), "B4 unrelated audio continues after graph replacement"))
+            return false;
+
+        const MixerStrip::Destination pan { live->itemID, MixerStrip::balance };
+        gui.setMixerParameter(gui.resolveMixerChannel(live->itemID), MixerStrip::balance, 25);
+        history.beginNewTransaction("B4 automation");
+        if (!gui.editMixerCurve(pan, [&](auto& curve) { curve.addPoint(seconds(1), -0.5f, 0); }))
+            return false;
+        history.beginNewTransaction();
+        mixerAutomation::followTransport(*gui.edit, true, transport.getPosition());
+        gui.moveSongMarker(marker, seconds(3));
+        gui.useHistory(false);
+        const auto undoBeforeSave = history.getUndoDescriptions();
+        if (!check(gui.effectiveMixerValue(pan) == -50.0 && gui.save() && transport.isPlaying()
+                   && history.getUndoDescriptions() == undoBeforeSave && gui.canUseHistory(true)
+                   && !gui.differsFromCheckpoint()
+                   && gui.effectiveMixerValue(pan) == -50.0, "B4 Save preserves active automation"))
+            return false;
+        const auto xml = ju::XmlDocument::parse(file);
+        const auto* fader = audioRouting::fader(*live);
+        if (!xml || !fader)
+            return false;
+        const auto findSaved = [&](auto&& self, ju::ValueTree node) -> ju::ValueTree {
+            if (node.hasType(te::IDs::PLUGIN) && te::EditItemID::fromID(node) == fader->itemID)
+                return node;
+            for (auto child : node)
+                if (auto found = self(self, child); found.isValid())
+                    return found;
+            return {};
+        };
+        const auto saved = findSaved(findSaved, ju::ValueTree::fromXml(*xml));
+        if (!check(std::abs(static_cast<double>(saved[te::IDs::pan]) - 0.25) < 0.001
+                   && saved.getChildWithName(te::IDs::AUTOMATIONCURVE).getNumChildren() > 0,
+                   "B4 saved explicit pan and envelope survive effective playback value"))
+            return false;
         gui.pause();
         if (!check(gui.transportPhase() == TransportPhase::paused && gui.editingStopped()
                    && gui.canEditMetadata() && gui.canNavigateTimeline(), "B1 paused editing"))

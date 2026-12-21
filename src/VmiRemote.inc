@@ -294,8 +294,7 @@
             switch (command.control)
             {
                 case Control::arm:
-                    if (editingStopped())
-                        setTrackInputArmed(*target.track, enabled);
+                    setTrackInputArmed(*target.track, enabled);
                     break;
                 case Control::mute:
                     if (!target.track || target.fxBus)

@@ -4587,7 +4587,9 @@ private:
         const auto* track = trackAt(selection);
         switch (id)
         {
-            case saveProject: case saveProjectAs: case exportAudio: info.setActive(stopped); break;
+            case newProject: case openProject: info.setActive(!edit || stopped); break;
+            case saveProject: info.setActive(canSaveProject()); break;
+            case saveProjectAs: case exportAudio: info.setActive(stopped); break;
             case undo: info.setActive(canUseHistory(false)); break;
             case redo: info.setActive(canUseHistory(true)); break;
             case cut: info.setActive(canDispatch(UniversalAction::cut)); break;
@@ -4600,7 +4602,7 @@ private:
                 info.setActive(stopped && activeEditingArea() == EditingArea::timeline && missingWave(selectedClip())
                     && familyWritable(*selectedClip()));
                 break;
-            case audioTrack: case midiTrack: info.setActive(editingStopped() && canAddTrack()); break;
+            case audioTrack: case midiTrack: info.setActive(canChangeGraph() && canAddTrack()); break;
             case importMidiFile: info.setActive(stopped && track); break;
             case importAudio: info.setActive(stopped && track && !drumMaster::isDrum(*track)); break;
             case midiItem: info.setActive(canEditClips() && track && !drumMaster::isLane(*track)); break;
@@ -4897,16 +4899,183 @@ private:
         return canEditClips() && activeEditingArea() == EditingArea::timeline;
     }
 
+    // Tracktion rebuilds the playing graph asynchronously. Keep preparation,
+    // recording and resource publication outside these structural commands.
+    bool canChangeGraph() const
+    {
+        if (!canEditClips() || (!editingStopped() && (parameterGesture || effectsEditor.activeDrag)))
+            return false;
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (pendingSoundFontPlay)
+            return false;
+#endif
+        return true;
+    }
+
+    static bool livePluginState(const ju::ValueTree& state)
+    {
+        if (state.hasType(te::IDs::PLUGIN))
+        {
+            const auto type = state[te::IDs::type].toString();
+            if (type == te::ExternalPlugin::xmlTypeName || type == te::FourOscPlugin::xmlTypeName
+                || te::EditItemID::fromProperty(state, te::IDs::masterPluginID).isValid())
+                return false;
+        }
+        for (auto child : state)
+            if (!livePluginState(child))
+                return false;
+        return true;
+    }
+
+    static bool hasUnsupportedAutomation(te::Plugin& plugin)
+    {
+        auto* volume = dynamic_cast<te::VolumeAndPanPlugin*>(&plugin);
+        auto* send = dynamic_cast<te::AuxSendPlugin*>(&plugin);
+        for (auto* parameter : plugin.getAutomatableParameters())
+            if (parameter->hasAutomationPoints()
+                && !(volume && (parameter == volume->volParam.get() || parameter == volume->panParam.get()))
+                && !(send && parameter == send->gain.get()))
+                return true;
+        return false;
+    }
+
+    bool canChangePlugins(const te::PluginList* list) const
+    {
+        if (!list || !canChangeGraph())
+            return false;
+        if (!editingStopped())
+            for (auto* plugin : *list)
+                if (!livePluginState(plugin->state) || hasUnsupportedAutomation(*plugin))
+                    return false;
+        return true;
+    }
+
+    bool canSaveProject() const
+    {
+        if (editingStopped())
+            return true;
+        if (!canChangeGraph() || projectFile == ju::File{})
+            return false;
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+        if (soundFontLoadsPending())
+            return false;
+#endif
+        if (edit->getParameterControlMappings().getNumControllerIDs() != 0
+            || edit->state.getChildWithName(te::IDs::CONTROLLERMAPPINGS).isValid())
+            return false;
+        for (auto* track : te::getAudioTracks(*edit))
+            for (auto* clip : track->getClips())
+                if (auto* wave = dynamic_cast<te::AudioClipBase*>(clip); wave && wave->getClipEffects())
+                    return false;
+        for (auto* plugin : te::getAllPlugins(*edit, true))
+        {
+            if (dynamic_cast<te::ExternalPlugin*>(plugin) || dynamic_cast<te::FourOscPlugin*>(plugin))
+                return false;
+            if (hasUnsupportedAutomation(*plugin))
+                return false;
+        }
+        return true;
+    }
+
+    // Playback writes effective values into attached properties. Normalise only
+    // the detached tree, never bypass a live envelope or suspend the callback.
+    ju::ValueTree explicitSnapshot(const ju::ValueTree& root) const
+    {
+        auto copy = root.createCopy();
+        const auto visit = [&](auto&& self, const ju::ValueTree& live, ju::ValueTree saved) -> void {
+            // TrackOutput persists positional numbers, even though the live
+            // destination follows the track ID across insertions and moves.
+            if (live.hasType(te::IDs::TRACK))
+                if (auto* track = te::findAudioTrackForID(*edit, te::EditItemID::fromID(live)))
+                    if (auto* destination = track->getOutput().getDestinationTrack())
+                        saved.getChildWithName(te::IDs::OUTPUTDEVICES).getChildWithName(te::IDs::DEVICE)
+                            .setProperty(te::IDs::name, "track " + ju::String(destination->getAudioTrackNumber()), nullptr);
+            if (live.hasType(te::IDs::PLUGIN) && (live.hasProperty(te::IDs::parameters)
+                || live.getChildWithName(te::IDs::AUTOMATIONCURVE).isValid()))
+            {
+                const auto plugin = te::findPluginForState(*edit, live);
+                const auto store = [&](te::AutomatableParameter& parameter, const ju::Identifier& property) {
+                    // Discard the engine's stale explicit-value cache when
+                    // materialising the explicit properties themselves.
+                    saved.removeProperty(te::IDs::parameters, nullptr);
+                    if (!parameter.hasAutomationPoints() && !live.hasProperty(te::IDs::parameters))
+                        return;
+                    saved.setProperty(property, parameter.getCurrentExplicitValue(), nullptr);
+                    const int index = live.indexOf(parameter.getCurve().state);
+                    if (index >= 0)
+                        saved.getChild(index).setProperty(te::IDs::bypass, true, nullptr);
+                };
+                if (auto* volume = dynamic_cast<te::VolumeAndPanPlugin*>(plugin.get()))
+                {
+                    store(*volume->volParam, te::IDs::volume);
+                    store(*volume->panParam, te::IDs::pan);
+                }
+                else if (auto* send = dynamic_cast<te::AuxSendPlugin*>(plugin.get()))
+                    store(*send->gain, te::IDs::auxSendSliderPos);
+            }
+            for (int i = 0; i < live.getNumChildren(); ++i)
+                self(self, live.getChild(i), saved.getChild(i));
+        };
+        visit(visit, root, copy);
+        return copy;
+    }
+
     bool canUseHistory(bool redoAction) const
     {
-        if (autoEditing && automationEditor.editable() && !countInPending())
-        {
-            auto& history = edit->getUndoManager();
-            if ((redoAction ? history.getRedoDescription() : history.getUndoDescription()) == AutomationEditor::transactionName)
-                return true;
-        }
-        return editingStopped() && (redoAction ? edit->getUndoManager().canRedo()
-                                               : edit->getUndoManager().canUndo());
+        if (!edit)
+            return false;
+        auto& history = edit->getUndoManager();
+        if (editingStopped())
+            return redoAction ? history.canRedo() : history.canUndo();
+        if (!canChangeGraph())
+            return false;
+
+        // Classify every action on the actual Undo/Redo side. Never infer safety
+        // from a name, or replay a transaction to discover its contents.
+        enum class Kind { unknown, marker, track, automation };
+        Kind transaction = Kind::unknown;
+        return history.transactionMatches(redoAction, [&](const ju::UndoableAction& action) {
+            ju::Identifier key;
+            ju::ValueTree child;
+            const auto target = ju::ValueTree::describeAction(action, key, child);
+            Kind kind = Kind::unknown;
+            if ((target == edit->state && child.hasType(songMarkersType))
+                || (target.hasType(songMarkersType) && child.hasType(songMarkerType))
+                || (target.hasType(songMarkerType) && target.getParent() == songMarkers()
+                    && (key == "position" || key == "designation" || key == "colour")))
+                kind = Kind::marker;
+            else if (target.hasType(te::IDs::TRACK) && target.isAChildOf(edit->state)
+                     && (key == te::IDs::name || key == te::IDs::mute || key == te::IDs::solo || key == "colour"))
+                kind = Kind::track;
+            else if ((target.hasType(te::IDs::POINT) && (key == te::IDs::t || key == te::IDs::v || key == te::IDs::c))
+                     || (target.hasType(te::IDs::AUTOMATIONCURVE) && child.hasType(te::IDs::POINT))
+                     || (target.hasType(te::IDs::PLUGIN) && child.hasType(te::IDs::AUTOMATIONCURVE)))
+            {
+                const auto curve = child.hasType(te::IDs::AUTOMATIONCURVE) ? child
+                    : target.hasType(te::IDs::POINT) ? target.getParent() : target;
+                // The first point and its curve are separate actions. On Redo
+                // the curve can still be detached, but the parameter owns it.
+                for (auto* plugin : te::getAllPlugins(*edit, true))
+                {
+                    const auto owns = [&](te::AutomatableParameter& parameter) {
+                        return parameter.getCurve().state == curve && (child != curve || plugin->state == target);
+                    };
+                    if (auto* volume = dynamic_cast<te::VolumeAndPanPlugin*>(plugin))
+                    {
+                        if (owns(*volume->volParam) || owns(*volume->panParam))
+                            kind = Kind::automation;
+                    }
+                    else if (auto* send = dynamic_cast<te::AuxSendPlugin*>(plugin); send && owns(*send->gain))
+                        kind = Kind::automation;
+                    if (kind != Kind::unknown)
+                        break;
+                }
+            }
+            if (kind == Kind::unknown || (transaction != Kind::unknown && kind != transaction))
+                return false;
+            transaction = kind;
+            return true;
+        });
     }
 
     static ju::String historyDescription(const ju::String& description)
@@ -5167,7 +5336,7 @@ private:
         WorkMonitor::Operation operation(monitor, redoAction ? "Restoring redo" : "Restoring undo");
         const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, redoAction ? "Redo" : "Undo");
         automationEditor.resetSelection();
-        const bool liveAutomation = autoEditing && edit->getTransport().isPlaying();
+        const bool liveAutomation = transportPhase() == TransportPhase::playback;
         const auto* primary = liveAutomation ? nullptr : trackAt(selection);
         const auto primaryID = primary ? primary->itemID : te::EditItemID{};
         const auto drumNotes = liveAutomation ? std::vector<ju::ValueTree>{} : selectedDrumNoteIDs();
@@ -6390,6 +6559,7 @@ private:
         ju::ValueTree state;
         TrackOutputSetting output;
         std::vector<TrackInputSetting> inputs;
+        bool live = false;
     };
 
     struct TrackSettings
@@ -6424,10 +6594,34 @@ private:
             track.getOutput().setOutputToDeviceID(output.device);
     }
 
+    bool liveTrackStructure(te::AudioTrack& track, bool deleting) const
+    {
+        if (track.isFrozen(te::Track::anyFreeze) || !livePluginState(track.state)
+            || (!drumMaster::isLane(track) && !track.getOutput().usesDefaultAudioOut()))
+            return false;
+        for (auto* plugin : track.pluginList)
+            if (hasUnsupportedAutomation(*plugin))
+                return false;
+        for (auto* clip : track.getClips())
+            if (!liveClipSupported(*clip) || cloneMembers(*clip).size() > 1 || clipLock::takeMember(*clip))
+                return false;
+        if (!deleting)
+            return true;
+        for (auto* other : te::getAudioTracks(*edit))
+            if (other->getOutput().getDestinationTrack() == &track)
+                return false;
+        for (auto* input : edit->getAllInputDevices())
+            if (input->owner.isTrackDevice() && input->getTargets().contains(track.itemID))
+                return false;
+        return !track.getWaveInputDevice().isEnabled() && !track.getMidiInputDevice().isEnabled();
+    }
+
     TrackSnapshot snapshotTrack(te::AudioTrack& track)
     {
-        track.flushStateToValueTree();
-        TrackSnapshot snapshot { track.state.createCopy(), trackOutput(track), {} };
+        if (editingStopped())
+            track.flushStateToValueTree();
+        TrackSnapshot snapshot { editingStopped() ? track.state.createCopy() : explicitSnapshot(track.state),
+                                 trackOutput(track), {}, liveTrackStructure(track, false) };
         for (int i = 0; i < snapshot.state.getNumChildren(); ++i)
             clearCloneIdentity(snapshot.state.getChild(i), nullptr);
         for (auto device : edit->state.getChildWithName(te::IDs::INPUTDEVICES))
@@ -6458,8 +6652,10 @@ private:
 
     void pasteTrack(te::AudioTrack& anchor, const TrackSnapshot& snapshot)
     {
+        if (!canChangeGraph() || (!editingStopped() && !snapshot.live))
+            return;
         const auto devices = edit->state.getChildWithName(te::IDs::INPUTDEVICES);
-        if (!snapshot.inputs.empty())
+        if (!snapshot.inputs.empty() && editingStopped())
             edit->getTransport().ensureContextAllocated();
         const auto instances = edit->getAllInputDevices();
         for (const auto& input : snapshot.inputs)
@@ -6467,6 +6663,7 @@ private:
             if (input.device.getParent() != devices || std::none_of(instances.begin(), instances.end(), [&](auto* instance) {
                     // Track-to-track input devices allow only one target.
                     return instance->state == input.device && !instance->owner.isTrackDevice() && !instance->isRecording()
+                        && (editingStopped() || instance->owner.isEnabled())
                         && input.monitoring && instance->owner.getMonitorMode() == *input.monitoring;
                 }))
             {
@@ -6726,8 +6923,12 @@ private:
                               const ju::String& name, const ju::String& failure)
     {
         auto* track = list.getOwnerTrack();
-        if (!editingStopped() || (track && track->isFrozen(te::Track::anyFreeze)))
+        if (!canChangePlugins(&list) || (track && track->isFrozen(te::Track::anyFreeze)))
             return false;
+        if (!editingStopped())
+            for (const auto& plugin : plugins)
+                if (!plugin || !livePluginState(plugin->state))
+                    return false;
         if (!plugins.empty() && list.size() + plugins.size() > pluginLimit(list))
         {
             report("Plugin limit reached");
@@ -6849,16 +7050,25 @@ private:
     {
         using Action = UniversalAction;
         const bool playbackCopy = action == Action::copy && transportPhase() == TransportPhase::playback;
-        if (!editingStopped() && (!canEditClips() || (area != EditingArea::timeline && area != EditingArea::window)))
+        if (!canEditClips() && !editingStopped())
             return false;
         if (area == EditingArea::tracks)
         {
+            if (!canChangeGraph())
+                return false;
             auto* track = actionTrack();
             if (action == Action::up || action == Action::down)
                 return trackMoveNeighbor(track, action);
             // The Mixer permits reordering, never editing the hidden arrangement.
             if (panels.mixerOpen)
                 return false;
+            if (!editingStopped())
+            {
+                if (action == Action::paste)
+                    return canPasteTrack() && trackClipboard->live;
+                if (!track || !liveTrackStructure(*track, action == Action::remove))
+                    return false;
+            }
             if (action == Action::duplicate)
                 return track && (drumMaster::isDrum(*track) ? canDuplicateDrumLane(*track)
                     : canAddTrack() && trackType(*track) != TrackType::invalid && outputAvailable(trackOutput(*track)));
@@ -6954,7 +7164,20 @@ private:
         {
             const auto* primary = trackAt(selection);
             const auto primaryID = primary ? primary->itemID : te::EditItemID{};
-            edit->deleteTrack(actionTrack());
+            auto& removing = *actionTrack();
+            if (!editingStopped())
+            {
+#if SIMPLEDAW_ENABLE_SOUNDFONT
+                if (removing.state.hasProperty("simpleDawSoundFontFile"))
+                {
+                    removing.soundFontDisplay->stopGeneration.fetch_add(1, std::memory_order_relaxed);
+                    invalidateFontRequest(removing);
+                }
+#endif
+                if (auto* sampler = drumMaster::sampler(removing))
+                    sampler->midiPanic();
+            }
+            edit->deleteTrack(&removing);
             selection = visibleTracks().indexOf(trackForID(primaryID));
             actionSelection.tracks.clear();
         }
@@ -7259,7 +7482,10 @@ private:
                             : ju::String(next == InstrumentKind::fourOsc ? "4OSC [native]"
                                 : next == InstrumentKind::soundFont ? "SoundFont" : "None"));
         const auto previous = instrumentKind(track);
-        if (!editingStopped() || (previous == next && !external) || (next == InstrumentKind::external && !external)
+        if (!canChangePlugins(&track.pluginList)
+            || (!editingStopped() && (!track.getOutput().usesDefaultAudioOut() || external
+                                      || next == InstrumentKind::external || next == InstrumentKind::fourOsc))
+            || (previous == next && !external) || (next == InstrumentKind::external && !external)
             || drumMaster::isDrum(track) || trackType(track) != TrackType::midi)
             return;
         te::Plugin::Ptr previousSynth { trackSynth(track) };
@@ -7268,7 +7494,7 @@ private:
         {
             replacement = loadBrowserPlugin(*external, &track);
             const auto target = resolveInspectorChannel();
-            if (!replacement || target.track != &track || !browserDestination(target, true))
+            if (!editingStopped() || !replacement || target.track != &track || !browserDestination(target, true))
                 return;
         }
         else if (next == InstrumentKind::fourOsc)
@@ -7285,6 +7511,7 @@ private:
         if (previous == InstrumentKind::soundFont)
         {
 #if SIMPLEDAW_ENABLE_SOUNDFONT
+            track.soundFontDisplay->stopGeneration.fetch_add(1, std::memory_order_relaxed);
             invalidateFontRequest(track);
 #endif
             track.state.removeProperty("simpleDawSoundFontFile", &undo);
@@ -7371,7 +7598,9 @@ private:
         const auto* project = edit.get();
         const auto safe = ju::Component::SafePointer<MainGui>(this);
         const auto resolveTrack = [safe, project, trackID] () -> te::AudioTrack* {
-            return safe && safe->edit.get() == project && safe->ordinaryTransport() ? safe->trackForID(trackID) : nullptr;
+            auto* current = safe && safe->edit.get() == project && safe->ordinaryTransport()
+                ? safe->trackForID(trackID) : nullptr;
+            return current && instrumentKind(*current) == InstrumentKind::soundFont ? current : nullptr;
         };
         auto values = simpleDaw::SoundFontEditor::defaults;
         for (std::size_t i = 0; i < values.size(); ++i)
@@ -7579,7 +7808,10 @@ private:
     bool canEditInspectorEffect(UniversalAction action, const MixerTarget& target,
                                 const std::vector<te::Plugin*>& effects) const
     {
-        if (!target.plugins)
+        if (!canChangePlugins(target.plugins))
+            return false;
+        if (!editingStopped() && action == UniversalAction::paste
+            && !std::all_of(effectClipboard.begin(), effectClipboard.end(), livePluginState))
             return false;
         const auto& ids = actionSelection.effects;
         if (action == UniversalAction::copy)
@@ -7605,7 +7837,7 @@ private:
     {
         const auto target = resolveInspectorChannel();
         auto effects = inspectorEffectsList(target);
-        if (!editingStopped() || slot < 0 || slot > static_cast<int>(effects.size()) || effects.empty())
+        if (!canChangePlugins(target.plugins) || slot < 0 || slot > static_cast<int>(effects.size()) || effects.empty())
             return false;
         if (auto* track = target.track; track && track->isFrozen(te::Track::anyFreeze))
             return false;
@@ -7666,7 +7898,7 @@ private:
         }
         const auto id = effects[row]->itemID;
         const bool toggle = event.mods.isRightButtonDown();
-        if (!toggle && editingStopped())
+        if (!toggle && canChangePlugins(resolveInspectorChannel().plugins))
             effectDragAnchor = id;
         if (toggle || !actionSelection.effects.contains(id) || !effectDragAnchor.isValid())
             ActionSelection::click(actionSelection.effects, id, toggle);
@@ -7720,7 +7952,7 @@ private:
 
     void addInspectorEffect(MixerTarget target, int choice, const pluginBrowser::Entry* external = nullptr)
     {
-        if (!editingStopped() || !target.plugins)
+        if (!canChangePlugins(target.plugins) || (external && !editingStopped()))
             return;
         WorkMonitor::Operation operation(monitor, external ? "Adding VST3 effect" : "Adding effects");
         const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, external ? "VST3 effect add" : "Native effect add");
@@ -7734,7 +7966,7 @@ private:
             plugin = loadBrowserPlugin(external->description, target.track);
             // A hosted editor can dispatch messages during initialisation.
             const auto current = resolveInspectorChannel();
-            if (!plugin || current.plugins != target.plugins || !browserDestination(current, false)
+            if (!editingStopped() || !plugin || current.plugins != target.plugins || !browserDestination(current, false)
                 || inspectorEffectsList(current).size() >= maxInspectorEffects)
                 return;
             target = current;
@@ -7784,7 +8016,7 @@ private:
 
     void editInspectorEffect(UniversalAction action)
     {
-        if (!editingStopped())
+        if (!canChangeGraph())
             return;
         const auto target = resolveInspectorChannel();
         const auto effects = inspectorEffectsList(target);
@@ -8161,7 +8393,7 @@ private:
 
     void addTrack(bool midi)
     {
-        if (!ready() || !editingStopped())
+        if (!canChangeGraph())
             return;
         const auto tracks = visibleTracks();
         const auto count = std::count_if(tracks.begin(), tracks.end(),
@@ -8746,28 +8978,58 @@ private:
         return input.getName();
     }
 
+    bool canChangeInput(te::AudioTrack& track) const
+    {
+        if (editingStopped())
+            return true;
+        if (!canChangeGraph() || !edit->getCurrentPlaybackContext() || !livePluginState(track.state))
+            return false;
+        for (auto* input : edit->getAllInputDevices())
+            if (input->getTargets().contains(track.itemID)
+                && (input->isRecording() || input->owner.isTrackDevice() || !input->owner.isEnabled()))
+                return false;
+        return true;
+    }
+
+    // setMonitorMode restarts all transports. Never change device-wide
+    // preferences to make a playback assignment or arm operation possible.
+    bool canArmInput(te::AudioTrack& track) const
+    {
+        if (!canChangeInput(track) || drumMaster::isDrum(track) || !trackHasEnabledInput(track))
+            return false;
+        if (!editingStopped())
+            for (auto* input : edit->getAllInputDevices())
+                if (input->getTargets().contains(track.itemID)
+                    && input->owner.getMonitorMode() != te::InputDevice::MonitorMode::automatic)
+                    return false;
+        return true;
+    }
+
     void chooseInspectorInput()
     {
         auto* track = inspectorContext == EditingArea::tracks ? actionTrack() : nullptr;
-        if (!editingStopped() || !track)
+        if (!track || !canChangeInput(*track))
             return;
         const auto type = trackType(*track);
         if (type != TrackType::midi && type != TrackType::audio)
             return;
-        auto& manager = engine.getDeviceManager();
-        if (type == TrackType::midi)
+        if (editingStopped())
         {
-            for (const auto& input : manager.getMidiInDevices())
-                if (input->getDeviceType() == te::InputDevice::physicalMidiDevice)
-                    input->setEnabled(true);
+            auto& manager = engine.getDeviceManager();
+            if (type == TrackType::midi)
+            {
+                for (const auto& input : manager.getMidiInDevices())
+                    if (input->getDeviceType() == te::InputDevice::physicalMidiDevice)
+                        input->setEnabled(true);
+            }
+            else
+            {
+                for (int i = 0; i < manager.getNumWaveInDevices(); ++i)
+                    if (auto* input = manager.getWaveInDevice(i))
+                        input->setEnabled(true);
+            }
+            edit->getTransport().ensureContextAllocated();
         }
-        else
-        {
-            for (int i = 0; i < manager.getNumWaveInDevices(); ++i)
-                if (auto* input = manager.getWaveInDevice(i))
-                    input->setEnabled(true);
-        }
-        edit->getTransport().ensureContextAllocated();
 
         auto* project = edit.get();
         const auto id = track->itemID;
@@ -8781,11 +9043,21 @@ private:
             if (device.getDeviceType() == kind && device.isEnabled())
             {
                 devices.add(device.getDeviceID());
-                menu.addItem(devices.size() + 1, inputRouteLabel(device), true, input->getTargets().contains(id));
+                menu.addItem(devices.size() + 1, inputRouteLabel(device),
+                    editingStopped() || device.getMonitorMode() == te::InputDevice::MonitorMode::automatic,
+                    input->getTargets().contains(id));
             }
         }
         const auto choice = menu.show();
-        if (choice == 0 || edit.get() != project || !editingStopped() || !trackForID(id))
+        if (choice == 0 || edit.get() != project || !trackForID(id) || !canChangeInput(*trackForID(id)))
+            return;
+        const auto available = edit->getAllInputDevices();
+        if (choice > 1 && std::none_of(available.begin(), available.end(), [&](auto* input) {
+                auto& device = input->getInputDevice();
+                return device.isEnabled() && device.getDeviceType() == kind
+                    && device.getDeviceID() == devices[choice - 2] && !input->isRecording()
+                    && (editingStopped() || device.getMonitorMode() == te::InputDevice::MonitorMode::automatic);
+            }))
             return;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction("Choose track input");
@@ -8862,7 +9134,7 @@ private:
 
     void setTrackInputArmed(te::AudioTrack& track, bool armed)
     {
-        if (!editingStopped() || drumMaster::isDrum(track) || !trackHasEnabledInput(track))
+        if (!canArmInput(track))
             return;
         const auto id = track.itemID;
         if (trackIsArmed(track) == armed)
@@ -9989,7 +10261,7 @@ private:
 
     std::optional<TrackReorder> trackReorderAt(ju::Point<int> point) const
     {
-        if (!editingStopped() || point.x < 0 || point.x >= headerWidth
+        if (!canChangeGraph() || point.x < 0 || point.x >= headerWidth
             || point.y < rulerHeight || point.y >= arrangement.getHeight())
             return {};
         const int row = rowAt(point.y);
@@ -10003,7 +10275,7 @@ private:
     {
         auto* anchor = trackForID(trackDragAnchor);
         auto* target = tracks[targetRow];
-        if (!editingStopped() || !anchor || !target || drumMaster::isMaster(*anchor) || !actionSelection.tracks.contains(trackDragAnchor))
+        if (!canChangeGraph() || !anchor || !target || drumMaster::isMaster(*anchor) || !actionSelection.tracks.contains(trackDragAnchor))
             return {};
         const bool lanes = drumMaster::isLane(*anchor);
         const auto parent = anchor->state.getParent();
@@ -10061,11 +10333,14 @@ private:
 
     void applyTrackReorder(const TrackReorder& plan)
     {
-        if (!editingStopped())
+        if (!canChangeGraph())
+            return;
+        auto parent = plan.parent;
+        if (!parent.isValid() || (parent != edit->state && !parent.isAChildOf(edit->state))
+            || std::any_of(plan.order.begin(), plan.order.end(), [&](auto tree) { return tree.getParent() != parent; }))
             return;
         auto& undo = edit->getUndoManager();
         undo.beginNewTransaction(plan.rootOrder ? "Reorder tracks" : "Reorder drum lanes");
-        auto parent = plan.parent;
         std::vector<int> slots;
         for (const auto& track : plan.order)
             slots.push_back(parent.indexOf(track));
@@ -10178,7 +10453,7 @@ private:
                 recordTrackSelection("Arrangement track selection", track);
                 if (!panels.mixerOpen && effectsEditor.target && effectsEditor.target->track != track->itemID)
                     closeEffectsEditor();
-                if (editingStopped() && event.x < headerWidth - 24)
+                if (canChangeGraph() && event.x < headerWidth - 24)
                     trackDragAnchor = track->itemID;
                 if (!trackDragAnchor.isValid() || !actionSelection.tracks.contains(track->itemID))
                 {
@@ -10739,7 +11014,7 @@ private:
             clipDragPlan.clear();
             dragPreview.reset();
         }
-        const bool allowCreation = editingStopped() && canAddTrack();
+        const bool allowCreation = canChangeGraph() && canAddTrack();
         for (auto* control : trackCreationButtons)
             control->setEnabled(allowCreation);
         recordButton->setToggleState(recordActive(), ju::dontSendNotification);
@@ -10945,7 +11220,7 @@ private:
         const bool laneLayoutChanged = drumCollapse.isVisible() != drumMasterSelected;
         drumKitButton.setVisible(isDrum);
         drumKitButton.setButtonText(drumMasterSelected ? "ADD LANE" : "DRUM SAMPLE");
-        drumKitButton.setEnabled(canEditInspector && (!drumMasterSelected
+        drumKitButton.setEnabled(isDrum && canChangeGraph() && (!drumMasterSelected
             || drumMaster::lanes(*inspectorTrack).size() < drumMaster::maxLanes));
         drumCollapse.setVisible(drumMasterSelected);
         drumCollapse.setEnabled(drumMasterSelected && canEditMetadata());
@@ -11000,7 +11275,9 @@ private:
             static_cast<ju::Button*>(trackInputButtons[0])->setButtonText(
                 assigned.isEmpty() ? ju::String("INPUT") : assigned.joinIntoString(", "));
             static_cast<ju::Button*>(trackInputButtons[1])->setToggleState(armed, ju::dontSendNotification);
-            trackInputButtons[1]->setEnabled(canEditInspector && !isDrum && !assigned.isEmpty());
+            const bool inputAllowed = !isDrum && canChangeInput(*inspectorTrack);
+            trackInputButtons[0]->setEnabled(inputAllowed);
+            trackInputButtons[1]->setEnabled(inputAllowed && !assigned.isEmpty() && canArmInput(*inspectorTrack));
         }
         auto* eq = channelEQ(channelList);
         for (size_t index = 0; index < inspectorEQ.size(); ++index)
@@ -11048,7 +11325,7 @@ private:
                 }
             if (inspectorEffects.getSelectedRows() != rows)
                 inspectorEffects.setSelectedRows(rows, ju::dontSendNotification);
-            effectButtons.front()->setEnabled(canEditInspector && effects.size() < maxInspectorEffects && browserDestination(inspectorTarget, false));
+            effectButtons.front()->setEnabled(effects.size() < maxInspectorEffects && browserDestination(inspectorTarget, false));
             auto& disable = *static_cast<ju::TextButton*>(effectButtons[1]);
             disable.setEnabled(ids.size() == 1 && selected && canBypass(*selected));
             EffectsEditor::updateBypassIndicator(disable, ids.size() == 1 && selected && !selected->isEnabled());
