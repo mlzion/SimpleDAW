@@ -33,6 +33,7 @@ namespace te = tracktion;
 namespace ju = juce;
 #include "WorkMonitor.h"
 #include "DiagnosticRecorder.h"
+#include "LibraryFiles.h"
 #include "DrumMaster.h"
 #include "AudioRouting.h"
 #include "MixerAutomation.h"
@@ -454,6 +455,7 @@ static bool testLinuxAlsa(bool duplex)
 #include "ParameterPresetStore.h"
 #include "EffectsEditor.h"
 #include "PluginBrowser.h"
+#include "SaveReminder.h"
 
 class MainGui final : public ju::Component, private ju::Timer, private ju::MenuBarModel,
                       private ju::ApplicationCommandTarget, private te::TransportControl::Listener

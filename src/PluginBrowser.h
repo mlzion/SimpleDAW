@@ -27,7 +27,7 @@ struct Entry
         return (mode == Mode::management || instrument == (mode == Mode::instrument))
             && (format == "All" || format == (native ? "Native" : description.pluginFormatName))
             && (group.isEmpty() || category == group)
-            && (query.trim().isEmpty() || (name + " " + description.manufacturerName).containsIgnoreCase(query.trim()))
+            && (query.trim().isEmpty() || (name + " " + description.manufacturerName + " " + description.fileOrIdentifier).containsIgnoreCase(query.trim()))
             && (!favourites || favourite) && (showHidden || !hidden);
     }
 };
@@ -153,9 +153,9 @@ private:
         ju::StringArray files;
         for (int i = 0; i < locations.getNumPaths() && !threadShouldExit(); ++i)
         {
-            ju::FileSearchPath folder;
-            folder.add(locations[i]);
-            files.addArray(format->searchPathsForPlugins(folder, true, false));
+            for (const auto& file : simpleDaw::libraryFiles(locations[i], "vst3", [this] { return threadShouldExit(); }))
+                if (format->fileMightContainThisPluginType(file.getFullPathName()))
+                    files.add(file.getFullPathName());
         }
         files.removeDuplicates(false);
         auto& list = plugins.knownPluginList;
@@ -355,6 +355,10 @@ private:
         selectedRowsChanged(-1);
     }
 
+    ju::String getTooltipForRow(int row) override
+    {
+        return ju::isPositiveAndBelow(row, getNumRows()) ? visible[row]->description.fileOrIdentifier : ju::String{};
+    }
     int getNumRows() override { return int(visible.size()); }
     Entry* selected()
     {
@@ -379,7 +383,8 @@ private:
         if (active)
             g.fillAll(ju::Colour(0xff37597e));
         g.setColour(e.hidden ? ju::Colours::grey : ju::Colours::white);
-        g.drawText((e.favourite ? "* " : "") + e.name, 6, 0, width / 2 - 8, height, ju::Justification::centredLeft);
+        const auto label = e.native ? e.name : e.name + "  —  " + e.description.fileOrIdentifier;
+        g.drawText((e.favourite ? "* " : "") + label, 6, 0, width / 2 - 8, height, ju::Justification::centredLeft);
         g.drawText((e.native ? "Native" : "VST3") + ju::String(e.instrument ? "  Instrument  " : "  Effect  ")
                    + e.category, width / 2, 0, width / 2, height, ju::Justification::centredLeft);
     }

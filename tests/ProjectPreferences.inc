@@ -144,10 +144,17 @@
                        "history and the resource root persist"))
                 return false;
 
-            if (!writeTestWave(sample))
+            const auto nested = sample.getParentDirectory().getChildFile("Kit/Extras").getChildFile(sample.getFileName());
+            const auto bundle = sample.getParentDirectory().getChildFile("Kit/Module.vst3");
+            if (nested.getParentDirectory().createDirectory().failed() || !writeTestWave(sample)
+                || !writeTestWave(nested) || bundle.getChildFile("Contents/Inner.vst3").createDirectory().failed())
+                return false;
+            const auto modules = simpleDaw::libraryFiles(sample.getParentDirectory(), "vst3");
+            if (!check(modules.size() == 1 && modules[0] == bundle, "VST3 bundle is a single discovery result"))
                 return false;
             const auto available = drumMaster::scanLibrary(restarted.configuredFolder(DefaultFolder::drums));
-            if (!check(available.contains(sample) && drumMaster::sampleCategory(sample.getFileName()) == "Shaker"
+            if (!check(available.contains(sample) && available.contains(nested)
+                    && drumMaster::sampleCategory(sample.getFileName()) == "Shaker"
                     && drumMaster::sampleCategory("no-prefix.wav") == "Other"
                     && drumMaster::sampleLibraryReference(sample) == sample.getFullPathName()
                     && !drumMaster::scanLibrary(root.getChildFile("offline")).contains(sample),

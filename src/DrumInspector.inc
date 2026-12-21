@@ -20,7 +20,7 @@
             if (drumMaster::lanes(master).size() >= drumMaster::maxLanes)
                 return;
             undo.beginNewTransaction("Add drum lane");
-            if (auto* lane = drumMaster::addLane(master, "Drum " + ju::String(drumMaster::lanes(master).size() + 1), -1))
+            if (auto* lane = drumMaster::addLane(master, "Drum " + ju::String(drumMaster::lanes(master).size() + 1), drumMaster::nextLaneNote(master)))
             {
                 master.state.setProperty(drumMaster::collapsedProperty, false, &undo);
                 selectTrack(visibleTracks().indexOf(lane));
@@ -101,6 +101,18 @@
         updateControls();
     }
 
+    void auditionLane(te::AudioTrack& track)
+    {
+        if (!ordinaryTransport())
+            return;
+        if (auto* instrument = drumMaster::sampler(track))
+        {
+            if (editingStopped())
+                edit->getTransport().ensureContextAllocated();
+            instrument->audition();
+        }
+    }
+
     void showDrumLaneControls(te::AudioTrack& track, drumMaster::Sampler& sampler)
     {
         using namespace drumMaster;
@@ -113,10 +125,10 @@
         menu.addItem(1, "GM note: " + (static_cast<int>(lane[noteProperty]) < 0 ? ju::String("Unassigned")
             : lane[noteProperty].toString()), editingStopped());
         menu.addItem(2, "Overlap", editingStopped(), static_cast<bool>(lane[overlapProperty]));
-        menu.addItem(3, "Audition", editingStopped() && file.existsAsFile());
         menu.addItem(4, "Locate WAV");
 
-        const auto files = scanLibrary(configuredFolder(DefaultFolder::drums));
+        const auto userRoot = configuredFolder(DefaultFolder::drums);
+        const auto files = scanLibrary(userRoot);
         ju::StringArray categories;
         for (const auto& sample : files)
             categories.addIfNotAlreadyThere(sampleCategory(sample.getFileName()), true);
@@ -127,8 +139,9 @@
             for (int i = 0; i < files.size(); ++i)
                 if (sampleCategory(files[i].getFileName()).equalsIgnoreCase(category))
                 {
-                    const auto label = files[i].getFileName() + (files[i].getParentDirectory() == libraryDirectory()
-                        ? ju::String{} : " (user)");
+                    const bool bundled = files[i].isAChildOf(libraryDirectory());
+                    const auto label = files[i].getRelativePathFrom(bundled ? libraryDirectory()
+                        : userRoot) + (bundled ? "" : " (user)");
                     choices.addItem(100 + i, label, true, file == files[i]);
                 }
             menu.addSubMenu(category, choices);
@@ -158,11 +171,6 @@
         }
         else if (choice == 2)
             toggleDrumOverlap(lane);
-        else if (choice == 3)
-        {
-            edit->getTransport().ensureContextAllocated();
-            sampler.audition();
-        }
         else if (choice == 4)
         {
             const auto trackID = track.itemID;
@@ -190,7 +198,7 @@
         {
             const auto selected = files[choice - 100];
             ju::String reference = sampleLibraryReference(selected);
-            if (managedProject() && selected.getParentDirectory() != libraryDirectory())
+            if (managedProject() && !selected.isAChildOf(libraryDirectory()))
             {
                 const auto adopted = adoptProjectMedia(selected, "Samples");
                 if (adopted == ju::File{})

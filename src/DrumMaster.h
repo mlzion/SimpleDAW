@@ -34,17 +34,16 @@ ju::Array<ju::File> scanLibrary(const ju::File& userDirectory = {})
     ju::Array<ju::File> files;
     for (const auto& directory : { libraryDirectory(), userDirectory })
         if (directory.isDirectory())
-            for (const auto& file : directory.findChildFiles(ju::File::findFiles, false))
-                if (file.hasFileExtension("wav"))
-                    files.addIfNotAlreadyThere(file);
+            for (const auto& file : simpleDaw::libraryFiles(directory, "wav"))
+                files.addIfNotAlreadyThere(file);
     files.sort();
     return files;
 }
 
 ju::String sampleLibraryReference(const ju::File& sample)
 {
-    return sample.getParentDirectory() == libraryDirectory()
-        ? "library:" + sample.getFileName() : sample.getFullPathName();
+    return sample.isAChildOf(libraryDirectory())
+        ? "library:" + sample.getRelativePathFrom(libraryDirectory()).replaceCharacter(ju::File::getSeparatorChar(), '/') : sample.getFullPathName();
 }
 
 bool isMaster(const te::Track& track)
@@ -128,7 +127,9 @@ public:
         if (reference.startsWith("library:"))
         {
             const auto name = reference.substring(8);
-            return name.isNotEmpty() && !name.containsAnyOf("/\\:") && name != "." && name != ".."
+            const auto components = ju::StringArray::fromTokens(name, "/", "");
+            return name.isNotEmpty() && !name.startsWithChar('/') && !name.containsAnyOf("\\:")
+                && !components.contains(".") && !components.contains("..")
                 ? libraryDirectory().getChildFile(name) : ju::File{};
         }
         return te::SourceFileReference::findFileFromString(edit, reference);
@@ -276,6 +277,18 @@ Sampler* sampler(te::AudioTrack& lane)
         if (auto* instrument = dynamic_cast<Sampler*>(plugin))
             return instrument;
     return nullptr;
+}
+
+int nextLaneNote(te::AudioTrack& master)
+{
+    ju::Array<int> used;
+    for (auto* track : lanes(master))
+        if (auto* instrument = sampler(*track))
+            used.add(static_cast<int>(instrument->state.getChildWithName(laneType)[noteProperty]));
+    int note = 36;
+    while (used.contains(note))
+        ++note;
+    return note; // At most 16 lanes.
 }
 
 te::AudioTrack* addLane(te::AudioTrack& master, const ju::String& name, int note,
