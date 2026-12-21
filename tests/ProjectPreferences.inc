@@ -42,6 +42,41 @@
         fixture.uniqueId = 123;
         fixture.numInputChannels = fixture.numOutputChannels = 2;
         fixture.fileOrIdentifier = resourceRoot.getChildFile("Plugins/VST3/Fixture.vst3").getFullPathName();
+        {
+            // Separate classes exported by one bundle must survive the portable cache.
+            using Mode = pluginBrowser::Mode;
+            ju::KnownPluginList classes;
+            classes.addType(fixture);
+            auto instrument = fixture;
+            instrument.uniqueId = 124;
+            instrument.name = "Synth";
+            instrument.category = "Instrument|Synth";
+            instrument.numInputChannels = instrument.numOutputChannels = 0;
+            classes.addType(instrument);
+            auto unknown = instrument;
+            unknown.uniqueId = 125;
+            unknown.category = "";
+            classes.addType(unknown);
+            auto ambiguous = instrument;
+            ambiguous.uniqueId = 126;
+            ambiguous.category = "Instrument|Fx";
+            classes.addType(ambiguous);
+            ju::PropertySet cache;
+            pluginBrowser::saveInventory(cache, classes, resourceRoot);
+            std::vector<pluginBrowser::Entry> entries;
+            ju::StringArray unsupported;
+            pluginBrowser::appendInventory(entries, cache, classes, resourceRoot, &unsupported);
+            if (!check(entries.size() == 2 && unsupported.size() == 2, "report unknown and conflicting classes"))
+                return false;
+            for (const auto& item : entries)
+            {
+                const bool synth = item.description.uniqueId == 124;
+                if (!check(item.matches(Mode::instrument, "VST3", "", "", false, true) == synth
+                        && item.matches(Mode::effects, "VST3", "", "", false, true) != synth,
+                           "VST3 class metadata determines exclusive selector membership"))
+                    return false;
+            }
+        }
         const auto key = pluginBrowser::identity(fixture);
         const auto sample = resourceRoot.getChildFile("Drum Samples/Shaker_Tight.wav");
         te::EditItemID sourceID;

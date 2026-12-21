@@ -459,10 +459,8 @@ public:
         inspectorButton->setWantsKeyboardFocus(false);
         mixerButton = &button(inspectorToggle, "ARRANGE", [this] { setMixerOpen(!panels.mixerOpen); }, 0xff693c96);
         mixerButton->setWantsKeyboardFocus(false);
-        fitProject = &button(inspectorToggle, "FIT PROJECT", [this] { fitTimeline(false); });
-        fitSelection = &button(inspectorToggle, "FIT SELECTION", [this] { fitTimeline(true); });
+        fitProject = &button(navigation, "FIT PROJECT", [this] { fitTimeline(false); }, 0xff193c57);
         fitProject->setWantsKeyboardFocus(false);
-        fitSelection->setWantsKeyboardFocus(false);
 
         auto configureNavigation = [](ju::Button& control) {
             control.setWantsKeyboardFocus(false);
@@ -501,6 +499,8 @@ public:
         auto& zoomIn = button(navigation, "ZOOM IN", [this] { navigateZoom(1.25); }, 0xff193c57);
         zoomIn.setTooltip("Zoom into the active workspace");
         configureNavigation(zoomIn);
+        fitSelection = &button(navigation, "FIT SELECTION", [this] { fitTimeline(true); }, 0xff193c57);
+        fitSelection->setWantsKeyboardFocus(false);
         inspectorControls.addChildComponent(drumKitButton);
         inspectorControls.addChildComponent(drumCollapse);
         inspectorControls.addChildComponent(drumAudition);
@@ -2850,6 +2850,36 @@ public:
             return false;
         auto* sampler = drumMaster::sampler(*lane);
         auto* fader = audioRouting::fader(*lane);
+        const auto sample = dir.getChildFile("Drum Samples/Kit/Clap.wav");
+        if (!sampler || !drumMaster::sampler(*other) || sample.getParentDirectory().createDirectory().failed()
+            || !writeTestWave(sample) || !gui.setResourceRoot(dir))
+            return false;
+        const auto state = sampler->state.getChildWithName(drumMaster::laneType);
+        const auto otherState = drumMaster::sampler(*other)->state.getChildWithName(drumMaster::laneType);
+        const auto before = state[drumMaster::sampleProperty].toString();
+        const auto otherBefore = otherState[drumMaster::sampleProperty].toString();
+        gui.selectTrack(1);
+        gui.editDrumLanes(false);
+        if (gui.browser.mode != pluginBrowser::Mode::samples || !gui.browser.isVisible())
+            return false;
+        const auto choices = gui.browser.sampleSource();
+        const auto match = std::find_if(choices.begin(), choices.end(), [&](const auto& entry) {
+            return entry.key == sample.getFullPathName();
+        });
+        if (match == choices.end())
+            return false;
+        gui.browser.dismiss();
+        if (state[drumMaster::sampleProperty].toString() != before)
+            return false;
+        gui.editDrumLanes(false);
+        gui.selectTrack(2);
+        gui.applyBrowserEntry(*match);
+        if (gui.browser.isVisible() || sampler->resolveSample(state) != sample
+            || otherState[drumMaster::sampleProperty].toString() != otherBefore)
+            return false;
+        gui.useHistory(false);
+        if (state[drumMaster::sampleProperty].toString() != before)
+            return false;
         gui.selectTrack(2);
         gui.openBrowser(pluginBrowser::Mode::effects);
         gui.selectTrack(1);
@@ -4431,15 +4461,11 @@ private:
     void layoutNavigation(ju::Rectangle<int> bounds)
     {
         heightButton->setVisible(!panels.mixerOpen);
-        auto left = bounds.removeFromLeft(headerWidth);
-        fitProject->setBounds(left.removeFromLeft(left.getWidth() / 2));
-        mixerButton->setBounds(left);
+        mixerButton->setBounds(bounds.removeFromLeft(headerWidth));
         mixerButton->setButtonText(panels.mixerOpen ? "MIXER" : "ARRANGE");
-        auto right = bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector()));
-        fitSelection->setBounds(right.removeFromRight(right.getWidth() / 2));
-        inspectorButton->setBounds(right);
-        layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(520, bounds.getWidth()), bounds.getHeight()),
-                  { 2, 1, 1, 1, 1, 1, 1, 2 });
+        inspectorButton->setBounds(bounds.removeFromRight(ju::jmin(panels.inspectorWidth, maxInspector())));
+        layoutRow(navigation, bounds.withSizeKeepingCentre(ju::jmin(780, bounds.getWidth()), bounds.getHeight()),
+                  { 5, 4, 2, 2, 2, 2, 2, 2, 4, 5 });
     }
 
     void navigateRows(int direction)
@@ -7663,7 +7689,7 @@ private:
         te::Plugin::Ptr replacement;
         if (external)
         {
-            replacement = loadBrowserPlugin(*external, &track);
+            replacement = loadBrowserPlugin(*external, &track, pluginBrowser::Mode::instrument);
             const auto target = resolveInspectorChannel();
             if (!editingStopped() || !replacement || target.track != &track || !browserDestination(target, true))
                 return;
@@ -8134,7 +8160,7 @@ private:
         ju::String name;
         if (external)
         {
-            plugin = loadBrowserPlugin(external->description, target.track);
+            plugin = loadBrowserPlugin(external->description, target.track, pluginBrowser::Mode::effects);
             // A hosted editor can dispatch messages during initialisation.
             const auto current = resolveInspectorChannel();
             if (!editingStopped() || !plugin || current.plugins != target.plugins || !browserDestination(current, false)
@@ -11573,7 +11599,9 @@ private:
             syncFade(inspectorFadeIn, audio->getFadeIn(), audio->getFadeOut());
             syncFade(inspectorFadeOut, audio->getFadeOut(), audio->getFadeIn());
         }
-        if (browser.isVisible())
+        if (browser.isVisible() && browser.mode == pluginBrowser::Mode::samples)
+            refreshSampleDestination();
+        else if (browser.isVisible())
         {
             const auto destination = channelTrack ? channelTrack->getName()
                 : ju::String(channelList ? "Master" : "No destination");

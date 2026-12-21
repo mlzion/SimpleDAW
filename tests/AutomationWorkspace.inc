@@ -65,6 +65,33 @@
             return fail("native interpolation without boundary nodes");
         auto& history = gui.edit->getUndoManager();
         history.clearUndoHistory();
+        if (editor.editNumber(true, "2"))
+            return fail("numeric edit requires one selected node");
+        editor.selected = { editor.read(curve, 0) };
+        for (const auto* invalid : { "nan", "inf", "2junk", "-1", "0.99", "2.25", "3", "6" })
+            if (editor.editNumber(true, invalid))
+                return fail("time validation, collision and neighbour ordering");
+        for (const auto* invalid : { "nan", "1.5s", "-101", "101", "1e999", "" })
+            if (editor.editNumber(false, invalid))
+                return fail("pan validation");
+        if (history.canUndo() || !editor.editNumber(true, "1.76 s")
+            || !near(curve.getPointTime(0).inSeconds(), editor.snap(1.76))
+            || !editor.editNumber(false, "-25 %") || !near(curve.getPointValue(0), -0.25))
+            return fail("numeric edit uses musical snap and pan units");
+        gui.useHistory(false);
+        if (!near(curve.getPointValue(0), 0) || !near(curve.getPointTime(0).inSeconds(), editor.snap(1.76)))
+            return fail("undo numeric value independently");
+        gui.useHistory(false);
+        if (curve.getPointTime(0) != seconds(1.5))
+            return fail("undo numeric time");
+        gui.useHistory(true);
+        gui.useHistory(true);
+        if (!near(curve.getPointValue(0), -0.25) || !near(curve.getPointTime(0).inSeconds(), editor.snap(1.76)))
+            return fail("redo numeric edits");
+        gui.useHistory(false);
+        gui.useHistory(false);
+        editor.selected = { editor.read(curve, 0), editor.read(curve, 1) };
+        history.clearUndoHistory();
         if (!editor.commit(Operation::move, { { 2, 0.0f }, { 2.75, 1.0f } })
             || editor.commit(Operation::move, { { 4.5, 0.0f }, { 5.25, 1.0f } }))
             return fail("group move and viewport guard");
@@ -81,6 +108,12 @@
                 c.addPoint(seconds(t), 0.5f, 0);
         });
         editor.selectedRowsChanged(1);
+        auto& gainCurve = gui.mixerAutomationParameter(gain)->getCurve();
+        editor.selected = { editor.read(gainCurve, 1) };
+        if (editor.editNumber(false, "7 dB") || !editor.editNumber(false, "-6.0 dB")
+            || !near(mixerDisplayValue(Strip::gain, gainCurve.getPointValue(1)), -6.0))
+            return fail("gain validation and decibel conversion");
+        gui.useHistory(false);
         editor.cursor = 3.0;
         history.clearUndoHistory();
         gui.dispatchAction(UniversalAction::paste);

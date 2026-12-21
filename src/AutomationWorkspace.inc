@@ -59,6 +59,18 @@
     {
         explicit AutomationEditor(MainGui& gui) : owner(gui)
         {
+            for (auto* field : { &nodeTime, &nodeValue })
+            {
+                addAndMakeVisible(field);
+                field->setEditable(true, true, false);
+                field->setColour(ju::Label::backgroundColourId, ju::Colour(0xff161d23));
+                field->setColour(ju::Label::outlineColourId, ju::Colour(0xff516674));
+                field->onTextChange = [this, field] {
+                    editNumber(field == &nodeTime, field->getText());
+                    refreshFields();
+                    owner.updateControls();
+                };
+            }
             addAndMakeVisible(parameters);
             parameters.setRowHeight(32);
             parameters.setMultipleSelectionEnabled(false);
@@ -81,6 +93,11 @@
             mode.setBounds(tools.removeFromLeft(76));
             clearButton.setBounds(tools);
             parameters.setBounds(list);
+            const auto plot = graph();
+            const auto footer = plot.withY(plot.getBottom() + 5).withHeight(24);
+            const int width = ju::jmin(106, ju::jmax(0, (footer.getWidth() - 104) / 2));
+            nodeTime.setBounds(footer.withX(footer.getCentreX() - width).withWidth(width));
+            nodeValue.setBounds(footer.withX(footer.getCentreX() + 50).withWidth(width));
         }
 
         int getNumRows() override { return static_cast<int>(owner.automationSelection.size()); }
@@ -116,6 +133,7 @@
         void refresh()
         {
             syncTarget();
+            refreshFields();
             clearButton.setEnabled(editable() && owner.mixerAutomationParameter(*target)->hasAutomationPoints());
             const auto& selection = owner.automationSelection;
             const auto current = std::find(selection.begin(), selection.end(), *owner.displayedAutomation);
@@ -158,17 +176,47 @@
             const auto parameter = std::get<MixerStrip::Parameter>(destination.parameter);
             syncTarget();
             auto margins = getLocalBounds().withTrimmedLeft(parameters.getWidth()).reduced(10, 14);
-            auto times = margins.removeFromBottom(22);
+            margins.removeFromBottom(22);
             auto labels = margins.removeFromLeft(64);
-            times.removeFromLeft(64);
+
             const auto plot = graph();
             if (plot.getWidth() < 2 || plot.getHeight() < 2)
                 return;
             const auto window = *owner.timeSelection;
             const double start = window.getStart().inSeconds(), duration = window.getLength().inSeconds();
+            const auto xFor = [&](te::TimePosition time) {
+                return static_cast<float>(plot.getX() + plot.getWidth() * (time.inSeconds() - start) / duration);
+            };
+            const auto& tempo = owner.edit->tempoSequence;
+            const int lastBar = tempo.toBarsAndBeats(window.getEnd()).bars;
+            int labelEnd = plot.getX(), previousLine = plot.getX() - 3;
+            g.setFont(ju::FontOptions(12.0f));
+            for (int bar = tempo.toBarsAndBeats(window.getStart()).bars; bar <= lastBar; ++bar)
+            {
+                const int x = ju::roundToInt(xFor(owner.barTime(bar)));
+                if (x < plot.getX() || x - previousLine < 3)
+                    continue;
+                previousLine = x;
+                g.setColour(ju::Colour(0xff303942));
+                g.drawVerticalLine(x, 0, static_cast<float>(plot.getBottom()));
+                const auto number = ju::String(bar + 1);
+                const int width = number.length() * 9 + 5;
+                if (x >= labelEnd && x + width <= plot.getRight())
+                {
+                    g.setColour(ju::Colours::lightgrey);
+                    g.drawText(number, x + 3, 0, width, 14, ju::Justification::centredLeft);
+                    labelEnd = x + width + 4;
+                }
+            }
             g.setColour(ju::Colours::lightgrey);
-            g.drawText(ju::String(start, 3) + " s", times, ju::Justification::centredLeft);
-            g.drawText(ju::String(start + duration, 3) + " s", times, ju::Justification::centredRight);
+            g.drawText("Time", nodeTime.getBounds().translated(-46, 0).withWidth(42), ju::Justification::centredRight);
+            g.drawText("Value", nodeValue.getBounds().translated(-46, 0).withWidth(42), ju::Justification::centredRight);
+            if (plot.getWidth() > 530)
+            {
+                const auto times = plot.withY(nodeTime.getY()).withHeight(24);
+                g.drawText(ju::String(start, 3) + " s", times, ju::Justification::centredLeft);
+                g.drawText(ju::String(start + duration, 3) + " s", times, ju::Justification::centredRight);
+            }
             for (int i = 0; i <= 4; ++i)
             {
                 const int y = plot.getBottom() - plot.getHeight() * i / 4;
@@ -199,9 +247,6 @@
             }
             g.setColour(populated ? ju::Colour(0xffffb329) : ju::Colours::grey);
             g.strokePath(path, ju::PathStrokeType(2.0f));
-            const auto xFor = [&](te::TimePosition time) {
-                return static_cast<float>(plot.getX() + plot.getWidth() * (time.inSeconds() - start) / duration);
-            };
             for (int i = 0; i < curve.getNumPoints(); ++i)
             {
                 const auto time = curve.getPointTime(i);
@@ -221,13 +266,6 @@
             {
                 const auto p = point(node);
                 g.fillEllipse(p.x - 5, p.y - 5, 10, 10);
-            }
-            const auto& values = preview.empty() ? selected : preview;
-            if (!values.empty())
-            {
-                const auto value = mixerDisplayValue(parameter, values.front().value);
-                const bool pan = parameter == MixerStrip::balance;
-                g.drawText(ju::String(value, pan ? 0 : 1) + (pan ? "" : " dB"), times, ju::Justification::centred);
             }
             const auto head = owner.edit->getTransport().getPosition();
             if (head >= window.getStart() && head <= window.getEnd())
