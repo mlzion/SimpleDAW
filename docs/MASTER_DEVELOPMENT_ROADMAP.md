@@ -24,7 +24,9 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.34.0 | Advanced Audio Export and Z1 cleanup | Integrated via PR #68; owner accepted 34/34. [Closure](v0.34.0-CLOSURE.md). |
 | v0.34.1 | Mandatory delta audit and Z1 incremental audit | Closed; no required corrections. [Audit](audits/v0.34.1-AE1.md). |
 
-| v0.35.0 | Live Editing and Transport Restrictions | Integrated via PR #69; A01–A03 complete; B1 and B2 owner accepted (19/19 and 29/29); B2 automated 23/23 PASS; original B1 hosted_transport failure cause deferred to v0.35.1; B3 owner runtime 25 PASS, 1 VMI deferred; recording_integrity corrected in CB3 and targeted Level 1 PASS; B4 owner accepted 28/28; cumulative owner 101/101 and final automated 23/23 PASS; VMI runtime and external plugin live editing deferred by owner; mandatory v0.35.1 delta audit pending. Playback editing prioritized; normal recording live mixing only, punch protected. [Scope](acceptance/v0.35.0-live-editing.md). |
+| v0.35.0 | Live Editing and Transport Restrictions | Integrated via PR #69; A01–A03 complete; B1 and B2 owner accepted (19/19 and 29/29); B2 automated 23/23 PASS; original B1 hosted_transport failure cause deferred to v0.35.1; B3 owner runtime 25 PASS, 1 VMI deferred; recording_integrity corrected in CB3 and targeted Level 1 PASS; B4 owner accepted 28/28; cumulative owner 101/101 and final automated 23/23 PASS; VMI runtime and external plugin live editing deferred by owner; mandatory v0.35.1 AE1 complete; closure pending approved corrections. Playback editing prioritized; normal recording live mixing only, punch protected. [Scope](acceptance/v0.35.0-live-editing.md). |
+| v0.35.1 | Mandatory delta audit | AE1 complete; one required, three recommended, nine no-action, one deferred. [Disposition](audits/v0.35.1-AE1.md). |
+| v0.35.2 | Live editing corrections | Active; owner approved C01–C03 covering AE1-01–04; targeted Level 1 then full Level 2 and owner acceptance. |
 
 ## Recording scope split — owner approved 2026-12-13
 
