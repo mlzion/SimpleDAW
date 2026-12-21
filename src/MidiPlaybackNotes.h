@@ -25,11 +25,17 @@ public:
     template<class SendNoteOff>
     void release(SendNoteOff&& sendNoteOff, const PitchMask* removed = nullptr)
     {
+        releaseIf(sendNoteOff, [removed](int, int pitch) { return !removed || (*removed)[pitch]; });
+    }
+
+    template<class SendNoteOff, class ShouldRelease>
+    void releaseIf(SendNoteOff&& sendNoteOff, ShouldRelease&& shouldRelease)
+    {
         for (int channel = 0; channel < 16; ++channel)
             for (int pitch = 0; pitch < 128; ++pitch)
             {
                 auto& owner = pitchOwners[channel][pitch];
-                if (owner < 0 || (removed && !(*removed)[owner]))
+                if (owner < 0 || !shouldRelease(channel + 1, owner))
                     continue;
                 sendNoteOff(juce::MidiMessage::noteOff(channel + 1, pitch));
                 pitchedNotes[channel][owner] = -1;

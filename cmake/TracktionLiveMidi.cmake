@@ -84,6 +84,32 @@ simpledaw_patch_midi("${graph_source}" [=[return createNodeForMidiClip (*midiCli
 return graph::makeNode<SimpleDawMidiPlaybackNode> (
             createUnmappedNodeForMidiClip (*midiClip, trackMuteState, params, role), *midiClip);]=])
 
+# Index the exact seconds-based sequence after native loop expansion,
+# timing conversion and JUCE note pairing, before the graph goes live.
+simpledaw_patch_midi("playback/graph/tracktion_MidiNode.h" [=[    bool isReadyToProcess() override;]=] [=[
+    const juce::MidiMessageSequence& simpleDawSequence() const { return ms.front(); }
+    bool isReadyToProcess() override;]=])
+
+# Beat-based playback already reconciles against the notes at the actual
+# handoff beat. Carry its pending check over a second graph preparation
+# even if the two replacement sequences have identical hashes.
+set(loop_node playback/graph/tracktion_LoopingMidiNode.cpp)
+simpledaw_patch_midi("${loop_node}" [=[    bool shouldCreateMessagesForTime = false, shouldSendNoteOffsForNotesNoLongerPlaying = false;]=] [=[
+    bool shouldCreateMessagesForTime = false;
+    std::atomic<bool> shouldSendNoteOffsForNotesNoLongerPlaying { false };]=])
+simpledaw_patch_midi("${loop_node}" [=[    size_t getSequencesHash() const]=] [=[
+    void inheritPendingNoteCheck (const GeneratorAndNoteList& previous)
+    {
+        shouldSendNoteOffsForNotesNoLongerPlaying.store (
+            previous.shouldSendNoteOffsForNotesNoLongerPlaying.load (std::memory_order_acquire),
+            std::memory_order_relaxed);
+    }
+
+    size_t getSequencesHash() const]=])
+simpledaw_patch_midi("${loop_node}" [=[        lastSequencesHash = oldNode->generatorAndNoteList->getSequencesHash();]=] [=[
+        generatorAndNoteList->inheritPendingNoteCheck (*oldNode->generatorAndNoteList);
+        lastSequencesHash = oldNode->generatorAndNoteList->getSequencesHash();]=])
+
 # Source-pitch cleanup cannot follow a removed transpose wrapper. Keep the old
 # emitted-note state alive on its original track until the first replacement block.
 set(combining_header playback/graph/tracktion_CombiningNode.h)

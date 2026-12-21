@@ -3604,6 +3604,17 @@ private:
             }
             // Exercise the actual command paths with two armed destinations.
             const bool exerciseMix = recording && !bars;
+            long long compensation = 0;
+            if (exerciseMix && !punch)
+            {
+                auto* route = findInput();
+                auto* device = route ? dynamic_cast<te::WaveInputDevice*>(&route->getInputDevice()) : nullptr;
+                if (!device)
+                    return startFailure(__LINE__, "missing wave input for compensation");
+                const double adjustment = device->getRecordAdjustmentMs() + manager.getRecordAdjustmentMs();
+                compensation = std::llround(ju::jlimit(-3.0, 3.0, adjustment * 0.001) * rate)
+                             + context->getLatencySamples();
+            }
             if (exerciseMix)
             {
                 const auto selected = gui.actionSelection.tracks;
@@ -3705,6 +3716,43 @@ private:
                                 static_cast<long long>(midpoint + n), n, samples.getSample(0, n));
                             return startFailure(__LINE__, "source sample mismatch");
                         }
+
+                    // nextBlockStarted precedes wave input. The callback
+                    // starting playback and all subsequent blocks supply PCM.
+                    // A negative native adjustment writes a silence block in
+                    // place of the first input block. A positive one trims PCM.
+                    const auto generated = static_cast<long long>(extra + (callbacks > 0 ? 1 : 0)) * frames;
+                    const auto padding = std::max(0LL, -compensation);
+                    const auto skipped = compensation < 0 ? static_cast<long long>(frames) : compensation;
+                    const auto expectedLength = generated - skipped + padding;
+                    if (reader->lengthInSamples != expectedLength || expectedLength <= padding)
+                    {
+                        std::fprintf(stderr, "C03 generated=%lld compensation=%lld expected=%lld actual=%lld\n",
+                            generated, compensation, expectedLength, static_cast<long long>(reader->lengthInSamples));
+                        return startFailure(__LINE__, "normal capture length");
+                    }
+                    // Check the exact first signal frame, both edges and
+                    // continuity, independently of the midpoint magnitude test.
+                    for (long long offset = 0; offset < expectedLength; offset += samples.getNumSamples())
+                    {
+                        const int count = static_cast<int>(std::min<long long>(samples.getNumSamples(), expectedLength - offset));
+                        if (!reader->read(&samples, 0, count, offset, true, false))
+                            return startFailure(__LINE__, "normal capture interval read");
+                        for (int i = 0; i < count; ++i)
+                        {
+                            const auto frame = offset + i;
+                            const auto inputFrame = frame - padding + skipped;
+                            const float expected = frame < padding ? 0.0f
+                                : (inputFrame % frames) % 32 < 16 ? 0.2f : -0.2f;
+                            const auto actual = samples.getSample(0, i);
+                            if (!std::isfinite(actual) || std::abs(actual - expected) > 0.0001f)
+                            {
+                                std::fprintf(stderr, "C03 frame=%lld firstSignal=%lld input=%lld expected=%.6f actual=%.6f\n",
+                                    frame, padding, inputFrame, expected, actual);
+                                return startFailure(__LINE__, "normal capture signal boundary or continuity");
+                            }
+                        }
+                    }
                 }
                 const auto recorded = capture->getPosition().time;
                 const auto edge = std::min(0.005, recorded.getLength().inSeconds() / 2);
@@ -5034,6 +5082,35 @@ private:
         // from a name, or replay a transaction to discover its contents.
         enum class Kind { unknown, marker, track, automation };
         Kind transaction = Kind::unknown;
+        // Build only for automation and only once per inspection. Adjacent
+        // point actions normally refer to the same curve, including detached
+        // curves on Redo. Keep the last match at the front.
+        using Owner = std::pair<ju::ValueTree, ju::ValueTree>;
+        std::optional<std::vector<Owner>> owners;
+        const auto ownedByMixer = [&](const ju::ValueTree& curve, const ju::ValueTree& parent) {
+            if (!owners)
+            {
+                owners.emplace();
+                for (auto* plugin : te::getAllPlugins(*edit, true))
+                {
+                    if (auto* volume = dynamic_cast<te::VolumeAndPanPlugin*>(plugin))
+                    {
+                        owners->emplace_back(volume->volParam->getCurve().state, plugin->state);
+                        owners->emplace_back(volume->panParam->getCurve().state, plugin->state);
+                    }
+                    else if (auto* send = dynamic_cast<te::AuxSendPlugin*>(plugin))
+                        owners->emplace_back(send->gain->getCurve().state, plugin->state);
+                }
+            }
+            const auto found = std::find_if(owners->begin(), owners->end(), [&](const Owner& owner) {
+                return owner.first == curve && (!parent.isValid() || owner.second == parent);
+            });
+            if (found == owners->end())
+                return false;
+            if (found != owners->begin())
+                std::iter_swap(owners->begin(), found);
+            return true;
+        };
         return history.transactionMatches(redoAction, [&](const ju::UndoableAction& action) {
             ju::Identifier key;
             ju::ValueTree child;
@@ -5053,23 +5130,8 @@ private:
             {
                 const auto curve = child.hasType(te::IDs::AUTOMATIONCURVE) ? child
                     : target.hasType(te::IDs::POINT) ? target.getParent() : target;
-                // The first point and its curve are separate actions. On Redo
-                // the curve can still be detached, but the parameter owns it.
-                for (auto* plugin : te::getAllPlugins(*edit, true))
-                {
-                    const auto owns = [&](te::AutomatableParameter& parameter) {
-                        return parameter.getCurve().state == curve && (child != curve || plugin->state == target);
-                    };
-                    if (auto* volume = dynamic_cast<te::VolumeAndPanPlugin*>(plugin))
-                    {
-                        if (owns(*volume->volParam) || owns(*volume->panParam))
-                            kind = Kind::automation;
-                    }
-                    else if (auto* send = dynamic_cast<te::AuxSendPlugin*>(plugin); send && owns(*send->gain))
-                        kind = Kind::automation;
-                    if (kind != Kind::unknown)
-                        break;
-                }
+                if (ownedByMixer(curve, child == curve ? target : ju::ValueTree{}))
+                    kind = Kind::automation;
             }
             if (kind == Kind::unknown || (transaction != Kind::unknown && kind != transaction))
                 return false;

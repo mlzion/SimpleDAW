@@ -203,14 +203,45 @@
         if (!check(context && gui.masterMixerMeter && gui.masterMixerMeter->source.get() == &context->masterLevels,
                    "R24 Master binds to the current output tap"))
             return false;
-        const auto before = transport.getPosition();
-        gui.mixerButton->onClick();
-        step();
-        gui.mixerButton->onClick();
-        if (!check(transport.isPlaying() && transport.getPosition() > before
-                   && gui.edit->getCurrentPlaybackContext() == context && gui.meters.at(audio->itemID).get() == shared,
-                   "R31/R35 workspace switching keeps transport, graph context and track meter client"))
+        // The transport's UI position updates at 50 Hz. Read the audio
+        // head directly before and after the single hosted callback.
+        const auto* playbackHead = context->getNodePlayHead();
+        if (!check(playbackHead != nullptr, "R31/R35 missing playback head"))
             return false;
+        const auto before = playbackHead->getPosition();
+        const auto workspaceIntact = [&](const char* stage) {
+            auto* current = gui.edit->getCurrentPlaybackContext();
+            const auto meter = gui.meters.find(audio->itemID);
+            auto* client = meter == gui.meters.end() ? nullptr : meter->second.get();
+            const bool running = transport.isPlaying() && current && current->isPlaying();
+            if (!running)
+                std::fprintf(stderr, "R31/R35 %s transport=%d contextPlaying=%d\n",
+                             stage, transport.isPlaying(), current && current->isPlaying());
+            if (current != context)
+                std::fprintf(stderr, "R31/R35 %s context expected=%p actual=%p\n", stage,
+                             static_cast<void*>(context), static_cast<void*>(current));
+            if (client != shared)
+                std::fprintf(stderr, "R31/R35 %s meter expected=%p actual=%p\n", stage,
+                             static_cast<void*>(shared), static_cast<void*>(client));
+            return running && current == context && client == shared;
+        };
+        gui.mixerButton->onClick();
+        if (!workspaceIntact("close"))
+            return false;
+        step();
+        if (!workspaceIntact("process"))
+            return false;
+        gui.mixerButton->onClick();
+        if (!workspaceIntact("reopen"))
+            return false;
+        const auto* afterHead = context->getNodePlayHead();
+        const auto after = afterHead ? afterHead->getPosition() : -1;
+        if (!afterHead || after <= before)
+        {
+            std::fprintf(stderr, "R31/R35 head did not advance before=%lld after=%lld\n",
+                         static_cast<long long>(before), static_cast<long long>(after));
+            return false;
+        }
         if (!check(waitFor([&] { return leftDominant(strip->level.reading) && leftDominant(gui.inspectorMeter.reading); }),
                    "R24 re-opened mixer resumes output metering"))
             return false;
@@ -363,6 +394,22 @@
         if (!check(std::abs(static_cast<double>(saved[te::IDs::pan]) - 0.25) < 0.001
                    && saved.getChildWithName(te::IDs::AUTOMATIONCURVE).getNumChildren() > 0,
                    "B4 saved explicit pan and envelope survive effective playback value"))
+            return false;
+        history.beginNewTransaction("Multi-node automation");
+        if (!gui.editMixerCurve(pan, [&](auto& curve) {
+                for (int i = 1; i <= 32; ++i)
+                    curve.addPoint(seconds(1.0 + i * 0.125), i / 64.0f, 0);
+            }))
+            return false;
+        history.beginNewTransaction();
+        const auto pointCount = [&] { return gui.mixerAutomationParameter(pan)->getCurve().getNumPoints(); };
+        if (!check(pointCount() == 33 && gui.canUseHistory(false), "C02 qualify all 32 point insertions"))
+            return false;
+        gui.useHistory(false);
+        if (!check(pointCount() == 1 && gui.canUseHistory(true), "C02 Undo all nodes and qualify Redo"))
+            return false;
+        gui.useHistory(true);
+        if (!check(pointCount() == 33 && transport.isPlaying(), "C02 restore entire envelope in playback"))
             return false;
         gui.pause();
         if (!check(gui.transportPhase() == TransportPhase::paused && gui.editingStopped()
