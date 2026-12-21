@@ -29,6 +29,7 @@ Branch: `design-sandbox`
 | IDEA-007 | Simplified Mixing and Mastering | Dedicated pre-v1.0 development phase after mixer/routing and automation foundations | APPROVED | Core objective: accessible mixing and mastering for non-engineers; detailed features pending design approval. |
 | IDEA-008 | SoundFont-derived drum buffers | Drum Master V2 | APPROVED | Render selected SF2 percussion into RAM; reuse existing drum engine; no standalone sample files. |
 | IDEA-009 | Advanced Audio Export | v0.59.0 | APPROVED | WAV/MP3, combinable scope filters, processed mix/stems/clips, automatic tails. |
+| IDEA-010 | Drum Master live MIDI recording | v0.51.0 — Drum Master V2 | APPROVED | Deferred until after alpha; keyboard and common MIDI input recording. |
 
 ## Implementation phase index
 
@@ -88,6 +89,12 @@ This index groups sandbox ideas by **recommended** phase for future planning. A 
 | --- | --- | --- | --- |
 | [IDEA-009 — Advanced Audio Export](#idea-009--advanced-audio-export-2026-12-17) | APPROVED | Not promoted | Not authorized |
 
+### v0.51.0 — Drum Master live recording
+
+| Idea | Sandbox status | Canonical spec | Implementation |
+| --- | --- | --- | --- |
+| [IDEA-010 — Drum Master live MIDI recording](#idea-010--drum-master-live-midi-recording-2026-12-21) | APPROVED | Not promoted | Deferred until after alpha |
+
 ### Unscheduled / awaiting phase assignment
 
 No ideas currently assigned.
@@ -109,6 +116,7 @@ Use the same idea ID throughout discussion, specification promotion, implementat
 | IDEA-008 | Not promoted | Not authorized | — | — | Sandbox approved for Drum Master V2; feasibility review pending |
 
 | IDEA-009 | Not promoted | Not authorized | — | — | Sandbox approved; technical audit pending |
+| IDEA-010 | Not promoted | Not authorized | — | — | Approved for future Drum Master V2; deferred from alpha |
 
 When an idea progresses, record the canonical spec document and section, promotion PR/commit, explicit implementation authorization, implementation PR/commit, release version, and acceptance result. Never label an idea implemented solely because its sandbox status is APPROVED. Preserve history after delivery rather than removing completed ideas.
 
@@ -314,6 +322,18 @@ Add an entry for each idea with its ID, date, status, scope, behavior, tradeoffs
 - Preserve project state; offline render where supported, progress/cancel, safe output file handling. Proposed defaults/options: WAV 16/24/32-bit float (24-bit default), project sample rate with 44.1/48 kHz options, MP3 320 kbps CBR, stereo default with optional mono, clipping warning without automatic gain change, remembered export folder and project/track/clip-derived filenames. These UI/format details remain subject to final design review.
 - Audit existing Tracktion render path and LAME integration, dependency licensing and AppImage packaging. Shared nonlinear bus/Master processing on individually rendered stems may prevent exact reconstruction of the combined mix; document and qualify behavior.
 - Native MIDI file export deferred. Dry export not included in initial scope; normalization, loudness targets and mastering controls deferred. No code changes or build authorization.
+
+### IDEA-010 — Drum Master live MIDI recording (2026-12-21)
+
+**Status:** APPROVED future design direction; explicitly deferred from v0.36.x alpha by owner.
+**Target:** v0.51.0 Drum Master V2 planned placeholder.
+
+- Provide computer keyboard drum performance, with number keys and a second key row as candidate mapping for up to 16 lanes. Single-lane overdubbing uses the same interface. Exact mapping, velocity default and focus/shortcut handling remain design decisions.
+- Common timestamped channel-10 MIDI input path for keyboard, physical MIDI controllers and future VMI DruMidi; reuse lane note assignments and existing drum playback.
+- Candidate initial scope: Drum Master arm, live monitoring, normal recording/count-in, additive overdub, loop recording, undo and existing Pattern Editor editing. Advanced takes/punch and configurable mapping/velocity controls require separate review.
+- Preliminary source audit on v0.36.0-final-refinements: src/DrumMaster.h sampler processes channel-10 note events at sample offsets, but existing audition uses an atomic Boolean and full velocity, unsuitable for timestamped rapid-hit capture. src/DrumInspector.inc auditionLane is gated by ordinaryTransport. src/MainGui.inc setTrackInputArmed relies on enabled assigned Tracktion inputs. src/AudioPunch.inc provides ordinary MIDI overdub infrastructure. Existing Drum Master clips and Pattern Editor are reuse candidates.
+- Feasibility gate: verify native Tracktion input/recording integration with protected Drum Master, live routing to lanes, timing, loop boundaries, undo/persistence and regression of ordinary recording. No compilation or runtime verification performed in preliminary audit.
+- Owner elected to preserve alpha stabilization scope rather than introduce this integration now. No code or build authorization.
 
 ## Promotion log
 
