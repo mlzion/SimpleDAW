@@ -5042,10 +5042,10 @@ private:
             if ((target == edit->state && child.hasType(songMarkersType))
                 || (target.hasType(songMarkersType) && child.hasType(songMarkerType))
                 || (target.hasType(songMarkerType) && target.getParent() == songMarkers()
-                    && (key == "position" || key == "designation" || key == "colour")))
+                    && (key == ju::Identifier("position") || key == ju::Identifier("designation") || key == ju::Identifier("colour"))))
                 kind = Kind::marker;
             else if (target.hasType(te::IDs::TRACK) && target.isAChildOf(edit->state)
-                     && (key == te::IDs::name || key == te::IDs::mute || key == te::IDs::solo || key == "colour"))
+                     && (key == te::IDs::name || key == te::IDs::mute || key == te::IDs::solo || key == ju::Identifier("colour")))
                 kind = Kind::track;
             else if ((target.hasType(te::IDs::POINT) && (key == te::IDs::t || key == te::IDs::v || key == te::IDs::c))
                      || (target.hasType(te::IDs::AUTOMATIONCURVE) && child.hasType(te::IDs::POINT))
