@@ -10,13 +10,20 @@ public:
           position(clip.getPosition()), loop(clip.getLoopRangeBeats()), muted(clip.isMuted()),
           channel(clip.getMidiChannel().getChannelNumber())
     {
-        // The seconds-based MidiNode does not reconcile edits to an existing
-        // sequence. Compare note lifetimes on the preparation thread. Velocity
-        // and live transpose changes leave already emitted notes with their owner.
-        if (clip.hasValidSequence())
-            for (auto* note : clip.getSequence().getNotes())
-                lifetimes.emplace_back(note->getNoteNumber(), note->getStartBeat().inBeats(),
-                                       note->getLengthBeats().inBeats());
+        // LoopingMidiNode reconciles in beats. Only MidiNode needs a
+        // separate lifetime lookup. Build it off the audio thread.
+        if (secondsNode)
+        {
+            const auto& sequence = secondsNode->simpleDawSequence();
+            for (int i = 0; i < sequence.getNumEvents(); ++i)
+            {
+                const auto& message = sequence.getEventPointer(i)->message;
+                if (message.isNoteOn())
+                    lifetimes.emplace_back(message.getChannel(), message.getNoteNumber(),
+                                           message.getTimeStamp(), sequence.getTimeOfMatchingKeyUp(i));
+            }
+            std::sort(lifetimes.begin(), lifetimes.end());
+        }
     }
 
     std::shared_ptr<Emitted> emittedNotes() const override { return notes; }
@@ -40,28 +47,8 @@ public:
                 && previous->channel == channel)
         {
             notes = previous->notes;
-            if (previous->pending.load(std::memory_order_acquire))
-                removed = previous->removed;
-            if (previous->lifetimes != lifetimes)
-            {
-                // Compare multisets so an insertion or a velocity-only edit
-                // doesn't cut a held chord. Reconcile only affected pitches.
-                auto old = previous->lifetimes;
-                auto current = lifetimes;
-                std::sort(old.begin(), old.end());
-                std::sort(current.begin(), current.end());
-                auto next = current.begin();
-                for (const auto& note : old)
-                {
-                    while (next != current.end() && *next < note)
-                        ++next;
-                    if (next != current.end() && *next == note)
-                        ++next;
-                    else
-                        removed[juce::jlimit(0, 127, std::get<0>(note))] = true;
-                }
-            }
-            pending.store(std::find(removed.begin(), removed.end(), true) != removed.end());
+            pending.store(secondsNode && (previous->pending.load(std::memory_order_acquire)
+                                           || previous->lifetimes != lifetimes));
         }
     }
 
@@ -72,7 +59,21 @@ public:
         output.isAllNotesOff = inputMidi.isAllNotesOff;
         if (pending.load(std::memory_order_relaxed))
         {
-            notes->releaseRemoved(output, &removed);
+            // The old graph may have played more blocks since preparation.
+            // JUCE pairs retriggers, so only the last onset before this
+            // block can still own a given channel/key. New onsets at the
+            // boundary are handled below by the normal retrigger path.
+            const double head = (secondsNode->getEditTimeRange().getStart() - position.getStart()).inSeconds();
+            notes->releaseIf([&](juce::MidiMessage off) {
+                output.addMidiMessage(std::move(off), notes->source);
+            }, [&](int chan, int pitch) {
+                const auto next = std::lower_bound(lifetimes.begin(), lifetimes.end(),
+                    std::tuple { chan, pitch, head, 0.0 });
+                if (next == lifetimes.begin())
+                    return true;
+                const auto& [c, key, start, end] = *std::prev(next);
+                return c != chan || key != pitch || start >= head || end <= head;
+            });
             pending.store(false, std::memory_order_release);
         }
         const auto values = settings->load(std::memory_order_relaxed);
@@ -97,21 +98,18 @@ private:
     const BeatRange loop;
     const bool muted;
     const int channel;
-    std::vector<std::tuple<int, double, double>> lifetimes;
-
-    simpleDaw::MidiPlaybackNotes::PitchMask removed {};
+    const MidiNode* const secondsNode = dynamic_cast<const MidiNode*>(input.get());
+    std::vector<std::tuple<int, int, double, double>> lifetimes;
     std::atomic<bool> pending { false };
 
     struct Notes final : Emitted, simpleDaw::MidiPlaybackNotes
     {
         MPESourceID source {};
-        void release(MidiMessageArray& output) override { releaseRemoved(output, nullptr); }
-
-        void releaseRemoved(MidiMessageArray& output, const PitchMask* pitches)
+        void release(MidiMessageArray& output) override
         {
             simpleDaw::MidiPlaybackNotes::release([&](juce::MidiMessage off) {
                 output.addMidiMessage(std::move(off), source);
-            }, pitches);
+            });
         }
     };
     std::shared_ptr<Notes> notes = std::make_shared<Notes>();

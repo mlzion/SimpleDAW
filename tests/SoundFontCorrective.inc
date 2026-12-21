@@ -393,6 +393,92 @@
         if (!check(secondCategory && secondCategory->getSelectedId() == 1, "R08 another track defaults to All"))
             return false;
         secondCategory->setSelectedId(130, ju::sendNotificationSync);
+        // Exercise both native sequence generators and the real graph swap.
+        // Observe emitted keys downstream of transpose, including retriggers.
+        transport.looping = false;
+        const auto lifetimeCase = [&](bool secondsBased, int shift, double start) {
+            const te::TimeRange range { te::TimePosition::fromSeconds(start), te::TimeDuration::fromSeconds(6) };
+            auto edited = te::insertMIDIClip(*track, "Repeated pitch", range);
+            auto peer = te::insertMIDIClip(*other, "Held peer", range);
+            if (!edited || !peer)
+                return false;
+            edited->setUsesProxy(secondsBased);
+            edited->state.setProperty(midiTransposeProperty, shift, nullptr);
+            const auto beat = [](double b) { return te::BeatPosition::fromBeats(b); };
+            const auto length = [](double b) { return te::BeatDuration::fromBeats(b); };
+            auto& list = edited->getSequence();
+            auto* earlier = list.addNote(60, beat(0), length(0.0625), 100, 0, nullptr);
+            auto* sounding = list.addNote(60, beat(0.125), length(4), 100, 0, nullptr);
+            auto* future = list.addNote(60, beat(6), length(1), 100, 0, nullptr);
+            auto* shorten = list.addNote(62, beat(0.125), length(4), 100, 0, nullptr);
+            if (!earlier || !sounding || !future || !shorten
+                || !list.addNote(64, beat(0.125), length(4), 100, 0, nullptr)
+                || !peer->getSequence().addNote(60, beat(0.125), length(4), 100, 0, nullptr))
+                return false;
+
+            gui.edit->restartPlayback();
+            gui.edit->dispatchPendingUpdatesSynchronously();
+            gui.seek(start, false);
+            gui.play();
+            render(100);
+            const auto held = [](te::AudioTrack& source, int keyNumber) {
+                return (source.soundFontDisplay->pressed[keyNumber / 64].load()
+                        & (uint64_t{1} << (keyNumber % 64))) != 0;
+            };
+            const auto verify = [&](bool primary, bool second, bool chord, const char* stage) {
+                const bool ok = transport.isPlaying() && held(*other, 60)
+                    && held(*track, 60 + shift) == primary && held(*track, 62 + shift) == second
+                    && held(*track, 64 + shift) == chord;
+                if (!ok)
+                    std::fprintf(stderr, "C01 %s seconds=%d shift=%d held=%d/%d/%d peer=%d\n",
+                        stage, secondsBased, shift, held(*track, 60 + shift), held(*track, 62 + shift),
+                        held(*track, 64 + shift), held(*other, 60));
+                return ok;
+            };
+            if (!verify(true, true, true, "initial"))
+                return false;
+            for (auto* source : {track, other})
+                for (auto& bits : source->soundFontDisplay->struck)
+                    bits.store(0);
+            const auto swapGraph = [&] { transport.ensureContextAllocated(true); };
+            const auto handoff = [&](bool primary, bool second, bool chord, const char* stage) {
+                swapGraph();
+                render(4);
+                for (auto* source : {track, other})
+                    for (auto& bits : source->soundFontDisplay->struck)
+                        if (bits.load() != 0)
+                            return check(false, "C01 unexpected retrigger");
+                return verify(primary, second, chord, stage);
+            };
+            future->setStartAndLength(beat(7), length(1), nullptr);
+            if (!handoff(true, true, true, "future move"))
+                return false;
+            future->setStartAndLength(beat(7), length(0.5), nullptr);
+            if (!handoff(true, true, true, "future resize"))
+                return false;
+            list.removeNote(*future, nullptr);
+            if (!handoff(true, true, true, "future delete"))
+                return false;
+            list.removeNote(*earlier, nullptr);
+            if (!handoff(true, true, true, "past delete"))
+                return false;
+            list.removeNote(*sounding, nullptr);
+            swapGraph(); // No audio callback between these two replacements.
+            if (!handoff(false, true, true, "sounding delete"))
+                return false;
+            shorten->setStartAndLength(beat(0.125), length(0.0625), nullptr);
+            if (!handoff(false, false, true, "shortened behind head"))
+                return false;
+            edited->removeFromParent();
+            if (!handoff(false, false, false, "transposed clip removal"))
+                return false;
+            gui.stop();
+            render(4);
+            peer->removeFromParent();
+            return true;
+        };
+        if (!lifetimeCase(true, 12, 4.0) || !lifetimeCase(false, -12, 12.0))
+            return false;
         const auto firstID = track->itemID, secondID = other->itemID;
         if (!gui.save())
             return false;
