@@ -23,10 +23,30 @@ ju::File libraryDirectory()
         .getParentDirectory().getChildFile("Drum Samples");
 }
 
-ju::String sampleCategory(const ju::String& name)
+ju::String sampleCategory(const ju::File& sample, const ju::File& userRoot)
 {
-    const auto prefix = name.upToFirstOccurrenceOf("_", false, false).trim();
-    return name.containsChar('_') && prefix.isNotEmpty() ? prefix : ju::String("Other");
+    if (sample.isAChildOf(libraryDirectory()))
+        return "Native Set";
+    const auto folder = sample.getParentDirectory();
+    if (folder == userRoot)
+        return userRoot.getFileName();
+    // Keep the root prefix so even a user folder named Native Set remains distinct.
+    return userRoot.getFileName() + "/" + folder.getRelativePathFrom(userRoot)
+        .replaceCharacter(ju::File::getSeparatorChar(), '/');
+}
+
+// Older projects store unprefixed filenames. Prefer the renamed factory file
+// even when an incremental build left the old copy beside it.
+ju::File bundledSample(const ju::String& name)
+{
+    const auto root = libraryDirectory();
+    if (!name.startsWith("ND_") && !name.containsChar('/'))
+    {
+        const auto renamed = root.getChildFile("ND_" + name);
+        if (renamed.existsAsFile())
+            return renamed;
+    }
+    return root.getChildFile(name);
 }
 
 ju::Array<ju::File> scanLibrary(const ju::File& userDirectory = {})
@@ -34,17 +54,17 @@ ju::Array<ju::File> scanLibrary(const ju::File& userDirectory = {})
     ju::Array<ju::File> files;
     for (const auto& directory : { libraryDirectory(), userDirectory })
         if (directory.isDirectory())
-            for (const auto& file : directory.findChildFiles(ju::File::findFiles, false))
-                if (file.hasFileExtension("wav"))
-                    files.addIfNotAlreadyThere(file);
+            for (const auto& file : simpleDaw::libraryFiles(directory, "wav"))
+                files.addIfNotAlreadyThere(file.getParentDirectory() == libraryDirectory()
+                    ? bundledSample(file.getFileName()) : file);
     files.sort();
     return files;
 }
 
 ju::String sampleLibraryReference(const ju::File& sample)
 {
-    return sample.getParentDirectory() == libraryDirectory()
-        ? "library:" + sample.getFileName() : sample.getFullPathName();
+    return sample.isAChildOf(libraryDirectory())
+        ? "library:" + sample.getRelativePathFrom(libraryDirectory()).replaceCharacter(ju::File::getSeparatorChar(), '/') : sample.getFullPathName();
 }
 
 bool isMaster(const te::Track& track)
@@ -128,8 +148,10 @@ public:
         if (reference.startsWith("library:"))
         {
             const auto name = reference.substring(8);
-            return name.isNotEmpty() && !name.containsAnyOf("/\\:") && name != "." && name != ".."
-                ? libraryDirectory().getChildFile(name) : ju::File{};
+            const auto components = ju::StringArray::fromTokens(name, "/", "");
+            return name.isNotEmpty() && !name.startsWithChar('/') && !name.containsAnyOf("\\:")
+                && !components.contains(".") && !components.contains("..")
+                ? bundledSample(name) : ju::File{};
         }
         return te::SourceFileReference::findFileFromString(edit, reference);
     }
@@ -278,6 +300,18 @@ Sampler* sampler(te::AudioTrack& lane)
     return nullptr;
 }
 
+int nextLaneNote(te::AudioTrack& master)
+{
+    ju::Array<int> used;
+    for (auto* track : lanes(master))
+        if (auto* instrument = sampler(*track))
+            used.add(static_cast<int>(instrument->state.getChildWithName(laneType)[noteProperty]));
+    int note = 36;
+    while (used.contains(note))
+        ++note;
+    return note; // At most 16 lanes.
+}
+
 te::AudioTrack* addLane(te::AudioTrack& master, const ju::String& name, int note,
                         const ju::String& reference = {})
 {
@@ -340,11 +374,11 @@ te::AudioTrack* provision(te::Edit& edit, bool newProject)
     track->state.setProperty(masterProperty, true, nullptr);
     track->state.setProperty(te::IDs::process, newProject, nullptr);
     track->setName("Master Drum Track");
-    addLane(*track, "Kick", 36, "library:Kick_Classic.wav");
-    addLane(*track, "Snare", 38, "library:Snare_Classic.wav");
-    addLane(*track, "Hi-hat", 42, "library:HH_Closed.wav");
-    addLane(*track, "Tom", 45, "library:LTom_Classic.wav");
-    addLane(*track, "Crash", 49, "library:Crash_Classic.wav");
+    addLane(*track, "Kick", 36, "library:ND_Kick_Classic.wav");
+    addLane(*track, "Snare", 38, "library:ND_Snare_Classic.wav");
+    addLane(*track, "Hi-hat", 42, "library:ND_HH_Closed.wav");
+    addLane(*track, "Tom", 45, "library:ND_LTom_Classic.wav");
+    addLane(*track, "Crash", 49, "library:ND_Crash_Classic.wav");
     return track.get();
 }
 }

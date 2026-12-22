@@ -20,6 +20,7 @@
                 scanDiagnosticStart = 0;
             }
         };
+        configureSampleBrowser();
         browser.root = [this] { return resourceRoot(); };
         browser.dismiss = [this] {
             editorAnimator.cancelAnimation(&browser, false);
@@ -28,6 +29,8 @@
             updateControls();
         };
         browser.allowed = [this](const pluginBrowser::Entry& item) {
+            if (browser.mode == pluginBrowser::Mode::samples)
+                return canChangeGraph();
             return editingStopped() || (canChangeGraph() && item.native
                 && (!item.instrument || item.native != int(InstrumentKind::fourOsc)));
         };
@@ -78,15 +81,21 @@
                                && (editingStopped() || track->getOutput().usesDefaultAudioOut()));
     }
 
-    te::Plugin::Ptr loadBrowserPlugin(const ju::PluginDescription& description, te::AudioTrack* track)
+    te::Plugin::Ptr loadBrowserPlugin(const ju::PluginDescription& description, te::AudioTrack* track,
+                                       pluginBrowser::Mode expected)
     {
+        if (pluginBrowser::externalMode(description) != expected)
+        {
+            report("Incompatible VST3 class: " + description.name);
+            return {};
+        }
         WorkMonitor::Operation operation(monitor, "Loading VST3");
         const EffectTiming timing(diagnostics, DiagnosticRecorder::effects, "VST3 initialization");
         if (diagnostics.enabled(DiagnosticRecorder::effects))
             timing.detail = " plugin=" + description.name + " [" + description.pluginFormatName + "] destination="
                 + (track ? track->getName() : ju::String("Master"));
         auto plugin = edit->getPluginCache().createNewPlugin(te::ExternalPlugin::xmlTypeName, description);
-        if (plugin && plugin->isSynth() == description.isInstrument)
+        if (plugin && plugin->isSynth() == (expected == pluginBrowser::Mode::instrument))
             if (auto* processor = plugin->getWrappedAudioProcessor(); processor
                 && processor->getTotalNumOutputChannels() > 0
                 && (description.isInstrument || processor->getTotalNumInputChannels() > 0))
@@ -97,6 +106,14 @@
 
     void applyBrowserEntry(const pluginBrowser::Entry& item)
     {
+        using Mode = pluginBrowser::Mode;
+        if (browser.mode == Mode::management || !item.belongsTo(browser.mode))
+            return report("Incompatible browser selection: " + item.name);
+        if (browser.mode == Mode::samples)
+        {
+            assignDrumSample(ju::File(item.key));
+            return;
+        }
         const auto target = resolveInspectorChannel();
         if (!browserDestination(target, item.instrument) || (!editingStopped() && !item.native))
             return;

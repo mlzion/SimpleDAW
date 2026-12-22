@@ -432,13 +432,13 @@ private:
 
     void refreshLibraries()
     {
-        files = root.findChildFiles(juce::File::findFiles, true, "*.sf2");
+        files = simpleDaw::libraryFiles(root, "sf2");
         if (currentFile != juce::File())
             files.addIfNotAlreadyThere(currentFile);
         libraries.clear(juce::dontSendNotification);
         libraries.setTextWhenNothingSelected("Choose a SoundFont library");
         for (int i = 0; i < files.size(); ++i)
-            libraries.addItem(files[i].getFileName(), i + 1);
+            libraries.addItem(files[i].getRelativePathFrom(root), i + 1);
     }
 
     void showLibrary(const juce::File& file, int bank, int program, int category = 1,

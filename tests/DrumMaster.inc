@@ -101,6 +101,8 @@ bool runDrumMasterTest(te::Engine& engine)
         return false;
 
     auto& history = project->getUndoManager();
+    if (!check(nextLaneNote(*master) == 37, "First free drum note skips the kick"))
+        return false;
     history.beginNewTransaction("Add layer");
     if (!check(addLane(*master, "Layer", 36) && lanes(*master).size() == 6
                && history.undo() && lanes(*master).size() == 5

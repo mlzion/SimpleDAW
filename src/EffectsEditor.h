@@ -21,9 +21,11 @@ class EffectsEditor final : public ju::Component, private ju::Timer
 public:
     EffectsEditor(ju::PropertiesFile& settings, std::function<te::Edit*()> getEdit, std::function<void()> onClose,
                   std::function<void()> onBypassChanged, std::function<bool()> allowResources,
-                  std::function<bool()> allowMix, std::function<bool(te::Plugin&)> allowBypass)
+                  std::function<bool()> allowMix, std::function<bool(te::Plugin&)> allowBypass,
+                  std::function<ju::File()> getImpulseDirectory)
         : edit(std::move(getEdit)), resourcesAllowed(std::move(allowResources)),
-          mixAllowed(std::move(allowMix)), bypassAllowed(std::move(allowBypass)), presetStore(settings),
+          mixAllowed(std::move(allowMix)), bypassAllowed(std::move(allowBypass)),
+          impulseDirectory(std::move(getImpulseDirectory)), presetStore(settings),
           presetDirectory(settings.getFile().getSiblingFile("Preset Cabinet Media"))
     {
         for (auto* label : { &title, &mixGuide })
@@ -952,7 +954,10 @@ private:
         auto* amp = selectedAmp();
         if (!amp || !resourcesAllowed())
             return;
-        cabinetChooser = std::make_unique<ju::FileChooser>("Load or relink cabinet IR", ju::File{}, "*.wav");
+        const auto directory = impulseDirectory();
+        if (directory == ju::File{})
+            return;
+        cabinetChooser = std::make_unique<ju::FileChooser>("Load or relink cabinet IR", directory, "*.wav");
         const auto generation = targetGeneration;
         ju::Component::SafePointer<EffectsEditor> safe(this);
         cabinetChooser->launchAsync(ju::FileBrowserComponent::openMode | ju::FileBrowserComponent::canSelectFiles,
@@ -1038,6 +1043,7 @@ private:
     std::function<te::Edit*()> edit;
     std::function<bool()> resourcesAllowed, mixAllowed;
     std::function<bool(te::Plugin&)> bypassAllowed;
+    std::function<ju::File()> impulseDirectory;
     ParameterPresetStore presetStore;
     ju::File presetDirectory;
     ju::ComboBox cabinetChoice;

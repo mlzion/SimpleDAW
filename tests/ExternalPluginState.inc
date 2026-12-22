@@ -116,6 +116,10 @@
         const auto instrumentTree = original->state;
         const auto originalInstance = processor(original)->instanceNumber;
         processor(original)->payload = firstState;
+        gui.openBrowser(pluginBrowser::Mode::effects);
+        gui.applyBrowserEntry({ {}, synth.name, {}, 0, false, synth });
+        if (!check(audioInserts(track).empty(), "instrument class rejected in effect slot"))
+            return false;
         gui.applyBrowserEntry({ {}, effect.name, {}, 0, false, effect });
         const auto downstreamEffects = audioInserts(track);
         if (!check(downstreamEffects.size() == 1 && processor(downstreamEffects.front()), "add downstream VST3 effect"))

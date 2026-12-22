@@ -4,7 +4,28 @@
 
 namespace pluginBrowser
 {
-enum class Mode { effects, instrument, management };
+enum class Mode { effects, instrument, management, samples };
+
+// Use the class description, never the bundle name or the user's category.
+inline std::optional<Mode> externalMode(const ju::PluginDescription& d)
+{
+    if (d.pluginFormatName != "VST3")
+        return {};
+    auto tags = ju::StringArray::fromTokens(d.category, "|,", "");
+    tags.trim();
+    const auto has = [&](const char* tag) { return tags.contains(tag, true); };
+    const bool instrument = d.isInstrument || has("Instrument") || has("Synth") || has("Sampler");
+    const bool effect = has("Fx") || has("Effect");
+    // JUCE's moduleinfo.json fast path can leave both channel counts unknown.
+    const bool channelsKnown = d.numInputChannels || d.numOutputChannels;
+    if ((instrument && effect) || (channelsKnown && d.numOutputChannels <= 0))
+        return {};
+    if (instrument)
+        return Mode::instrument;
+    if (channelsKnown ? d.numInputChannels > 0 : effect)
+        return Mode::effects;
+    return {};
+}
 
 struct Entry
 {
@@ -21,13 +42,22 @@ struct Entry
         hidden = settings.getBoolValue(key + "_hidden");
     }
 
+    bool belongsTo(Mode mode) const
+    {
+        if (mode == Mode::samples)
+            return ju::File::isAbsolutePath(key);
+        if (mode == Mode::management)
+            return true;
+        return instrument == (mode == Mode::instrument) && (native || externalMode(description) == mode);
+    }
+
     bool matches(Mode mode, ju::String format, ju::String group, ju::String query,
                  bool favourites, bool showHidden) const
     {
-        return (mode == Mode::management || instrument == (mode == Mode::instrument))
+        return belongsTo(mode)
             && (format == "All" || format == (native ? "Native" : description.pluginFormatName))
             && (group.isEmpty() || category == group)
-            && (query.trim().isEmpty() || (name + " " + description.manufacturerName).containsIgnoreCase(query.trim()))
+            && (query.trim().isEmpty() || (name + " " + description.manufacturerName + " " + description.fileOrIdentifier).containsIgnoreCase(query.trim()))
             && (!favourites || favourite) && (showHidden || !hidden);
     }
 };
@@ -62,16 +92,21 @@ inline int saveInventory(ju::PropertySet& settings, const ju::KnownPluginList& f
 }
 
 inline void appendInventory(std::vector<Entry>& entries, const ju::PropertySet& settings,
-                            const ju::KnownPluginList& fallback, const ju::File& root)
+                            const ju::KnownPluginList& fallback, const ju::File& root, ju::StringArray* unsupported = nullptr)
 {
     std::set<ju::String> seen;
     const auto append = [&](ju::PluginDescription d)
     {
-        // JUCE's moduleinfo.json fast path leaves both counts unknown.
-        const bool known = d.numInputChannels || d.numOutputChannels;
-        if (d.pluginFormatName != "VST3" || (known && (d.numOutputChannels <= 0
-            || (!d.isInstrument && d.numInputChannels <= 0))))
+        if (d.pluginFormatName != "VST3")
             return;
+        const auto classification = externalMode(d);
+        if (!classification)
+        {
+            if (unsupported)
+                unsupported->add(d.name + " (" + d.category + ", " + d.fileOrIdentifier + ")");
+            return;
+        }
+        d.isInstrument = *classification == Mode::instrument;
         if (!ju::File::isAbsolutePath(d.fileOrIdentifier))
             d.fileOrIdentifier = root.getChildFile(d.fileOrIdentifier).getFullPathName();
         const auto key = identity(d);
@@ -153,9 +188,9 @@ private:
         ju::StringArray files;
         for (int i = 0; i < locations.getNumPaths() && !threadShouldExit(); ++i)
         {
-            ju::FileSearchPath folder;
-            folder.add(locations[i]);
-            files.addArray(format->searchPathsForPlugins(folder, true, false));
+            for (const auto& file : simpleDaw::libraryFiles(locations[i], "vst3", [this] { return threadShouldExit(); }))
+                if (format->fileMightContainThisPluginType(file.getFullPathName()))
+                    files.add(file.getFullPathName());
         }
         files.removeDuplicates(false);
         auto& list = plugins.knownPluginList;
@@ -202,6 +237,8 @@ public:
                 &title, &close, &search, &format, &category, &favourites, &hidden, &rows,
                 &apply, &star, &hide, &assignment, &assign, &scan, &paths, &status, &empty })
             addAndMakeVisible(child);
+        for (auto* control : { &note, &overlap, &locate, &refreshSamples })
+            addChildComponent(control);
         format.addItemList({"All", "Native", "VST3", "LV2", "JSFX"}, 1);
         format.setSelectedId(1, ju::dontSendNotification);
         search.setTextToShowWhenEmpty("Search plugins", ju::Colours::grey);
@@ -233,11 +270,22 @@ public:
     std::function<bool(const Entry&)> allowed;
     std::function<ju::File()> root;
     std::vector<Entry> builtins;
+    std::function<std::vector<Entry>()> sampleSource;
+    ju::TextButton note, overlap, locate { "Locate WAV" }, refreshSamples { "Refresh Library" };
     Mode mode = Mode::management;
 
     void open(Mode next)
     {
         mode = next;
+        const bool samples = mode == Mode::samples;
+        for (auto* control : { &note, &overlap, &locate, &refreshSamples })
+            control->setVisible(samples);
+        for (auto* control : { &star, &hide, &assign, &scan, &paths })
+            control->setVisible(!samples);
+        for (ju::Component* control : std::initializer_list<ju::Component*> {
+                &format, &favourites, &hidden, &assignment, &status })
+            control->setVisible(!samples);
+        search.setTextToShowWhenEmpty(samples ? "Search samples" : "Search plugins", ju::Colours::grey);
         apply.setButtonText(mode == Mode::effects ? "Add Effect" : "Select");
         apply.setVisible(mode != Mode::management);
         search.clear();
@@ -260,7 +308,7 @@ public:
     void destination(ju::String name, bool available)
     {
         title.setText(ju::String(mode == Mode::effects ? "Effects" : mode == Mode::instrument
-            ? "Instrument" : "Plugin Management") + " — " + name, ju::dontSendNotification);
+            ? "Instrument" : mode == Mode::samples ? "Drum sample" : "Plugin Management") + " — " + name, ju::dontSendNotification);
         ready = available;
         apply.setEnabled(ready && selected() && (!allowed || allowed(*selected())));
     }
@@ -275,6 +323,17 @@ public:
         title.setBounds(header);
         auto filters = area.removeFromTop(32);
         const int unit = filters.getWidth() / 5;
+        if (mode == Mode::samples)
+        {
+            category.setBounds(filters.removeFromRight(unit * 2).reduced(2));
+            search.setBounds(filters.reduced(2));
+            auto actions = area.removeFromBottom(32);
+            for (auto* control : { &apply, &note, &overlap, &locate, &refreshSamples })
+                control->setBounds(actions.removeFromLeft(unit).reduced(2));
+            rows.setBounds(area);
+            empty.setBounds(area);
+            return;
+        }
         format.setBounds(filters.removeFromLeft(unit * 3 / 4).reduced(2));
         favourites.setBounds(filters.removeFromRight(unit).reduced(1));
         hidden.setBounds(filters.removeFromRight(unit).reduced(1));
@@ -300,12 +359,19 @@ private:
     {
         rows.deselectAllRows();
         visible.clear();
+        if (mode == Mode::samples)
+        {
+            entries = sampleSource();
+            rebuildCategories();
+            return;
+        }
         entries = builtins;
         const auto directory = root();
         if (inventoryRoot != directory)
         {
             inventory.clear();
-            appendInventory(inventory, settings, plugins.knownPluginList, directory);
+            unsupported.clear();
+            appendInventory(inventory, settings, plugins.knownPluginList, directory, &unsupported);
             // Register relocated bundles once, outside the insertion path. Tracktion
             // resolves the plugin state against its list by class and filename.
             std::set<std::pair<int, ju::String>> registered;
@@ -322,12 +388,30 @@ private:
             inventoryRoot = directory;
         }
         entries.insert(entries.end(), inventory.begin(), inventory.end());
+        if (!unsupported.isEmpty())
+        {
+            const auto message = classificationWarning();
+            status.setText(message, ju::dontSendNotification);
+            status.setTooltip(message);
+        }
+        rebuildCategories();
+    }
+
+    ju::String classificationWarning() const
+    {
+        return "Ambiguous or unsupported VST3 classes: " + unsupported.joinIntoString(", ");
+    }
+
+    void rebuildCategories()
+    {
         const auto previous = category.getText();
         ju::StringArray groups;
         for (auto& item : entries)
         {
-            item.restore(settings);
-            groups.addIfNotAlreadyThere(item.category);
+            if (mode != Mode::samples)
+                item.restore(settings);
+            if (item.belongsTo(mode))
+                groups.addIfNotAlreadyThere(item.category);
         }
         groups.sort(true);
         category.clear(ju::dontSendNotification);
@@ -347,7 +431,8 @@ private:
         for (auto& item : entries)
             if (item.matches(mode, type, group, query, favourites.getToggleState(), hidden.getToggleState()))
                 visible.push_back(&item);
-        empty.setText(format.getSelectedId() >= 4 ? "Hosting unavailable for this format" : "No matching plugins",
+        empty.setText(mode == Mode::samples ? "No matching samples"
+                      : format.getSelectedId() >= 4 ? "Hosting unavailable for this format" : "No matching plugins",
                       ju::dontSendNotification);
         empty.setVisible(visible.empty());
         rows.updateContent();
@@ -355,6 +440,10 @@ private:
         selectedRowsChanged(-1);
     }
 
+    ju::String getTooltipForRow(int row) override
+    {
+        return ju::isPositiveAndBelow(row, getNumRows()) ? visible[row]->description.fileOrIdentifier : ju::String{};
+    }
     int getNumRows() override { return int(visible.size()); }
     Entry* selected()
     {
@@ -379,7 +468,13 @@ private:
         if (active)
             g.fillAll(ju::Colour(0xff37597e));
         g.setColour(e.hidden ? ju::Colours::grey : ju::Colours::white);
-        g.drawText((e.favourite ? "* " : "") + e.name, 6, 0, width / 2 - 8, height, ju::Justification::centredLeft);
+        if (mode == Mode::samples)
+        {
+            g.drawText(e.name, 6, 0, width - 12, height, ju::Justification::centredLeft);
+            return;
+        }
+        const auto label = e.native ? e.name : e.name + "  —  " + e.description.fileOrIdentifier;
+        g.drawText((e.favourite ? "* " : "") + label, 6, 0, width / 2 - 8, height, ju::Justification::centredLeft);
         g.drawText((e.native ? "Native" : "VST3") + ju::String(e.instrument ? "  Instrument  " : "  Effect  ")
                    + e.category, width / 2, 0, width / 2, height, ju::Justification::centredLeft);
     }
@@ -490,6 +585,8 @@ private:
             if (!worker->failures.isEmpty())
                 result += " — " + worker->failures.joinIntoString(", ");
             reload();
+            if (!unsupported.isEmpty())
+                result += " — " + classificationWarning();
         }
         worker.reset();
         scanStatus({});
@@ -505,6 +602,7 @@ private:
     std::unique_ptr<Scan> worker;
     ju::File scanRoot, inventoryRoot;
     std::vector<Entry> inventory;
+    ju::StringArray unsupported;
     bool cancelled = false, ready = false;
     std::vector<Entry> entries;
     std::vector<Entry*> visible;

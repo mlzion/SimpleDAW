@@ -24,12 +24,92 @@
         Node grabbed {};
         bool dragged = false;
 
+        ju::Label nodeTime, nodeValue;
+
+        void refreshFields()
+        {
+            const auto& nodes = preview.empty() ? selected : preview;
+            const bool single = nodes.size() == 1 && scaleParameter.has_value();
+            const bool enabled = single && gesture == Gesture::none && editable();
+            for (auto* field : { &nodeTime, &nodeValue })
+            {
+                if (!enabled && field->isBeingEdited())
+                    field->hideEditor(true);
+                field->setEnabled(enabled);
+                if (field->isBeingEdited())
+                    continue;
+                ju::String text;
+                if (single)
+                {
+                    const auto node = nodes.front();
+                    const bool pan = *scaleParameter == Parameter::balance;
+                    text = field == &nodeTime ? ju::String(node.time, 6) + " s"
+                        : ju::String(mixerDisplayValue(*scaleParameter, node.value), pan ? 0 : 1)
+                            + (pan ? " %" : " dB");
+                }
+                field->setText(text, ju::dontSendNotification);
+            }
+        }
+
+        static std::optional<double> parseNumber(ju::String text, const ju::String& unit)
+        {
+            text = text.trim();
+            if (text.endsWithIgnoreCase(unit))
+                text = text.dropLastCharacters(unit.length()).trimEnd();
+            if (text.startsWithChar('+'))
+            {
+                text = text.substring(1);
+                if (text.startsWithChar('-'))
+                    return {};
+            }
+            const auto* begin = text.toRawUTF8();
+            const auto* end = begin + std::strlen(begin);
+            double number = 0;
+            const auto parsed = std::from_chars(begin, end, number);
+            if (parsed.ec != std::errc() || parsed.ptr != end || !std::isfinite(number))
+                return {};
+            return number;
+        }
+
+        bool editNumber(bool time, const ju::String& text)
+        {
+            if (!editable() || gesture != Gesture::none || selected.size() != 1 || !scaleParameter)
+                return false;
+            const auto parsed = parseNumber(text, time ? "s" : *scaleParameter == Parameter::balance ? "%" : "dB");
+            if (!parsed)
+                return false;
+            const double number = *parsed;
+            auto node = selected.front();
+            if (time)
+            {
+                if (!inside(number))
+                    return false;
+                node.time = snap(number);
+                auto& curve = owner.mixerAutomationParameter(*target)->getCurve();
+                for (int i = 0; i < curve.getNumPoints(); ++i)
+                {
+                    const auto other = curve.getPointTime(i).inSeconds();
+                    if ((other < selected.front().time && node.time <= other)
+                        || (other > selected.front().time && node.time >= other))
+                        return false;
+                }
+            }
+            else
+            {
+                if (number < scale.getMinimum() || number > scale.getMaximum())
+                    return false;
+                node.value = nativeAt(scale.valueToProportionOfLength(number));
+            }
+            return node != selected.front() && commit(Operation::move, { node });
+        }
+
         void resetSelection()
         {
             selected.clear();
             preview.clear();
             gesture = Gesture::none;
             cursor.reset();
+            refreshFields();
             repaint();
         }
 
@@ -284,6 +364,7 @@
                 if (!inside(preview.front().time) || !inside(preview.back().time))
                     preview.clear();
             }
+            refreshFields();
             repaint();
         }
 
