@@ -231,6 +231,12 @@ if(BUILD_TESTING)
     add_test(NAME drums COMMAND SimpleDAW --drums-test)
     add_test(NAME diagnostic_recorder COMMAND SimpleDAW --diagnostic-recorder-test)
     add_test(NAME vmi_application COMMAND SimpleDAW --vmi-application-test)
+    # Bound every test, including standalone executables and DSP tests.
+    set_tests_properties(vmi_protocol tuner_pitch drum_voices effects_dsp amplifiers modulation_drive
+        PROPERTIES TIMEOUT 90)
+    if(SIMPLEDAW_TEST_SOUNDFONT)
+        set_tests_properties(soundfont_renderer PROPERTIES TIMEOUT 90)
+    endif()
     set_tests_properties(project_integrity clip_integrity midi_data recording_integrity
         edit_history mixer_history hosted_transport routing routing_export automation
         plugin_state effect_state drums diagnostic_recorder vmi_application PROPERTIES TIMEOUT 60)
