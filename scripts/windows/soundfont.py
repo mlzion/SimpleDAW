@@ -97,6 +97,8 @@ def build(root, work):
     subprocess.run(['cmake', '-S', fluid, '-B', fb, '-G', 'Visual Studio 17 2022', '-A', 'x64',
                     f'-DCMAKE_INSTALL_PREFIX={prefix.as_posix()}', '-DBUILD_SHARED_LIBS=ON',
                     '-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL', '-Dwindows-version=0x0A00',
+                    # Keep /MD, but let the separately installed VC++ Redistributable supply the CRT.
+                    '-DCMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP=ON',
                     '-Denable-unicode=ON', *[f'-Denable-{x}=OFF' for x in disabled.split()]], check=True)
     subprocess.run(['cmake', '--build', fb, '--config', 'Release', '--target', 'install', '--parallel', '2'], check=True)
 
