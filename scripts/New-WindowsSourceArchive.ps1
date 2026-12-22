@@ -31,6 +31,7 @@ $revisions = foreach ($name in $sources.Keys) {
     "$name @ $commit"
 }
 
+Remove-Item -LiteralPath (Join-Path $stage 'SimpleDAW/tests/fixtures/SimpleDAW_Test.sf2') -ErrorAction Stop
 $revisions | Set-Content -LiteralPath (Join-Path $stage 'SOURCE-REVISIONS.txt')
 python (Join-Path $stage 'SimpleDAW/scripts/windows/soundfont.py') prepare $stage (Join-Path $output 'downloads')
 if ($LASTEXITCODE -ne 0) { throw 'Could not verify and stage SoundFont sources.' }
