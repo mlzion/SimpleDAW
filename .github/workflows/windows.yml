@@ -30,7 +30,7 @@ jobs:
       - name: Extract matching source archive
         run: |
           New-Item -Path archive-source -ItemType Directory | Out-Null
-          tar.exe -xzf source-package/SimpleDAW-Windows-x64-source.tar.gz -C archive-source
+          python -X utf8 -m tarfile --filter data -e source-package/SimpleDAW-Windows-x64-source.tar.gz archive-source
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract the source archive.' }
       - name: Build shared SoundFont runtime from archived sources
         run: python archive-source/SimpleDAW/scripts/windows/soundfont.py build archive-source sf-build
