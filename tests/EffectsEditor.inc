@@ -168,8 +168,11 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
 
     const auto rowColour = [&](int row) {
         ju::Image image(ju::Image::RGB, 190, 32, true);
-        ju::Graphics graphics(image);
-        gui.inspectorEffectsModel.paintListBoxItem(row, graphics, 190, 32, true);
+        {
+            // Finish the Direct2D frame before reading the image's pixels.
+            ju::Graphics graphics(image);
+            gui.inspectorEffectsModel.paintListBoxItem(row, graphics, 190, 32, true);
+        }
         return image.getPixelAt(185, 15);
     };
     const auto visibleEffects = audioInserts(first);
