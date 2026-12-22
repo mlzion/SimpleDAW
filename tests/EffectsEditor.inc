@@ -166,32 +166,30 @@ bool MainGui::testEffectsEditor(te::Engine& engine)
             && near(sibling->getDamp(), 0.5), "reorder, bypass readout, and native Wet/Dry endpoints"))
         return false;
 
-    const auto rowColour = [&](int row) {
-        ju::Image image(ju::Image::RGB, 190, 32, true);
-        {
-            // Finish the Direct2D frame before reading the image's pixels.
-            ju::Graphics graphics(image);
-            gui.inspectorEffectsModel.paintListBoxItem(row, graphics, 190, 32, true);
-        }
-        return image.getPixelAt(185, 15);
-    };
     const auto visibleEffects = audioInserts(first);
     const int reverbRow = static_cast<int>(std::distance(visibleEffects.begin(),
         std::find(visibleEffects.begin(), visibleEffects.end(), reverb)));
+    // Check the actual Inspector appearance cache, independent of graphics backend.
+    const auto rowStateMatches = [&](bool enabled) {
+        const auto& rows = gui.inspectorEffectsModel.rows;
+        return reverbRow >= 0 && static_cast<size_t>(reverbRow) < rows.size()
+            && rows[static_cast<size_t>(reverbRow)] == std::pair { reverb->itemID, enabled }
+            && reverb->isEnabled() == enabled;
+    };
     if (!check(editor.bypass.getToggleState()
             && EffectsEditor::bypassFlashColour(0) != EffectsEditor::bypassFlashColour(800)
             && EffectsEditor::bypassFlashColour(0) == EffectsEditor::bypassFlashColour(1600),
                "CB1 bypass uses a periodic yellow pulse")
         || !check(gui.actionTrack() == first && reverbRow < static_cast<int>(visibleEffects.size())
-            && rowColour(reverbRow) == MainGui::InspectorEffectsModel::rowBackground(false),
-               "CB1 paints a gray Inspector row for the bypassed effect"))
+            && rowStateMatches(false),
+               "CB1 Inspector row tracks the bypassed effect state"))
         return false;
     reverb->setEnabled(true);
     gui.updateControls();
     if (!check(editor.bypass.getButtonText() == "ACTIVE" && !editor.bypass.getToggleState()
             && !editor.bypass.isColourSpecified(ju::TextButton::buttonOnColourId)
-            && rowColour(reverbRow) == MainGui::InspectorEffectsModel::rowBackground(true),
-               "CB1 bypass restoration clears flash and restores Inspector row"))
+            && rowStateMatches(true),
+               "CB1 bypass restoration clears flash and restores Inspector row state"))
         return false;
     reverb->setEnabled(false);
     if (!check(gui.openEffectsEditor(firstID, compressorID) && editor.controls.size() == 5,
