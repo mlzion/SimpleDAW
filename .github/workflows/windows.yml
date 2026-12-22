@@ -112,7 +112,7 @@ jobs:
             Copy-Item -LiteralPath $file -Destination windows-download -ErrorAction Stop
           }
           New-Item -Path windows-download/LAME-3.100 -ItemType Directory | Out-Null
-          Copy-Item -LiteralPath archive-source/LAME-3.100/COPYING,archive-source/LAME-3.100/LICENSE,archive-source/LAME-3.100/README,archive-source/LAME-3.100/SOURCE-SHA256.txt -Destination windows-download/LAME-3.100 -ErrorAction Stop
+          Copy-Item -LiteralPath lame-build/COPYING,lame-build/LICENSE,lame-build/README,archive-source/LAME-3.100/SOURCE-SHA256.txt -Destination windows-download/LAME-3.100 -ErrorAction Stop
           Copy-Item -Path 'sf-build/install/bin/*.dll' -Destination windows-download -ErrorAction Stop
           Copy-Item -LiteralPath archive-source/SoundFont-Licenses -Destination windows-download -Recurse
           $drumSamples = Join-Path (Split-Path -Parent $metadata.executable) 'Drum Samples'

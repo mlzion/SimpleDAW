@@ -325,8 +325,19 @@ ju::Result encode(const ju::File& pcm, const ju::File& output, int bitrate, int 
         const float fraction = expectedBytes > 0 ? static_cast<float>(output.getSize() / expectedBytes) : 0;
         if (!progress.step(ExportProgress::encoding, fraction))
         {
-            process.kill();
-            process.waitForProcessToFinish(-1);
+            const bool terminationRequested = process.kill();
+            bool stopped = process.waitForProcessToFinish(5000);
+            if (!stopped)
+            {
+                const bool retryRequested = process.kill();
+                stopped = process.waitForProcessToFinish(5000);
+                if (!stopped)
+                    return ju::Result::fail(terminationRequested || retryRequested
+                        ? "LAME encoder did not terminate after cancellation"
+                        : "Could not terminate LAME encoder after cancellation");
+            }
+            if (!terminationRequested && process.getExitCode() != 0)
+                return ju::Result::fail("Could not terminate LAME encoder after cancellation");
             return ju::Result::fail("Export cancelled");
         }
         if (process.waitForProcessToFinish(15))
