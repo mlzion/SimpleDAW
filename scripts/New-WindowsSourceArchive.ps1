@@ -1,12 +1,14 @@
 param(
     [Parameter(Mandatory)] [string] $BinaryBuildDirectory,
-    [Parameter(Mandatory)] [string] $OutputDirectory
+    [Parameter(Mandatory)] [string] $OutputDirectory,
+    [Parameter(Mandatory)] [string] $LameSourceDirectory
 )
 
 $ErrorActionPreference = 'Stop'
 $project = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $build = (Resolve-Path -LiteralPath $BinaryBuildDirectory).Path
 $output = (New-Item -Path $OutputDirectory -ItemType Directory -Force).FullName
+$lameSource = (Resolve-Path -LiteralPath $LameSourceDirectory).Path
 $stage = Join-Path $output 'stage'
 $archive = Join-Path $output 'SimpleDAW-Windows-x64-source.tar.gz'
 New-Item -Path $stage -ItemType Directory | Out-Null
@@ -30,6 +32,9 @@ $revisions = foreach ($name in $sources.Keys) {
     Remove-Item -LiteralPath $member
     "$name @ $commit"
 }
+$lameTarget = Join-Path $stage 'LAME-3.100'
+Copy-Item -LiteralPath $lameSource -Destination $lameTarget -Recurse -Force
+$revisions += 'LAME 3.100 @ ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e'
 
 Remove-Item -LiteralPath (Join-Path $stage 'SimpleDAW/tests/fixtures/SimpleDAW_Test.sf2') -ErrorAction Stop
 $revisions | Set-Content -LiteralPath (Join-Path $stage 'SOURCE-REVISIONS.txt')

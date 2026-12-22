@@ -1,6 +1,13 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
+#if JUCE_WINDOWS
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace audioExport
 {
 enum class Mode { mix, tracks, clips };
@@ -261,7 +268,8 @@ bool finish(te::Edit& edit, const Job& job, const Options& options, int bars,
 
 ju::File encoder()
 {
-    return ju::File::getSpecialLocation(ju::File::currentExecutableFile).getSiblingFile("lame");
+    return ju::File::getSpecialLocation(ju::File::currentExecutableFile)
+        .getSiblingFile(JUCE_WINDOWS ? "lame.exe" : "lame");
 }
 
 ju::Result encode(const ju::File& pcm, const ju::File& output, int bitrate, int rate, ExportProgress& progress)
@@ -300,6 +308,31 @@ ju::Result encode(const ju::File& pcm, const ju::File& output, int bitrate, int 
         ju::Thread::sleep(15);
     }
     if (WIFEXITED(status) && WEXITSTATUS(status) == 0 && output.getSize() > 0)
+        return ju::Result::ok();
+#elif JUCE_WINDOWS
+    ju::ChildProcess process;
+    // Direct argv launch preserves Unicode arguments and never invokes a shell.
+    const ju::StringArray args { encoder().getFullPathName(), "--silent", "--noreplaygain",
+        "--cbr", "-b", ju::String(bitrate), "--resample", ju::String(rate),
+        pcm.getFullPathName(), output.getFullPathName() };
+    if (!process.start(args))
+        return ju::Result::fail("Cannot start bundled LAME encoder");
+    ju::WavAudioFormat wav;
+    std::unique_ptr<ju::AudioFormatReader> reader(wav.createReaderFor(pcm.createInputStream().release(), true));
+    const double expectedBytes = reader ? reader->lengthInSamples * (bitrate * 125.0 / rate) : 0;
+    for (;;)
+    {
+        const float fraction = expectedBytes > 0 ? static_cast<float>(output.getSize() / expectedBytes) : 0;
+        if (!progress.step(ExportProgress::encoding, fraction))
+        {
+            process.kill();
+            process.waitForProcessToFinish(-1);
+            return ju::Result::fail("Export cancelled");
+        }
+        if (process.waitForProcessToFinish(15))
+            break;
+    }
+    if (process.getExitCode() == 0 && output.getSize() > 0)
         return ju::Result::ok();
 #endif
     return ju::Result::fail("MP3 encoding failed");
@@ -381,11 +414,18 @@ ju::Result render(te::Edit& edit, const std::vector<Job>& jobs, const Options& o
                         AT_FDCWD, job.file.getFullPathName().toRawUTF8(), RENAME_NOREPLACE) != 0)
             return ju::Result::fail("Could not save " + job.file.getFileName() + ": " + ju::String(std::strerror(errno)));
 #else
+#if JUCE_WINDOWS
+        if (!CreateHardLinkW(job.file.getFullPathName().toWideCharPointer(),
+                             output.getFile().getFullPathName().toWideCharPointer(), nullptr))
+            return ju::Result::fail("Could not save " + job.file.getFileName() + ": Windows error "
+                                    + ju::String(static_cast<int>(GetLastError())));
+#else
         std::error_code error;
         std::filesystem::create_hard_link(output.getFile().getFullPathName().toStdString(),
                                           job.file.getFullPathName().toStdString(), error);
         if (error)
             return ju::Result::fail("Could not save " + job.file.getFileName() + ": " + ju::String(error.message()));
+#endif
 #endif
     }
     return ju::Result::ok();

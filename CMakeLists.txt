@@ -173,6 +173,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/opt/simpledaw/lame/bin/lame")
         COMMAND ${CMAKE_COMMAND} -E copy_if_different /opt/simpledaw/lame/bin/lame "$<TARGET_FILE_DIR:SimpleDAW>/lame"
         VERBATIM)
 endif()
+set(SIMPLEDAW_LAME_EXECUTABLE "" CACHE FILEPATH "Pinned LAME executable to bundle beside SimpleDAW")
+if(WIN32 AND SIMPLEDAW_LAME_EXECUTABLE)
+    if(NOT EXISTS "${SIMPLEDAW_LAME_EXECUTABLE}")
+        message(FATAL_ERROR "SIMPLEDAW_LAME_EXECUTABLE does not exist")
+    endif()
+    add_custom_command(TARGET SimpleDAW POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SIMPLEDAW_LAME_EXECUTABLE}" "$<TARGET_FILE_DIR:SimpleDAW>/lame.exe"
+        VERBATIM)
+endif()
 
 add_custom_command(TARGET SimpleDAW POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
