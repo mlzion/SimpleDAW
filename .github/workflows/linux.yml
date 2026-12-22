@@ -69,12 +69,7 @@ jobs:
           }
           checkout_pin https://github.com/juce-framework/JUCE.git "$inputs/JUCE" 19edd538429c93d277bf95b55aaa7e3eb545f951
           checkout_pin https://github.com/Tracktion/tracktion_engine.git "$inputs/Tracktion" 0a5f4e6a5f53d09c89b414a44386a12df7fa1ec6
-          if [[ ! -f "$inputs/bank/usr/share/sounds/sf2/FluidR3_GM.sf2" ]]; then
-            curl -fLsS --retry 3 https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb -o "$inputs/bank.deb"
-            dpkg-deb -x "$inputs/bank.deb" "$inputs/bank"
-          fi
-          printf '74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0  %s\n' \
-            "$inputs/bank/usr/share/sounds/sf2/FluidR3_GM.sf2" | sha256sum -c
+          (cd tests/fixtures && sha256sum -c SimpleDAW_Test.sha256)
       - name: Build, test and package
         env:
           SIMPLEDAW_TEST_REGEX: ${{ inputs.test_regex }}
@@ -91,7 +86,7 @@ jobs:
               source scripts/linux/fluidsynth-source.sh
               curl -fLsS --retry 3 "https://codeload.github.com/FluidSynth/fluidsynth/tar.gz/$fluidsynth_revision" -o "$fluidsynth_archive"
               verify_fluidsynth_archive
-              export SIMPLEDAW_TEST_SF2=/inputs/bank/usr/share/sounds/sf2/FluidR3_GM.sf2
+              export SIMPLEDAW_TEST_SF2=/work/tests/fixtures/SimpleDAW_Test.sf2
               collect_results() {
                 if test -f /tmp/build/Testing/Temporary/LastTest.log; then
                   cp /tmp/build/Testing/Temporary/LastTest.log /delivery/Linux-CTest-Detail.txt
