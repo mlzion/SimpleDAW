@@ -24,17 +24,13 @@ jobs:
       - name: Prepare verified SoundFont test bank
         timeout-minutes: 5
         run: |
+          $source = Join-Path $env:GITHUB_WORKSPACE 'tests/fixtures/SimpleDAW_Test.sf2'
+          $expected = ((Get-Content -LiteralPath ([IO.Path]::ChangeExtension($source, ".sha256")) -Raw).Trim() -split '\s+')[0]
+          if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $source).Hash -ne $expected) { throw 'SoundFont fixture checksum mismatch' }
           $fixture = Join-Path $env:RUNNER_TEMP 'Piano 演奏'
           New-Item -ItemType Directory -Path $fixture -Force | Out-Null
-          $archive = Join-Path $fixture 'fluidr3.tar.gz'
-          curl.exe --fail --location --connect-timeout 15 --max-time 120 --retry 1 https://cdn-fastly.deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont_3.1.orig.tar.gz -o $archive
-          if ($LASTEXITCODE -ne 0) { throw 'SoundFont fixture download failed' }
-          if ((Get-FileHash -LiteralPath $archive).Hash -ne '2621acaa1c78e4abdb24bdd163230cc577e61276936d6aa6e3180582142f0343') { throw 'SoundFont source checksum mismatch' }
-          $bank = Join-Path $fixture 'FluidR3_GM.sf2'
-          Write-Host 'Extracting verified SF2 member with Python'
-          python -X utf8 -c "import sys,tarfile,shutil; from pathlib import Path; a=tarfile.open(sys.argv[1],'r:gz'); m=a.getmember('fluid-soundfont-3.1/FluidR3_GM.sf2'); assert m.isfile() and m.size==148398306; f=a.extractfile(m); o=Path(sys.argv[2]).open('wb'); shutil.copyfileobj(f,o); o.close(); a.close()" $archive $bank
-          if ($LASTEXITCODE -ne 0) { throw 'SoundFont fixture extraction failed' }
-          if ((Get-FileHash -LiteralPath $bank).Hash -ne '74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0') { throw 'SoundFont fixture checksum mismatch' }
+          $bank = Join-Path $fixture 'SimpleDAW_Test.sf2'
+          Copy-Item -LiteralPath $source -Destination $bank -ErrorAction Stop
           "SIMPLEDAW_TEST_SF2=$bank" >> $env:GITHUB_ENV
       - name: Fetch pinned source dependencies
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSIMPLEDAW_ASIO_SDK:PATH= -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON
@@ -122,47 +118,3 @@ jobs:
         run: |
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '[Download ${{ steps.release.outputs.artifact }}.zip](${{ steps.download.outputs.artifact-url }})'
 
-      - name: Verify version, runtime imports and isolated startup
-        id: release
-        run: |
-          ./scripts/Verify-Portable.ps1 -BuildDirectory archive-build -MsvcRuntime MD -SoundFont
-          $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
-          "artifact=$($metadata.artifactName)" >> $env:GITHUB_OUTPUT
-          $exeName = Split-Path -Leaf $metadata.executable
-          $hash = (Get-FileHash -LiteralPath $metadata.executable).Hash
-          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "$exeName (/MD) SHA256 $hash"
-      - name: Stage executable, corresponding source and notices
-        if: github.repository == 'mlzion/SimpleDAW'
-        run: |
-          New-Item -Path windows-download -ItemType Directory | Out-Null
-          $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
-          $payload = @(
-            $metadata.executable
-            'source-package/SimpleDAW-Windows-x64-source.tar.gz'
-            'archive-source/SimpleDAW/LICENSE'
-            'archive-source/SimpleDAW/COPYRIGHT'
-            'archive-source/SimpleDAW/THIRD_PARTY_NOTICES.md'
-            'archive-source/BUILD.md'
-            'archive-source/SOURCE-REVISIONS.txt'
-            'archive-source/SimpleDAW/docs/windows-download.md'
-          )
-          foreach ($file in $payload) {
-            Copy-Item -LiteralPath $file -Destination windows-download -ErrorAction Stop
-          }
-          Copy-Item -Path 'sf-build/install/bin/*.dll' -Destination windows-download -ErrorAction Stop
-          Copy-Item -LiteralPath archive-source/SoundFont-Licenses -Destination windows-download -Recurse
-          $drumSamples = Join-Path (Split-Path -Parent $metadata.executable) 'Drum Samples'
-          Copy-Item -LiteralPath $drumSamples -Destination windows-download -Recurse -ErrorAction Stop
-      - name: Upload Windows x64 download
-        if: github.repository == 'mlzion/SimpleDAW'
-        id: download
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ steps.release.outputs.artifact }}
-          path: windows-download/
-          if-no-files-found: error
-          compression-level: 0
-      - name: Link the executable and corresponding source download
-        if: steps.download.outputs.artifact-url != ''
-        run: |
-          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '[Download ${{ steps.release.outputs.artifact }}.zip](${{ steps.download.outputs.artifact-url }})'
