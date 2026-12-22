@@ -32,7 +32,11 @@ $revisions = foreach ($name in $sources.Keys) {
 }
 
 $revisions | Set-Content -LiteralPath (Join-Path $stage 'SOURCE-REVISIONS.txt')
+python (Join-Path $stage 'SimpleDAW/scripts/windows/soundfont.py') prepare $stage (Join-Path $output 'downloads')
+if ($LASTEXITCODE -ne 0) { throw 'Could not verify and stage SoundFont sources.' }
 Copy-Item -LiteralPath (Join-Path $stage 'SimpleDAW/docs/corresponding-source.md') -Destination (Join-Path $stage 'BUILD.md')
+Get-Content -LiteralPath (Join-Path $stage 'SimpleDAW/scripts/windows/SoundFont.txt') |
+    Add-Content -LiteralPath (Join-Path $stage 'BUILD.md')
 tar.exe -czf $archive -C $stage .
 if ($LASTEXITCODE -ne 0) { throw 'Could not create the matching source archive.' }
 Remove-Item -LiteralPath $stage -Recurse

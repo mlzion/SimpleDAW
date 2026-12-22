@@ -3,12 +3,23 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#ifdef _WIN32
+#include <filesystem>
+#endif
 
 int main()
 {
+#ifdef _WIN32
+    const auto* wide = _wgetenv(L"SIMPLEDAW_TEST_SF2");
+    if (!wide)
+        return 77;
+    const auto utf8 = std::filesystem::path(wide).u8string();
+    const std::string path(utf8.begin(), utf8.end());
+#else
     const auto* path = std::getenv("SIMPLEDAW_TEST_SF2");
     if (!path)
         return 77;
+#endif
     using Context = simpleDaw::SoundFontRenderContext;
     Context renderer(48000, 512);
     const int bank = renderer.loadLibrary(path);
