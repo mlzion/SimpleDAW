@@ -31,7 +31,6 @@ jobs:
           New-Item -ItemType Directory -Path $fixture -Force | Out-Null
           $bank = Join-Path $fixture 'SimpleDAW_Test.sf2'
           Copy-Item -LiteralPath $source -Destination $bank -ErrorAction Stop
-          "SIMPLEDAW_TEST_SF2=$bank" >> $env:GITHUB_ENV
       - name: Fetch pinned source dependencies
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSIMPLEDAW_ASIO_SDK:PATH= -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON
       - name: Create matching source archive
@@ -72,7 +71,10 @@ jobs:
             throw 'Expected registered suite including both SoundFont tests.'
           }
       - name: Run Release tests
-        run: ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure
+        run: |
+          $env:SIMPLEDAW_TEST_SF2 = Join-Path $env:RUNNER_TEMP 'Piano 演奏/SimpleDAW_Test.sf2'
+          ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify version, runtime imports and isolated startup
         id: release
         run: |
