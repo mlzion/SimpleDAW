@@ -220,7 +220,10 @@
                 if (file.isAChildOf(drumMaster::libraryDirectory()))
                 {
                     ++nativeCount;
-                    if (!check(item.category == "Native Set" && item.name.contains(file.getFileName())
+                    if (!check(item.category == "Native Set" && item.name.startsWith("ND_")
+                            && item.name == file.getFileName()
+                            && drumMaster::bundledSample(item.name.substring(3)) == file
+                            && drumMaster::bundledSample(item.name) == file
                             && drumMaster::sampleLibraryReference(file) == "library:" + item.name,
                                "bundled drum names and references survive grouping"))
                         return false;

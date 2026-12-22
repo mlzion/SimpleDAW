@@ -35,13 +35,28 @@ ju::String sampleCategory(const ju::File& sample, const ju::File& userRoot)
         .replaceCharacter(ju::File::getSeparatorChar(), '/');
 }
 
+// Older projects store unprefixed filenames. Prefer the renamed factory file
+// even when an incremental build left the old copy beside it.
+ju::File bundledSample(const ju::String& name)
+{
+    const auto root = libraryDirectory();
+    if (!name.startsWith("ND_") && !name.containsChar('/'))
+    {
+        const auto renamed = root.getChildFile("ND_" + name);
+        if (renamed.existsAsFile())
+            return renamed;
+    }
+    return root.getChildFile(name);
+}
+
 ju::Array<ju::File> scanLibrary(const ju::File& userDirectory = {})
 {
     ju::Array<ju::File> files;
     for (const auto& directory : { libraryDirectory(), userDirectory })
         if (directory.isDirectory())
             for (const auto& file : simpleDaw::libraryFiles(directory, "wav"))
-                files.addIfNotAlreadyThere(file);
+                files.addIfNotAlreadyThere(file.getParentDirectory() == libraryDirectory()
+                    ? bundledSample(file.getFileName()) : file);
     files.sort();
     return files;
 }
@@ -136,7 +151,7 @@ public:
             const auto components = ju::StringArray::fromTokens(name, "/", "");
             return name.isNotEmpty() && !name.startsWithChar('/') && !name.containsAnyOf("\\:")
                 && !components.contains(".") && !components.contains("..")
-                ? libraryDirectory().getChildFile(name) : ju::File{};
+                ? bundledSample(name) : ju::File{};
         }
         return te::SourceFileReference::findFileFromString(edit, reference);
     }
@@ -359,11 +374,11 @@ te::AudioTrack* provision(te::Edit& edit, bool newProject)
     track->state.setProperty(masterProperty, true, nullptr);
     track->state.setProperty(te::IDs::process, newProject, nullptr);
     track->setName("Master Drum Track");
-    addLane(*track, "Kick", 36, "library:Kick_Classic.wav");
-    addLane(*track, "Snare", 38, "library:Snare_Classic.wav");
-    addLane(*track, "Hi-hat", 42, "library:HH_Closed.wav");
-    addLane(*track, "Tom", 45, "library:LTom_Classic.wav");
-    addLane(*track, "Crash", 49, "library:Crash_Classic.wav");
+    addLane(*track, "Kick", 36, "library:ND_Kick_Classic.wav");
+    addLane(*track, "Snare", 38, "library:ND_Snare_Classic.wav");
+    addLane(*track, "Hi-hat", 42, "library:ND_HH_Closed.wav");
+    addLane(*track, "Tom", 45, "library:ND_LTom_Classic.wav");
+    addLane(*track, "Crash", 49, "library:ND_Crash_Classic.wav");
     return track.get();
 }
 }

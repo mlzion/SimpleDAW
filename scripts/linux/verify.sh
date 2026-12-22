@@ -49,7 +49,7 @@ fi
 grep -iF "cannot mount AppImage" "$base/fuse.log"
 echo "Checking explicit extraction and packaged resources"
 "$image" --appimage-extract > "$base/extract.log"
-test "$(find 'squashfs-root/usr/bin/Drum Samples' -name '*.wav' | wc -l)" -eq 10
+test "$(find 'squashfs-root/usr/bin/Drum Samples' -name 'ND_*.wav' | wc -l)" -eq 10
 test -f 'squashfs-root/usr/bin/Drum Samples/LICENSE.txt'
 test -f squashfs-root/usr/share/doc/SimpleDAW-CabinetIR/PROVENANCE.md
 test -f squashfs-root/usr/share/doc/SimpleDAW-CabinetIR/CC0-1.0.txt
@@ -77,7 +77,7 @@ version=${version:-0.26.4}
 window=$(timeout 20 xdotool search --sync --onlyvisible --all --pid "$app_pid" --name "^SimpleDAW v${version//./\\.}" | head -n1)
 if [[ "$mode" == x11 ]]; then
     python3 "$(dirname -- "$0")/verify-audio.py" "$appdir/AppRun"
-    cp "$appdir/usr/bin/Drum Samples/Kick_Classic.wav" chooser.wav
+    cp "$appdir/usr/bin/Drum Samples/ND_Kick_Classic.wav" chooser.wav
     printf '\x4d\x54\x68\x64\x00\x00\x00\x06\x00\x00\x00\x01\x00\x60\x4d\x54\x72\x6b\x00\x00\x00\x0c\x00\x90\x3c\x64\x60\x80\x3c\x00\x00\xff\x2f\x00' > chooser.mid
 
     python3 "$(dirname -- "$0")/verify-chooser.py" "$window"
