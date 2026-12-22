@@ -21,6 +21,21 @@ jobs:
           architecture: x64
       - name: Install SoundFont build tools
         run: python -m pip install meson==1.7.2 ninja==1.11.1.4
+      - name: Prepare verified SoundFont test bank
+        timeout-minutes: 5
+        run: |
+          $fixture = Join-Path $env:RUNNER_TEMP 'Piano 演奏'
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          $archive = Join-Path $fixture 'fluidr3.tar.gz'
+          curl.exe --fail --location --connect-timeout 15 --max-time 120 --retry 1 https://cdn-fastly.deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont_3.1.orig.tar.gz -o $archive
+          if ($LASTEXITCODE -ne 0) { throw 'SoundFont fixture download failed' }
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne '2621acaa1c78e4abdb24bdd163230cc577e61276936d6aa6e3180582142f0343') { throw 'SoundFont source checksum mismatch' }
+          $bank = Join-Path $fixture 'FluidR3_GM.sf2'
+          Write-Host 'Extracting verified SF2 member with Python'
+          python -X utf8 -c "import sys,tarfile,shutil; from pathlib import Path; a=tarfile.open(sys.argv[1],'r:gz'); m=a.getmember('fluid-soundfont-3.1/FluidR3_GM.sf2'); assert m.isfile() and m.size==148398306; f=a.extractfile(m); o=Path(sys.argv[2]).open('wb'); shutil.copyfileobj(f,o); o.close(); a.close()" $archive $bank
+          if ($LASTEXITCODE -ne 0) { throw 'SoundFont fixture extraction failed' }
+          if ((Get-FileHash -LiteralPath $bank).Hash -ne '74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0') { throw 'SoundFont fixture checksum mismatch' }
+          "SIMPLEDAW_TEST_SF2=$bank" >> $env:GITHUB_ENV
       - name: Fetch pinned source dependencies
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSIMPLEDAW_ASIO_SDK:PATH= -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON
       - name: Create matching source archive
@@ -60,11 +75,8 @@ jobs:
               'soundfont_renderer' -notin $suite.tests.name -or 'soundfont_application' -notin $suite.tests.name) {
             throw 'Expected registered suite including both SoundFont tests.'
           }
-      - name: Record SoundFont runtime acceptance requirement
-        run: |
-          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'SoundFont renderer and application fixture tests: DEFERRED (not executed). Owner runtime acceptance with existing SF2 libraries is required.'
       - name: Run Release tests
-        run: ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure -E '^(soundfont_renderer|soundfont_application)
+        run: ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure
       - name: Verify version, runtime imports and isolated startup
         id: release
         run: |
