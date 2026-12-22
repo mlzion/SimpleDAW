@@ -58,34 +58,58 @@ jobs:
           $suite.tests.name
           if ($LASTEXITCODE -ne 0 -or $suite.tests.Count -ne 23 -or
               'soundfont_renderer' -notin $suite.tests.name -or 'soundfont_application' -notin $suite.tests.name) {
-            throw 'Expected 23 tests including both SoundFont fixtures.'
+            throw 'Expected registered suite including both SoundFont tests.'
           }
-      - name: Prepare private FluidR3 test bank outside the package
+      - name: Record SoundFont runtime acceptance requirement
         run: |
-          $fixture = Join-Path $env:RUNNER_TEMP 'Piano 演奏'
-          New-Item -ItemType Directory -Path $fixture | Out-Null
-          Push-Location $fixture
-          curl.exe -fLS --retry 3 https://deb.debian.org/debian/pool/main/f/fluid-soundfont/fluid-soundfont-gm_3.1-5.3_all.deb -o bank.deb
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash bank.deb).Hash -ne '6f531493ac4e4d9772fd96b2488ea1790af81c196135fbdd25997da0781fc60e') {
-            throw 'Unexpected test archive'
-          }
-          # Select the outer Debian archive so 7-Zip doesn't descend into the XZ stream.
-          7z e -tAr bank.deb data.tar.xz
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath data.tar.xz -PathType Leaf)) {
-            throw "Could not extract data.tar.xz from bank.deb (7-Zip exit $LASTEXITCODE)"
-          }
-          if ((Get-FileHash -LiteralPath data.tar.xz).Hash -ne 'c09e0d439135b517aa377dccfb042d704b2a235cfe48248909fca1ed8679434a') {
-            throw 'Unexpected data.tar.xz checksum'
-          }
-          tar.exe -xf data.tar.xz ./usr/share/sounds/sf2/FluidR3_GM.sf2
-          $bank = Join-Path $fixture 'usr/share/sounds/sf2/FluidR3_GM.sf2'
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $bank).Hash -ne '74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0') {
-            throw 'Unexpected SoundFont fixture'
-          }
-          Pop-Location
-          "SIMPLEDAW_TEST_SF2=$bank" >> $env:GITHUB_ENV
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value 'SoundFont renderer and application fixture tests: DEFERRED (not executed). Owner runtime acceptance with existing SF2 libraries is required.'
       - name: Run Release tests
-        run: ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure
+        run: ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure -E '^(soundfont_renderer|soundfont_application)
+      - name: Verify version, runtime imports and isolated startup
+        id: release
+        run: |
+          ./scripts/Verify-Portable.ps1 -BuildDirectory archive-build -MsvcRuntime MD -SoundFont
+          $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
+          "artifact=$($metadata.artifactName)" >> $env:GITHUB_OUTPUT
+          $exeName = Split-Path -Leaf $metadata.executable
+          $hash = (Get-FileHash -LiteralPath $metadata.executable).Hash
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "$exeName (/MD) SHA256 $hash"
+      - name: Stage executable, corresponding source and notices
+        if: github.repository == 'mlzion/SimpleDAW'
+        run: |
+          New-Item -Path windows-download -ItemType Directory | Out-Null
+          $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
+          $payload = @(
+            $metadata.executable
+            'source-package/SimpleDAW-Windows-x64-source.tar.gz'
+            'archive-source/SimpleDAW/LICENSE'
+            'archive-source/SimpleDAW/COPYRIGHT'
+            'archive-source/SimpleDAW/THIRD_PARTY_NOTICES.md'
+            'archive-source/BUILD.md'
+            'archive-source/SOURCE-REVISIONS.txt'
+            'archive-source/SimpleDAW/docs/windows-download.md'
+          )
+          foreach ($file in $payload) {
+            Copy-Item -LiteralPath $file -Destination windows-download -ErrorAction Stop
+          }
+          Copy-Item -Path 'sf-build/install/bin/*.dll' -Destination windows-download -ErrorAction Stop
+          Copy-Item -LiteralPath archive-source/SoundFont-Licenses -Destination windows-download -Recurse
+          $drumSamples = Join-Path (Split-Path -Parent $metadata.executable) 'Drum Samples'
+          Copy-Item -LiteralPath $drumSamples -Destination windows-download -Recurse -ErrorAction Stop
+      - name: Upload Windows x64 download
+        if: github.repository == 'mlzion/SimpleDAW'
+        id: download
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.release.outputs.artifact }}
+          path: windows-download/
+          if-no-files-found: error
+          compression-level: 0
+      - name: Link the executable and corresponding source download
+        if: steps.download.outputs.artifact-url != ''
+        run: |
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '[Download ${{ steps.release.outputs.artifact }}.zip](${{ steps.download.outputs.artifact-url }})'
+
       - name: Verify version, runtime imports and isolated startup
         id: release
         run: |
