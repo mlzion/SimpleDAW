@@ -23,10 +23,16 @@ ju::File libraryDirectory()
         .getParentDirectory().getChildFile("Drum Samples");
 }
 
-ju::String sampleCategory(const ju::String& name)
+ju::String sampleCategory(const ju::File& sample, const ju::File& userRoot)
 {
-    const auto prefix = name.upToFirstOccurrenceOf("_", false, false).trim();
-    return name.containsChar('_') && prefix.isNotEmpty() ? prefix : ju::String("Other");
+    if (sample.isAChildOf(libraryDirectory()))
+        return "Native Set";
+    const auto folder = sample.getParentDirectory();
+    if (folder == userRoot)
+        return userRoot.getFileName();
+    // Keep the root prefix so even a user folder named Native Set remains distinct.
+    return userRoot.getFileName() + "/" + folder.getRelativePathFrom(userRoot)
+        .replaceCharacter(ju::File::getSeparatorChar(), '/');
 }
 
 ju::Array<ju::File> scanLibrary(const ju::File& userDirectory = {})

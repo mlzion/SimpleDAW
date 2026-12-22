@@ -159,7 +159,7 @@
             {
                 const bool local = file.isAChildOf(bundled);
                 const auto name = file.getRelativePathFrom(local ? bundled : root) + (local ? "" : " (user)");
-                entries.push_back({ file.getFullPathName(), name, sampleCategory(file.getFileName()) });
+                entries.push_back({ file.getFullPathName(), name, sampleCategory(file, root) });
             }
             return entries;
         };

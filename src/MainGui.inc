@@ -940,8 +940,9 @@ public:
     void installWindowShortcuts(ju::Component& host)
     {
         shortcutHost = &host;
-        saveReminder.attach(host);
         host.addKeyListener(commandManager.getKeyMappings());
+        // JUCE dispatches listeners in reverse registration order.
+        saveReminder.attach(host);
     }
 
     void cancelRulerInteraction()
@@ -11898,7 +11899,8 @@ private:
     ju::ImageComponent outgoingEditor;
     EffectsEditor effectsEditor { settings, [this] { return edit.get(); }, [this] { closeEffectsEditor(); },
         [this] { refreshControls(); }, [this] { return ordinaryTransport() && !edit->isRendering(); },
-        [this] { return mixerLive(); }, [this](te::Plugin& plugin) { return canBypass(plugin); } };
+        [this] { return mixerLive(); }, [this](te::Plugin& plugin) { return canBypass(plugin); },
+        [this] { return chooserFolder(DefaultFolder::impulseResponses); } };
     pluginBrowser::Browser browser { engine.getPluginManager(), settings };
     PianoRoll pianoRoll;
     DrumEditorSurface drumEditor { *this };

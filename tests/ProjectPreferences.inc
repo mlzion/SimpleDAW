@@ -90,6 +90,14 @@
         }
         {
             MainGui gui(engine, preferences);
+            gui.installWindowShortcuts(gui);
+            auto& reminder = gui.saveReminder;
+            reminder.dismiss();
+            if (!check(reminder.scheduled()
+                    && !reminder.keyPressed(ju::KeyPress('j', ju::ModifierKeys::noModifiers, 0), &gui)
+                    && reminder.keyPressed(ju::KeyPress('j', ju::ModifierKeys::ctrlModifier, 0), &gui)
+                    && !reminder.scheduled(), "dismissal retains the interval and disabling cancels it"))
+                return false;
             if (!check(gui.openProjectFile(project, false) && gui.managedProject() && gui.projectFile == project,
                        "reopen the initial New Project file before any subsequent save"))
                 return false;
@@ -106,6 +114,8 @@
                 || !insertAudio(*ordinary, adopted, te::TimePosition::fromSeconds(1.0)))
                 return false;
             if (!gui.save() || !gui.saveProjectAsFile(copyChoice) || !gui.save())
+                return false;
+            if (!check(!reminder.scheduled(), "the reminder stays disabled across project changes"))
                 return false;
             if (!check(gui.projectFile == copy && project.existsAsFile() && adopted.existsAsFile()
                     && copy.getParentDirectory().getChildFile("Audio").getNumberOfChildFiles(ju::File::findFiles) == 1
@@ -151,6 +161,13 @@
         }
         {
             MainGui restarted(engine, preferences);
+            restarted.installWindowShortcuts(restarted);
+            if (!check(!restarted.saveReminder.scheduled(), "disabled reminder survives settings reload"))
+                return false;
+            const auto ir = resourceRoot.getChildFile("Impulse Responses");
+            if (!check(ir.deleteFile() && restarted.chooserFolder(DefaultFolder::impulseResponses) == ir
+                    && ir.isDirectory(), "Load IR recreates the configured impulse response directory"))
+                return false;
             using Mode = pluginBrowser::Mode;
             ju::KnownPluginList empty;
             std::vector<pluginBrowser::Entry> entries;
@@ -189,11 +206,29 @@
                 return false;
             const auto available = drumMaster::scanLibrary(restarted.configuredFolder(DefaultFolder::drums));
             if (!check(available.contains(sample) && available.contains(nested)
-                    && drumMaster::sampleCategory(sample.getFileName()) == "Shaker"
-                    && drumMaster::sampleCategory("no-prefix.wav") == "Other"
+                    && drumMaster::sampleCategory(sample, sample.getParentDirectory()) == "Drum Samples"
+                    && drumMaster::sampleCategory(nested, sample.getParentDirectory()) == "Drum Samples/Kit/Extras"
                     && drumMaster::sampleLibraryReference(sample) == sample.getFullPathName()
                     && !drumMaster::scanLibrary(root.getChildFile("offline")).contains(sample),
                        "library discovers prefixed user WAV files and retains absolute references"))
+                return false;
+
+            int nativeCount = 0;
+            for (const auto& item : restarted.browser.sampleSource())
+            {
+                const ju::File file(item.key);
+                if (file.isAChildOf(drumMaster::libraryDirectory()))
+                {
+                    ++nativeCount;
+                    if (!check(item.category == "Native Set" && item.name.contains(file.getFileName())
+                            && drumMaster::sampleLibraryReference(file) == "library:" + item.name,
+                               "bundled drum names and references survive grouping"))
+                        return false;
+                }
+                else if (!check(item.category != "Native Set", "user folders stay separate"))
+                    return false;
+            }
+            if (!check(nativeCount > 0, "discover the bundled Native Set"))
                 return false;
 
             const auto selectMenuItem = [](ju::PopupMenu menu, const ju::String& text) {
@@ -215,6 +250,7 @@
             const auto offline = root.getChildFile("Offline");
             if (!resourceRoot.moveFileTo(offline)
                 || !check(restarted.chooserFolder(DefaultFolder::projects) == ju::File{}
+                    && restarted.chooserFolder(DefaultFolder::impulseResponses) == ju::File{}
                     && restarted.resourceRoot() == resourceRoot && !resourceRoot.exists(),
                     "an unavailable resource root does not fall back or recreate the location")
                 || !offline.moveFileTo(resourceRoot)

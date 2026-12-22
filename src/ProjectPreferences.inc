@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 the SimpleDAW contributors
 // SPDX-License-Identifier: AGPL-3.0-only
 
-    enum class DefaultFolder { projects, audio, midi, drums, soundFonts, exports, resourceRoot };
+    enum class DefaultFolder { projects, audio, midi, drums, soundFonts, impulseResponses, exports, resourceRoot };
     static constexpr const char* resourceRootKey = "resourceRoot";
     static constexpr std::array resourceSubdirectories {
         "Projects", "Drum Samples", "Drum Patterns", "SoundFonts", "Impulse Responses", "Presets",
@@ -145,6 +145,7 @@
             case DefaultFolder::resourceRoot: return resourceRoot();
             case DefaultFolder::drums: return resourceRoot().getChildFile("Drum Samples");
             case DefaultFolder::soundFonts: return resourceRoot().getChildFile("SoundFonts");
+            case DefaultFolder::impulseResponses: return resourceRoot().getChildFile("Impulse Responses");
             case DefaultFolder::exports:
                 if (projectFile != ju::File{})
                     return managedProject() ? projectFile.getParentDirectory().getChildFile("Exports")

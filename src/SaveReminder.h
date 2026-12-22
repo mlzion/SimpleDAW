@@ -5,25 +5,42 @@
 class SaveReminder final : public ju::KeyListener, private ju::Timer
 {
 public:
-    explicit SaveReminder(ju::PropertiesFile& preferences) : settings(preferences) {}
+    explicit SaveReminder(ju::PropertiesFile& preferences) : settings(preferences)
+    {
+        popup.addKeyListener(this);
+        popup.close.onClick = [this] { dismiss(); };
+    }
+
+    ~SaveReminder() override
+    {
+        stopTimer();
+        popup.removeKeyListener(this);
+        dismiss();
+    }
 
     void attach(ju::Component& host)
     {
+        host.addKeyListener(this);
         if (!settings.getBoolValue(disabledKey, false))
-        {
-            host.addKeyListener(this);
             startTimer(5 * 60 * 1000);
-        }
     }
+
+    bool scheduled() const { return isTimerRunning(); }
+    void dismiss() { popup.dismiss(); }
 
     bool keyPressed(const ju::KeyPress& key, ju::Component*) override
     {
-        if (!key.isKeyCode('J') || key.getModifiers().withoutMouseButtons() != ju::ModifierKeys::ctrlModifier)
+        if ((!key.isKeyCode('J') && !key.isKeyCode('j'))
+            || key.getModifiers().withoutMouseButtons() != ju::ModifierKeys::ctrlModifier)
             return false;
-        stopTimer();
-        popup.dismiss();
-        settings.setValue(disabledKey, true);
-        settings.saveIfNeeded();
+        if (scheduled())
+        {
+            stopTimer();
+            settings.setValue(disabledKey, true);
+            settings.saveIfNeeded();
+            if (popup.isVisible())
+                popup.explode();
+        }
         return true;
     }
 
@@ -36,7 +53,7 @@ private:
             addAndMakeVisible(close);
             close.setBounds(137, 184, 116, 38);
             close.setWantsKeyboardFocus(false);
-            close.onClick = [this] { dismiss(); };
+            setWantsKeyboardFocus(true);
         }
 
         void show()
@@ -45,7 +62,7 @@ private:
                 return;
             angry = false;
             centreWithSize(getWidth(), getHeight());
-            addToDesktop(ju::ComponentPeer::windowIsTemporary | ju::ComponentPeer::windowIgnoresKeyPresses);
+            addToDesktop(ju::ComponentPeer::windowIsTemporary);
             setVisible(true);
             toFront(false);
             startTimer(1000);
@@ -56,16 +73,66 @@ private:
             stopTimer();
             setVisible(false);
             removeFromDesktop();
+            snapshot = {};
+        }
+
+        void explode()
+        {
+            snapshot = createComponentSnapshot(getLocalBounds());
+            close.setVisible(false);
+            setInterceptsMouseClicks(false, false);
+            transparent = ju::Desktop::canUseSemiTransparentWindows();
+            if (transparent)
+                setBounds(getBounds().expanded(155, 120));
+            started = ju::Time::getMillisecondCounterHiRes();
+            startTimerHz(30);
+            repaint();
         }
 
         void timerCallback() override
         {
+            if (snapshot.isValid())
+            {
+                progress = static_cast<float>((ju::Time::getMillisecondCounterHiRes() - started) / 650.0);
+                if (progress >= 1.0f)
+                    return dismiss();
+                repaint();
+                return;
+            }
             angry = !angry;
             repaint();
         }
 
+        void paintFragments(ju::Graphics& g)
+        {
+            if (!transparent)
+                g.fillAll(ju::Colour(0xff101821));
+            const auto t = progress;
+            const auto distance = t * (2.0f - t);
+            g.setOpacity(1.0f - t * t);
+            // Split the actual face, text and button into 24 spinning tiles.
+            for (int row = 0; row < 4; ++row)
+                for (int col = 0; col < 6; ++col)
+                {
+                    const int y = row * snapshot.getHeight() / 4;
+                    const int h = (row + 1) * snapshot.getHeight() / 4 - y;
+                    const int w = snapshot.getWidth() / 6;
+                    const auto tile = snapshot.getClippedImage({ col * w, y, w, h });
+                    const float dx = (col - 2.5f) * w, dy = y + h * 0.5f - snapshot.getHeight() * 0.5f;
+                    const float spin = ((row + col) % 2 ? -1.0f : 1.0f) * (2.0f + (row * 7 + col) % 5);
+                    const float spread = distance * (transparent ? 0.85f : 0.35f);
+                    const auto transform = ju::AffineTransform::translation(-w * 0.5f, -h * 0.5f)
+                        .scaled(1.0f - 0.75f * t).rotated(spin * t)
+                        .translated(getWidth() * 0.5f + dx * (1 + spread) + spin * distance * 3,
+                                    getHeight() * 0.5f + dy * (1 + spread) - 96 * t + 140 * t * t);
+                    g.drawImageTransformed(tile, transform);
+                }
+        }
+
         void paint(ju::Graphics& g) override
         {
+            if (snapshot.isValid())
+                return paintFragments(g);
             g.fillAll(ju::Colour(0xff193c57));
             g.setColour(ju::Colours::white);
             g.setFont(21.0f);
@@ -107,7 +174,10 @@ private:
         }
 
         ju::TextButton close { "Close" };
-        bool angry = false;
+        bool angry = false, transparent = false;
+        ju::Image snapshot;
+        double started = 0;
+        float progress = 0;
     };
 
     void timerCallback() override { popup.show(); }
