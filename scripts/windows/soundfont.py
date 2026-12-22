@@ -31,7 +31,15 @@ def prepare(root, cache):
     for name, (url, digest) in SOURCES.items():
         archive = cache / name
         if not archive.exists():
-            urllib.request.urlretrieve(url, archive)
+            partial = archive.with_suffix('.partial')
+            try:
+                with urllib.request.urlopen(url, timeout=60) as response, partial.open('wb') as output:
+                    shutil.copyfileobj(response, output)
+                if hashlib.sha256(partial.read_bytes()).hexdigest() != digest:
+                    raise ValueError(f'Invalid downloaded SHA256 for {name}')
+                partial.replace(archive)
+            finally:
+                partial.unlink(missing_ok=True)
         if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
             raise ValueError(f'Invalid SHA256 for {name}')
         if name == 'wrap':
