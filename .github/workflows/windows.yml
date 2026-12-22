@@ -32,10 +32,20 @@ jobs:
           -DSIMPLEDAW_ASIO_SDK:PATH= -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON
           "-DFETCHCONTENT_SOURCE_DIR_JUCE=${{ github.workspace }}/archive-source/JUCE"
           "-DFETCHCONTENT_SOURCE_DIR_TRACKTION=${{ github.workspace }}/archive-source/Tracktion"
+      - name: Verify archived source identity
+        run: |
+          if (!(Test-Path -LiteralPath archive-source/SOURCE-REVISIONS.txt -PathType Leaf)) { throw "Missing source revisions" }
+          $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
+          if ($metadata.sourceSha -cne $env:GITHUB_SHA) {
+            throw "Archive SHA $($metadata.sourceSha) differs from dispatch SHA $env:GITHUB_SHA"
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Windows Release x64 /MD source $($metadata.sourceSha)"
       - name: Build
         run: cmake --build archive-build --config Release --parallel 2
-      - name: Smoke test
-        run: ctest --test-dir archive-build -C Release --output-on-failure
+      - name: Inventory Release tests
+        run: ctest --test-dir archive-build -C Release --show-only
+      - name: Run Release tests
+        run: ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure
       - name: Verify version, runtime imports and isolated startup
         id: release
         run: |

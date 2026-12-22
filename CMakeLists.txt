@@ -33,10 +33,22 @@ include(cmake/Batch2Effects.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
 
-execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    OUTPUT_VARIABLE SIMPLEDAW_DIAGNOSTIC_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-if(NOT SIMPLEDAW_DIAGNOSTIC_BUILD)
-    set(SIMPLEDAW_DIAGNOSTIC_BUILD "unknown")
+set(revisions_file "${CMAKE_CURRENT_SOURCE_DIR}/../SOURCE-REVISIONS.txt")
+if(WIN32 AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git" AND EXISTS "${revisions_file}")
+    # The extracted archive can be nested inside a different Git checkout.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${revisions_file}")
+    file(STRINGS "${revisions_file}" app_revision REGEX "^SimpleDAW @ ")
+    string(REGEX REPLACE "^SimpleDAW @ " "" SIMPLEDAW_DIAGNOSTIC_BUILD "${app_revision}")
+    string(LENGTH "${SIMPLEDAW_DIAGNOSTIC_BUILD}" revision_length)
+    if(NOT revision_length EQUAL 40 OR NOT SIMPLEDAW_DIAGNOSTIC_BUILD MATCHES "^[0-9a-f]+$")
+        message(FATAL_ERROR "Expected one full SimpleDAW commit SHA in SOURCE-REVISIONS.txt")
+    endif()
+else()
+    execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE SIMPLEDAW_DIAGNOSTIC_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(NOT SIMPLEDAW_DIAGNOSTIC_BUILD)
+        set(SIMPLEDAW_DIAGNOSTIC_BUILD "unknown")
+    endif()
 endif()
 set(SIMPLEDAW_RELEASE_VERSION "${PROJECT_VERSION}")
 
@@ -51,6 +63,7 @@ if(WIN32)
     string(CONFIGURE [=[
 {
   "version": "@PROJECT_VERSION@",
+  "sourceSha": "@SIMPLEDAW_DIAGNOSTIC_BUILD@",
   "windowTitle": "SimpleDAW v@SIMPLEDAW_RELEASE_VERSION@",
   "executable": "$<TARGET_FILE:SimpleDAW>",
   "artifactName": "SimpleDAW-v@SIMPLEDAW_RELEASE_VERSION@-Windows-x64"
@@ -93,6 +106,8 @@ target_compile_definitions(SimpleDAW PRIVATE
     JUCE_PLUGINHOST_VST3=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=1 TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
 if(MSVC)
+    # RAT's math_approx headers use the Microsoft CRT's optional M_PI and M_PI_2.
+    target_compile_definitions(SimpleDAW PRIVATE _USE_MATH_DEFINES)
     target_compile_options(SimpleDAW PRIVATE /utf-8)
 endif()
 target_link_libraries(SimpleDAW PRIVATE tracktion::tracktion_engine juce::juce_audio_utils)
