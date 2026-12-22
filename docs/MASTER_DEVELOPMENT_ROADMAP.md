@@ -28,7 +28,7 @@ Version numbers replace phase identifiers for new work. Historical identifiers r
 | v0.35.1 | Mandatory delta audit | AE1 closed with explicit owner deferral of residual AE1-01; AE1-02–04 accepted; nine no-action and original VMI/external plugin deferral retained. [Disposition](audits/v0.35.1-AE1.md). |
 | v0.35.2 | Live editing corrections | Integrated via PR #70; owner accepted with known limitation; Level 1 cumulative 6/6, final Level 2 23/23 (50857054691); merge complete. Deferred residual AE1-01: non-transposed same-pitch live editing can terminate an unaffected sounding note; transposed case passes. Future correction must close runtime coverage gap. [Audit](audits/v0.35.1-AE1.md). |
 | v0.36.0–v0.36.3 | Final core refinements | Owner accepted R01–R15; final owner 14/14, Level 2 6/6 (50955159432); accepted application SHA `0c660d520edf72626010116ab68924f24614b531`; integration authorized. Earlier Level 2 runs 50907142032 and 50926019367 passed. |
-| v0.37.0 | Windows Integration and Qualification | Selected next; qualify Windows x64 and preserve Linux baseline for Basic Alpha 1 informal distribution. Advanced features deferred. |
+| v0.37.0 | Windows Integration and Qualification | Active; branch `v0.37.0-windows` from accepted main `5bea266`; B1 audit authorized, pending. Qualify Windows x64 and preserve Linux baseline for Basic Alpha 1 informal distribution. Advanced features deferred. [Scope and qualification](acceptance/v0.37.0-windows.md). |
 
 ## Recording scope split — owner approved 2026-12-13
 
