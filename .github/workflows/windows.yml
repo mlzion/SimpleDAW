@@ -69,8 +69,14 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash bank.deb).Hash -ne '6f531493ac4e4d9772fd96b2488ea1790af81c196135fbdd25997da0781fc60e') {
             throw 'Unexpected test archive'
           }
-          7z e bank.deb data.tar.xz
-          if ($LASTEXITCODE -ne 0) { throw 'Could not extract test data' }
+          # Select the outer Debian archive so 7-Zip doesn't descend into the XZ stream.
+          7z e -tAr bank.deb data.tar.xz
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath data.tar.xz -PathType Leaf)) {
+            throw "Could not extract data.tar.xz from bank.deb (7-Zip exit $LASTEXITCODE)"
+          }
+          if ((Get-FileHash -LiteralPath data.tar.xz).Hash -ne 'c09e0d439135b517aa377dccfb042d704b2a235cfe48248909fca1ed8679434a') {
+            throw 'Unexpected data.tar.xz checksum'
+          }
           tar.exe -xf data.tar.xz ./usr/share/sounds/sf2/FluidR3_GM.sf2
           $bank = Join-Path $fixture 'usr/share/sounds/sf2/FluidR3_GM.sf2'
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $bank).Hash -ne '74594e8f4250680adf590507a306655a299935343583256f3b722c48a1bc1cb0') {
