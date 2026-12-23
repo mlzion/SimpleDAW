@@ -88,7 +88,7 @@ jobs:
         run: |
           ./scripts/Verify-Portable.ps1 -BuildDirectory archive-build -MsvcRuntime MD -SoundFont
           $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
-          "artifact=$($metadata.artifactName)" >> $env:GITHUB_OUTPUT
+          "artifact=$($metadata.artifactName)-Basic-Alpha-1" >> $env:GITHUB_OUTPUT
           $exeName = Split-Path -Leaf $metadata.executable
           $hash = (Get-FileHash -LiteralPath $metadata.executable).Hash
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "$exeName (/MD) SHA256 $hash"
@@ -106,7 +106,7 @@ jobs:
             'archive-source/SimpleDAW/THIRD_PARTY_NOTICES.md'
             'archive-source/BUILD.md'
             'archive-source/SOURCE-REVISIONS.txt'
-            'archive-source/SimpleDAW/docs/windows-download.md'
+            'archive-source/SimpleDAW/scripts/windows/README.txt'
           )
           foreach ($file in $payload) {
             Copy-Item -LiteralPath $file -Destination windows-download -ErrorAction Stop

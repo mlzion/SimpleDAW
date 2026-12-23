@@ -67,3 +67,22 @@ foreach(dropdown sampleRateDropDown bufferSizeDropDown)
     simpledaw_patch_source("${selector}" "            ${dropdown}->clear();\n            ${dropdown}->onChange = nullptr;"
                                       "            ${dropdown}->clear (dontSendNotification);")
 endforeach()
+
+# Basic Alpha 1: keep both shared modes, but never offer Exclusive on Windows.
+set(audio_manager "${juce_SOURCE_DIR}/modules/juce_audio_devices/audio_io/juce_AudioDeviceManager.cpp")
+simpledaw_patch_source("${audio_manager}" [=[    addIfNotNull (list, AudioIODeviceType::createAudioIODeviceType_WASAPI (WASAPIDeviceMode::exclusive));]=] [=[   #if ! JUCE_WINDOWS
+    addIfNotNull (list, AudioIODeviceType::createAudioIODeviceType_WASAPI (WASAPIDeviceMode::exclusive));
+   #endif]=])
+simpledaw_patch_source("${audio_manager}" [=[    lastExplicitSettings.reset (new XmlElement (xml));]=] [=[   #if JUCE_WINDOWS
+    if (xml.getStringAttribute ("deviceType") == "Windows Audio (Exclusive Mode)")
+    {
+        // Keep endpoints, channels and MIDI, but negotiate shared format afresh.
+        XmlElement shared (xml);
+        shared.setAttribute ("deviceType", "Windows Audio");
+        shared.removeAttribute ("audioDeviceBufferSize");
+        shared.removeAttribute ("audioDeviceRate");
+        return initialiseFromXML (shared, selectDefaultDeviceOnFailure, preferredDefaultDeviceName, preferredSetupOptions);
+    }
+   #endif
+
+    lastExplicitSettings.reset (new XmlElement (xml));]=])

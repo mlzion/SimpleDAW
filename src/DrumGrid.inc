@@ -862,7 +862,7 @@
             const auto [low, high] = std::minmax_element(drumEditor.velocityPreview.begin(), drumEditor.velocityPreview.end(),
                 [](const auto& a, const auto& b) { return a.velocity < b.velocity; });
             const auto text = low->velocity == high->velocity ? ju::String(low->velocity)
-                : ju::String(low->velocity) + "–" + ju::String(high->velocity);
+                : ju::String(low->velocity) + ju::String::fromUTF8("–") + ju::String(high->velocity);
             const auto point = drumEditor.velocityAnchor;
             const auto feedbackY = point.y >= 59 ? point.y - 27 : point.y + 6;
             const auto bounds = ju::Rectangle<int>(point.x + 6, feedbackY, 74, 21)

@@ -721,7 +721,7 @@ private:
             g.setColour(ju::Colours::white);
             const auto& values = *velocityReadout;
             const auto text = values.low == values.high ? ju::String(values.value)
-                : ju::String(values.low) + "–" + ju::String(values.high);
+                : ju::String(values.low) + ju::String::fromUTF8("–") + ju::String(values.high);
             g.drawText(text, bounds, ju::Justification::centred);
         }
         if (active)

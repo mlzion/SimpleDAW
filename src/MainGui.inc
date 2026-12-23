@@ -793,7 +793,7 @@ public:
         inspectorLoopCount.setJustificationType(ju::Justification::centred);
         inspectorLoopCount.setColour(ju::Label::backgroundColourId, ju::Colour(0xff161d23));
         inspectorLoopCount.setColour(ju::Label::outlineColourId, ju::Colour(0xff67818f));
-        inspectorLoopCount.setTooltip("Clip loop repeat count (1–" + ju::String(maxLoopCount) + "). Click to edit.");
+        inspectorLoopCount.setTooltip(ju::String::fromUTF8("Clip loop repeat count (1–") + ju::String(maxLoopCount) + "). Click to edit.");
         inspectorLoopCount.onEditorShow = [this] {
             auto* clip = selectedClip();
             loopTarget = clip ? clip->state : ju::ValueTree{};
@@ -4823,7 +4823,11 @@ private:
             case devices: configureDevices(); break;
             case monitoringReport: showMonitoringReport(); break;
             case about: ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon,
-                "About SimpleDAW", ju::String(applicationTitle) + "\nJUCE and Tracktion Engine"); break;
+                "About SimpleDAW", ju::String(applicationTitle)
+#if JUCE_WINDOWS
+                + " Basic Alpha 1"
+#endif
+                + "\nJUCE and Tracktion Engine"); break;
             case playStop: if (countInPending() || (edit && edit->getTransport().isPlaying())) stop(); else play(); break;
             case startRecording: record(); break;
             default: return false;

@@ -169,7 +169,7 @@ public:
     bool running() const { return isThreadRunning(); }
     struct Progress
     {
-        ju::String message { "Searching VST3 directories…" };
+        ju::String message { ju::String::fromUTF8("Searching VST3 directories…") };
         ju::String summary { "Scanning plugins" };
     };
 
@@ -308,7 +308,7 @@ public:
     void destination(ju::String name, bool available)
     {
         title.setText(ju::String(mode == Mode::effects ? "Effects" : mode == Mode::instrument
-            ? "Instrument" : mode == Mode::samples ? "Drum sample" : "Plugin Management") + " — " + name, ju::dontSendNotification);
+            ? "Instrument" : mode == Mode::samples ? "Drum sample" : "Plugin Management") + ju::String::fromUTF8(" — ") + name, ju::dontSendNotification);
         ready = available;
         apply.setEnabled(ready && selected() && (!allowed || allowed(*selected())));
     }
@@ -473,7 +473,7 @@ private:
             g.drawText(e.name, 6, 0, width - 12, height, ju::Justification::centredLeft);
             return;
         }
-        const auto label = e.native ? e.name : e.name + "  —  " + e.description.fileOrIdentifier;
+        const auto label = e.native ? e.name : e.name + ju::String::fromUTF8("  —  ") + e.description.fileOrIdentifier;
         g.drawText((e.favourite ? "* " : "") + label, 6, 0, width / 2 - 8, height, ju::Justification::centredLeft);
         g.drawText((e.native ? "Native" : "VST3") + ju::String(e.instrument ? "  Instrument  " : "  Effect  ")
                    + e.category, width / 2, 0, width / 2, height, ju::Justification::centredLeft);
@@ -566,7 +566,7 @@ private:
         if (worker->running())
         {
             const auto progress = worker->progress();
-            status.setText(cancelled ? ju::String("Cancelling…") : progress.message, ju::dontSendNotification);
+            status.setText(cancelled ? ju::String::fromUTF8("Cancelling…") : progress.message, ju::dontSendNotification);
             if (!cancelled)
                 scanStatus(progress.summary);
             return;
@@ -581,12 +581,12 @@ private:
             const auto count = saveInventory(settings, worker->found, scanRoot);
             result = ju::String(count) + " found, " + ju::String(worker->failures.size()) + " failed";
             if (!settings.saveIfNeeded())
-                result = "Could not save inventory — " + result;
+                result = ju::String::fromUTF8("Could not save inventory — ") + result;
             if (!worker->failures.isEmpty())
-                result += " — " + worker->failures.joinIntoString(", ");
+                result += ju::String::fromUTF8(" — ") + worker->failures.joinIntoString(", ");
             reload();
             if (!unsupported.isEmpty())
-                result += " — " + classificationWarning();
+                result += ju::String::fromUTF8(" — ") + classificationWarning();
         }
         worker.reset();
         scanStatus({});

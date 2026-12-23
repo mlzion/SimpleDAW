@@ -840,7 +840,7 @@ private:
                     return;
                 if (!safe->saveCurrentPreset(window->getTextEditorContents("name")))
                     ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::WarningIcon, "Preset unavailable",
-                        "Use a new name of 1–48 characters and check that SimpleDAW settings can be written.", "OK", safe.getComponent());
+                        ju::String::fromUTF8("Use a new name of 1–48 characters and check that SimpleDAW settings can be written."), "OK", safe.getComponent());
             }), true);
     }
 
@@ -983,7 +983,7 @@ private:
             int index = 1, selectedIndex = 0;
             for (const auto& item : cabinetIR::factories)
             {
-                cabinetChoice.addItem(item.label, index);
+                cabinetChoice.addItem(ju::String::fromUTF8(item.label), index);
                 if (id == item.id)
                     selectedIndex = index;
                 ++index;
@@ -996,7 +996,7 @@ private:
             cabinetChoice.setSelectedId(selectedIndex, ju::dontSendNotification);
         }
         const auto missing = amp.missingCabinet() || (cabinetIR::isUser(id) && !cabinetIR::fileFor(amp.edit, id).existsAsFile());
-        cabinetStatus.setText(amp.loadingCabinet() ? "Loading…" : missing ? "Missing IR · dry" : "", ju::dontSendNotification);
+        cabinetStatus.setText(ju::String::fromUTF8(amp.loadingCabinet() ? "Loading…" : missing ? "Missing IR · dry" : ""), ju::dontSendNotification);
         cabinetLoad.setButtonText(missing ? "RELINK IR" : "LOAD IR");
         const bool bypassed = static_cast<bool>(amp.state.getProperty(cabinetIR::bypass, false));
         cabinetBypass.setButtonText(bypassed ? "CAB BYPASSED" : "CAB BYPASS");

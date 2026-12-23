@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.36.3 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.37.0 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -54,6 +54,8 @@ set(SIMPLEDAW_RELEASE_VERSION "${PROJECT_VERSION}")
 
 juce_add_gui_app(SimpleDAW PRODUCT_NAME "SimpleDAW" VERSION "${PROJECT_VERSION}")
 if(WIN32)
+    target_sources(SimpleDAW PRIVATE src/WindowsTelemetry.cpp)
+    target_link_libraries(SimpleDAW PRIVATE psapi)
     set_target_properties(SimpleDAW PROPERTIES OUTPUT_NAME "SimpleDAW-v${SIMPLEDAW_RELEASE_VERSION}")
     # Regenerate JUCE's version resource when its input changes in an existing build.
     get_target_property(juce_sources SimpleDAW JUCE_GENERATED_SOURCES_DIRECTORY)
