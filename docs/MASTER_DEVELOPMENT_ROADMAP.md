@@ -48,6 +48,19 @@ Cleanup: [Z register](Z-register.md). Z-002, Z-010 refinement and Z-011–014 ac
 | v0.60.0 | Project safety and workflow refinement; Inspector Explode delivered in v0.32.0; review advanced mixed takes. Live editing restrictions moved to v0.35.0. |
 | v0.62.0 | Advanced MIDI Control — deferred GUI/VMI automation envelope behavior alignment, VMI qualification, reconnect/state synchronization, OSC, dynamic project/track information, configurable mappings, MIDI Learn and remote effects/instrument control; scope subject to design approval |
 
+| v0.63.0 | Dynamic Tempo and Clip Synchronization — global BPM changes and song tempo map with stepped and gradual transitions; existing audio, MIDI and drum clips follow musical timing; pitch-preserving variable-rate audio stretching subject to native engine qualification. |
+
+### v0.63.0 — Dynamic Tempo and Clip Synchronization
+
+Owner-approved future feature direction (2026-12-22); placeholder only, not implementation authorization.
+
+- Global BPM changes automatically adjust existing audio, MIDI and drum clip positions and durations to retain musical bar/beat alignment.
+- Project-wide tempo map supports section-specific BPM changes and gradual acceleration/deceleration, including within a single existing audio clip (e.g. a recording made at constant 100 BPM follows a ramp from 100 to 120 BPM without rerecording).
+- Audio follows tempo through non-destructive, pitch-preserving stretching; MIDI notes and drum events retain musical timing. Preserve original source media.
+- Keep automation, markers, loop boundaries, metronome and tempo-synchronized effects aligned with the tempo map; review time-based versus beat-based semantics.
+- Proposed UI: existing global BPM control, hideable tempo map, stepped/ramped transitions, snapping, Undo/Redo, persistence and optional per-audio-clip Follow Tempo override. Detailed UX and override behavior remain subject to owner approval.
+- Engineering gate: audit the exact pinned Tracktion Engine tempo sequence, Auto-Tempo, clip synchronization, warp and time-stretch facilities before selecting implementation. Verify variable-rate stretching within a clip, original recordings made across tempo changes, existing clip stretch/loop/take behavior, multitrack synchronization, recording, export, audio quality and CPU load on Linux and Windows. Native capability is not yet verified in SimpleDAW; prefer reuse over custom DSP.
+
 ## Closed planned inventory
 
 - SoundFont sample extraction (former v0.51.0 resource scope): satisfied through Polyphone and existing WAV support.
