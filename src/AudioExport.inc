@@ -274,8 +274,12 @@ bool finish(te::Edit& edit, const Job& job, const Options& options, int bars,
 
 ju::File encoder()
 {
-    return ju::File::getSpecialLocation(ju::File::currentExecutableFile)
-        .getSiblingFile(JUCE_WINDOWS ? "lame.exe" : "lame");
+#if JUCE_WINDOWS
+    constexpr auto encoderName = "lame.exe";
+#else
+    constexpr auto encoderName = "lame";
+#endif
+    return ju::File::getSpecialLocation(ju::File::currentExecutableFile).getSiblingFile(encoderName);
 }
 
 ju::Result encode(const ju::File& pcm, const ju::File& output, int bitrate, int rate, ExportProgress& progress)
