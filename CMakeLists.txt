@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SimpleDAW VERSION 0.36.3 LANGUAGES C CXX)
+project(SimpleDAW VERSION 0.37.0 LANGUAGES C CXX)
 
 include(FetchContent)
 # Use the JUCE revision recorded by Tracktion Engine v3.2.0.
@@ -33,15 +33,29 @@ include(cmake/Batch2Effects.cmake)
 
 set(SIMPLEDAW_ASIO_SDK "" CACHE PATH "Optional directory containing iasiodrv.h")
 
-execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-    OUTPUT_VARIABLE SIMPLEDAW_DIAGNOSTIC_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-if(NOT SIMPLEDAW_DIAGNOSTIC_BUILD)
-    set(SIMPLEDAW_DIAGNOSTIC_BUILD "unknown")
+set(revisions_file "${CMAKE_CURRENT_SOURCE_DIR}/../SOURCE-REVISIONS.txt")
+if(WIN32 AND NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git" AND EXISTS "${revisions_file}")
+    # The extracted archive can be nested inside a different Git checkout.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${revisions_file}")
+    file(STRINGS "${revisions_file}" app_revision REGEX "^SimpleDAW @ ")
+    string(REGEX REPLACE "^SimpleDAW @ " "" SIMPLEDAW_DIAGNOSTIC_BUILD "${app_revision}")
+    string(LENGTH "${SIMPLEDAW_DIAGNOSTIC_BUILD}" revision_length)
+    if(NOT revision_length EQUAL 40 OR NOT SIMPLEDAW_DIAGNOSTIC_BUILD MATCHES "^[0-9a-f]+$")
+        message(FATAL_ERROR "Expected one full SimpleDAW commit SHA in SOURCE-REVISIONS.txt")
+    endif()
+else()
+    execute_process(COMMAND git rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+        OUTPUT_VARIABLE SIMPLEDAW_DIAGNOSTIC_BUILD OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(NOT SIMPLEDAW_DIAGNOSTIC_BUILD)
+        set(SIMPLEDAW_DIAGNOSTIC_BUILD "unknown")
+    endif()
 endif()
 set(SIMPLEDAW_RELEASE_VERSION "${PROJECT_VERSION}")
 
 juce_add_gui_app(SimpleDAW PRODUCT_NAME "SimpleDAW" VERSION "${PROJECT_VERSION}")
 if(WIN32)
+    target_sources(SimpleDAW PRIVATE src/WindowsTelemetry.cpp)
+    target_link_libraries(SimpleDAW PRIVATE psapi)
     set_target_properties(SimpleDAW PROPERTIES OUTPUT_NAME "SimpleDAW-v${SIMPLEDAW_RELEASE_VERSION}")
     # Regenerate JUCE's version resource when its input changes in an existing build.
     get_target_property(juce_sources SimpleDAW JUCE_GENERATED_SOURCES_DIRECTORY)
@@ -51,6 +65,7 @@ if(WIN32)
     string(CONFIGURE [=[
 {
   "version": "@PROJECT_VERSION@",
+  "sourceSha": "@SIMPLEDAW_DIAGNOSTIC_BUILD@",
   "windowTitle": "SimpleDAW v@SIMPLEDAW_RELEASE_VERSION@",
   "executable": "$<TARGET_FILE:SimpleDAW>",
   "artifactName": "SimpleDAW-v@SIMPLEDAW_RELEASE_VERSION@-Windows-x64"
@@ -93,21 +108,49 @@ target_compile_definitions(SimpleDAW PRIVATE
     JUCE_PLUGINHOST_VST3=1 JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0
     JUCE_MODAL_LOOPS_PERMITTED=1 TRACKTION_ENABLE_TIMESTRETCH_SOUNDTOUCH=1)
 if(MSVC)
+    # RAT's math_approx headers use the Microsoft CRT's optional M_PI and M_PI_2.
+    target_compile_definitions(SimpleDAW PRIVATE _USE_MATH_DEFINES)
     target_compile_options(SimpleDAW PRIVATE /utf-8)
 endif()
 target_link_libraries(SimpleDAW PRIVATE tracktion::tracktion_engine juce::juce_audio_utils)
-if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+set(SIMPLEDAW_FLUIDSYNTH_ROOT "" CACHE PATH "Private MSVC FluidSynth installation")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR (MSVC AND SIMPLEDAW_FLUIDSYNTH_ROOT))
     set(SIMPLEDAW_SOUNDFONT_DEFAULT ON)
 else()
     set(SIMPLEDAW_SOUNDFONT_DEFAULT OFF)
 endif()
 option(SIMPLEDAW_ENABLE_SOUNDFONT "Enable FluidSynth in the application" ${SIMPLEDAW_SOUNDFONT_DEFAULT})
+option(SIMPLEDAW_TEST_SOUNDFONT "Build the standalone FluidSynth renderer check" OFF)
+
+function(simpledaw_link_fluidsynth target)
+    if(MSVC)
+        if(NOT IS_ABSOLUTE "${SIMPLEDAW_FLUIDSYNTH_ROOT}")
+            message(FATAL_ERROR "Set SIMPLEDAW_FLUIDSYNTH_ROOT to the private Windows install prefix")
+        endif()
+        set(FluidSynth_DIR "${SIMPLEDAW_FLUIDSYNTH_ROOT}/lib/cmake/fluidsynth")
+        find_package(FluidSynth 2.4.4 EXACT CONFIG REQUIRED PATHS "${FluidSynth_DIR}" NO_DEFAULT_PATH)
+        if(NOT FLUIDSYNTH_IS_SHARED)
+            message(FATAL_ERROR "Windows SoundFont support requires a replaceable FluidSynth DLL")
+        endif()
+        target_link_libraries(${target} PRIVATE FluidSynth::libfluidsynth)
+        file(GLOB runtime_dlls CONFIGURE_DEPENDS "${SIMPLEDAW_FLUIDSYNTH_ROOT}/bin/*.dll")
+        add_custom_command(TARGET ${target} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${runtime_dlls} "$<TARGET_FILE_DIR:${target}>"
+            VERBATIM)
+    else()
+        if(NOT TARGET PkgConfig::FLUIDSYNTH)
+            find_package(PkgConfig REQUIRED)
+            pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth>=2.3)
+        endif()
+        target_link_libraries(${target} PRIVATE PkgConfig::FLUIDSYNTH)
+    endif()
+endfunction()
+
 if(SIMPLEDAW_ENABLE_SOUNDFONT)
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth>=2.3)
+    simpledaw_link_fluidsynth(SimpleDAW)
     target_sources(SimpleDAW PRIVATE src/SoundFontRenderContext.cpp)
     target_compile_definitions(SimpleDAW PRIVATE SIMPLEDAW_ENABLE_SOUNDFONT=1)
-    target_link_libraries(SimpleDAW PRIVATE PkgConfig::FLUIDSYNTH juce::juce_cryptography)
+    target_link_libraries(SimpleDAW PRIVATE juce::juce_cryptography)
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -132,6 +175,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/opt/simpledaw/lame/bin/lame")
         COMMAND ${CMAKE_COMMAND} -E copy_if_different /opt/simpledaw/lame/bin/lame "$<TARGET_FILE_DIR:SimpleDAW>/lame"
         VERBATIM)
 endif()
+set(SIMPLEDAW_LAME_EXECUTABLE "" CACHE FILEPATH "Pinned LAME executable to bundle beside SimpleDAW")
+if(WIN32 AND SIMPLEDAW_LAME_EXECUTABLE)
+    if(NOT EXISTS "${SIMPLEDAW_LAME_EXECUTABLE}")
+        message(FATAL_ERROR "SIMPLEDAW_LAME_EXECUTABLE does not exist")
+    endif()
+    add_custom_command(TARGET SimpleDAW POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SIMPLEDAW_LAME_EXECUTABLE}" "$<TARGET_FILE_DIR:SimpleDAW>/lame.exe"
+        VERBATIM)
+endif()
 
 add_custom_command(TARGET SimpleDAW POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
@@ -139,9 +191,6 @@ add_custom_command(TARGET SimpleDAW POST_BUILD
         "$<TARGET_FILE_DIR:SimpleDAW>/Drum Samples"
     VERBATIM)
 
-# Keep the stand-alone WF3B renderer test opt-in while the Tracktion
-# playback and export graph integration is under development.
-option(SIMPLEDAW_TEST_SOUNDFONT "Build the headless WF3B FluidSynth renderer check" OFF)
 include(CTest)
 if(BUILD_TESTING)
     add_executable(SimpleDawVmiProtocolTest tests/VmiProtocol.cpp)
@@ -149,24 +198,25 @@ if(BUILD_TESTING)
     target_compile_features(SimpleDawVmiProtocolTest PRIVATE cxx_std_20)
     add_test(NAME vmi_protocol COMMAND SimpleDawVmiProtocolTest)
     if(SIMPLEDAW_TEST_SOUNDFONT)
-        find_package(PkgConfig REQUIRED)
-        if(NOT TARGET PkgConfig::FLUIDSYNTH)
-            pkg_check_modules(FLUIDSYNTH REQUIRED IMPORTED_TARGET fluidsynth>=2.3)
-        endif()
         add_executable(SimpleDawSoundFontRenderTest
             src/SoundFontRenderContext.cpp tests/SoundFontRenderContext.cpp)
         target_include_directories(SimpleDawSoundFontRenderTest PRIVATE src)
         target_compile_features(SimpleDawSoundFontRenderTest PRIVATE cxx_std_20)
-        target_link_libraries(SimpleDawSoundFontRenderTest PRIVATE PkgConfig::FLUIDSYNTH)
+        simpledaw_link_fluidsynth(SimpleDawSoundFontRenderTest)
         add_test(NAME soundfont_renderer COMMAND SimpleDawSoundFontRenderTest)
-        set_tests_properties(soundfont_renderer PROPERTIES SKIP_RETURN_CODE 77)
+        if(NOT MSVC)
+            set_tests_properties(soundfont_renderer PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
     endif()
     add_executable(SimpleDawDrumVoicesTest tests/DrumVoices.cpp)
     target_include_directories(SimpleDawDrumVoicesTest PRIVATE src)
     target_compile_features(SimpleDawDrumVoicesTest PRIVATE cxx_std_20)
     if(SIMPLEDAW_ENABLE_SOUNDFONT)
         add_test(NAME soundfont_application COMMAND SimpleDAW --soundfont-test)
-        set_tests_properties(soundfont_application PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90)
+        set_tests_properties(soundfont_application PROPERTIES TIMEOUT 90)
+        if(NOT MSVC)
+            set_tests_properties(soundfont_application PROPERTIES SKIP_RETURN_CODE 77)
+        endif()
     endif()
     add_executable(SimpleDawTunerTest tests/ChromaticTuner.cpp)
     target_include_directories(SimpleDawTunerTest PRIVATE src)
@@ -192,6 +242,12 @@ if(BUILD_TESTING)
     add_test(NAME drums COMMAND SimpleDAW --drums-test)
     add_test(NAME diagnostic_recorder COMMAND SimpleDAW --diagnostic-recorder-test)
     add_test(NAME vmi_application COMMAND SimpleDAW --vmi-application-test)
+    # Bound every test, including standalone executables and DSP tests.
+    set_tests_properties(vmi_protocol tuner_pitch drum_voices effects_dsp amplifiers modulation_drive
+        PROPERTIES TIMEOUT 90)
+    if(SIMPLEDAW_TEST_SOUNDFONT)
+        set_tests_properties(soundfont_renderer PROPERTIES TIMEOUT 90)
+    endif()
     set_tests_properties(project_integrity clip_integrity midi_data recording_integrity
         edit_history mixer_history hosted_transport routing routing_export automation
         plugin_state effect_state drums diagnostic_recorder vmi_application PROPERTIES TIMEOUT 60)

@@ -3,7 +3,8 @@ param(
     [string] $BuildDirectory,
     [string] $Configuration = "Release",
     [ValidateSet("MD", "MT")]
-    [string] $MsvcRuntime = "MD"
+    [string] $MsvcRuntime = "MD",
+    [switch] $SoundFont
 )
 
 $ErrorActionPreference = 'Stop'
@@ -64,8 +65,23 @@ foreach ($dll in $vcRuntimeImports) {
     $installed = Get-Item -LiteralPath (Join-Path $systemDirectory $dll)
     Write-Host ("Installed Visual C++ runtime {0} ({1})" -f $dll, $installed.VersionInfo.FileVersion)
 }
+$localDlls = @()
+if ($SoundFont) {
+    if ('fluidsynth-3.dll' -notin $dlls) { throw 'Missing shared FluidSynth import' }
+    $localDlls = @(Get-ChildItem -LiteralPath (Split-Path -Parent $source) -Filter '*.dll' -File)
+    if ('fluidsynth-3.dll' -notin $localDlls.Name) { throw 'Missing local FluidSynth DLL' }
+    foreach ($library in $localDlls) {
+        $imports = & $dumpbin.FullName /dependents $library.FullName
+        if ($LASTEXITCODE -ne 0) { throw "Cannot inspect $($library.Name)" }
+        $dependencies = @($imports | ForEach-Object {
+            if ($_ -match '^\s+([a-zA-Z0-9_.-]+\.dll)\s*$') { $Matches[1] }
+        })
+        Write-Host "$($library.Name) imports $($dependencies -join ', ')"
+        $dlls += $dependencies
+    }
+}
 foreach ($dll in $dlls) {
-    if ($dll -notmatch '^(api|ext)-ms-win-' -and
+    if ($dll -notmatch '^(api|ext)-ms-win-' -and $dll -notin $localDlls.Name -and
         !(Test-Path -LiteralPath (Join-Path $systemDirectory $dll) -PathType Leaf)) {
         throw "DLL dependency missing from System32: $dll"
     }
@@ -81,6 +97,9 @@ try {
     New-Item -ItemType Directory -Path $exeDirectory, $workingDirectory | Out-Null
     $standalone = Join-Path $exeDirectory $exeName
     Copy-Item -LiteralPath $source -Destination $standalone
+    foreach ($library in $localDlls) {
+        Copy-Item -LiteralPath $library.FullName -Destination $exeDirectory
+    }
     $originalAcl = Get-Acl -LiteralPath $exeDirectory
     $restrictedAcl = Get-Acl -LiteralPath $exeDirectory
     $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().User

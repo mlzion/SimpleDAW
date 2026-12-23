@@ -12,36 +12,83 @@ jobs:
   build-and-test:
     name: Windows x64 (/MD)
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - name: Install SoundFont build tools
+        run: python -m pip install meson==1.7.2 ninja==1.11.1.4
+      - name: Acquire verified LAME 3.100 source
+        run: python scripts/windows/lame.py acquire lame-source
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Prepare verified SoundFont test bank
+        timeout-minutes: 5
+        run: |
+          $source = Join-Path $env:GITHUB_WORKSPACE 'tests/fixtures/SimpleDAW_Test.sf2'
+          $expected = ((Get-Content -LiteralPath ([IO.Path]::ChangeExtension($source, ".sha256")) -Raw).Trim() -split '\s+')[0]
+          if ($expected -notmatch '^[0-9a-fA-F]{64}$' -or (Get-FileHash -LiteralPath $source).Hash -ne $expected) { throw 'SoundFont fixture checksum mismatch' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'Piano 演奏'
+          New-Item -ItemType Directory -Path $fixture -Force | Out-Null
+          $bank = Join-Path $fixture 'SimpleDAW_Test.sf2'
+          Copy-Item -LiteralPath $source -Destination $bank -ErrorAction Stop
       - name: Fetch pinned source dependencies
         run: cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DSIMPLEDAW_ASIO_SDK:PATH= -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON
       - name: Create matching source archive
         run: |
-          ./scripts/New-WindowsSourceArchive.ps1 -BinaryBuildDirectory build -OutputDirectory source-package |
+          ./scripts/New-WindowsSourceArchive.ps1 -BinaryBuildDirectory build -OutputDirectory source-package -LameSourceDirectory lame-source |
             Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
       - name: Extract matching source archive
         run: |
           New-Item -Path archive-source -ItemType Directory | Out-Null
-          tar.exe -xzf source-package/SimpleDAW-Windows-x64-source.tar.gz -C archive-source
+          python -X utf8 -m tarfile --filter data -e source-package/SimpleDAW-Windows-x64-source.tar.gz archive-source
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract the source archive.' }
+      - name: Build shared SoundFont runtime from archived sources
+        run: python archive-source/SimpleDAW/scripts/windows/soundfont.py build archive-source sf-build
+      - name: Build bundled Windows x64 LAME
+        run: python archive-source/SimpleDAW/scripts/windows/lame.py build archive-source/LAME-3.100 lame-build
       - name: Configure from extracted source without dependency downloads
         run: >
           cmake -S archive-source/SimpleDAW -B archive-build -G "Visual Studio 17 2022" -A x64
           -DSIMPLEDAW_ASIO_SDK:PATH= -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON -DFETCHCONTENT_FULLY_DISCONNECTED=ON
+          -DSIMPLEDAW_ENABLE_SOUNDFONT=ON -DSIMPLEDAW_TEST_SOUNDFONT=ON
+          "-DSIMPLEDAW_FLUIDSYNTH_ROOT=${{ github.workspace }}/sf-build/install"
+          "-DSIMPLEDAW_LAME_EXECUTABLE=${{ github.workspace }}/lame-build/lame.exe"
           "-DFETCHCONTENT_SOURCE_DIR_JUCE=${{ github.workspace }}/archive-source/JUCE"
           "-DFETCHCONTENT_SOURCE_DIR_TRACKTION=${{ github.workspace }}/archive-source/Tracktion"
+      - name: Verify archived source identity
+        run: |
+          if (!(Test-Path -LiteralPath archive-source/SOURCE-REVISIONS.txt -PathType Leaf)) { throw "Missing source revisions" }
+          $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
+          if ($metadata.sourceSha -cne $env:GITHUB_SHA) {
+            throw "Archive SHA $($metadata.sourceSha) differs from dispatch SHA $env:GITHUB_SHA"
+          }
+          Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "Windows Release x64 /MD source $($metadata.sourceSha)"
       - name: Build
         run: cmake --build archive-build --config Release --parallel 2
-      - name: Smoke test
-        run: ctest --test-dir archive-build -C Release --output-on-failure
+      - name: Inventory Release tests
+        run: |
+          $suite = ctest --test-dir archive-build -C Release --show-only=json-v1 | ConvertFrom-Json
+          $suite.tests.name
+          if ($LASTEXITCODE -ne 0 -or $suite.tests.Count -ne 23 -or
+              'soundfont_renderer' -notin $suite.tests.name -or 'soundfont_application' -notin $suite.tests.name) {
+            throw 'Expected registered suite including both SoundFont tests.'
+          }
+      - name: Run Release tests
+        run: |
+          $env:SIMPLEDAW_TEST_SF2 = Join-Path $env:RUNNER_TEMP 'Piano 演奏/SimpleDAW_Test.sf2'
+          ctest --test-dir archive-build -C Release --no-tests=error --output-on-failure
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Verify version, runtime imports and isolated startup
         id: release
         run: |
-          ./scripts/Verify-Portable.ps1 -BuildDirectory archive-build -MsvcRuntime MD
+          ./scripts/Verify-Portable.ps1 -BuildDirectory archive-build -MsvcRuntime MD -SoundFont
           $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
-          "artifact=$($metadata.artifactName)" >> $env:GITHUB_OUTPUT
+          "artifact=$($metadata.artifactName)-Basic-Alpha-1" >> $env:GITHUB_OUTPUT
           $exeName = Split-Path -Leaf $metadata.executable
           $hash = (Get-FileHash -LiteralPath $metadata.executable).Hash
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value "$exeName (/MD) SHA256 $hash"
@@ -52,17 +99,22 @@ jobs:
           $metadata = Get-Content -LiteralPath archive-build/SimpleDAW-Release.json -Raw | ConvertFrom-Json
           $payload = @(
             $metadata.executable
+            (Join-Path (Split-Path -Parent $metadata.executable) 'lame.exe')
             'source-package/SimpleDAW-Windows-x64-source.tar.gz'
             'archive-source/SimpleDAW/LICENSE'
             'archive-source/SimpleDAW/COPYRIGHT'
             'archive-source/SimpleDAW/THIRD_PARTY_NOTICES.md'
             'archive-source/BUILD.md'
             'archive-source/SOURCE-REVISIONS.txt'
-            'archive-source/SimpleDAW/docs/windows-download.md'
+            'archive-source/SimpleDAW/scripts/windows/README.txt'
           )
           foreach ($file in $payload) {
             Copy-Item -LiteralPath $file -Destination windows-download -ErrorAction Stop
           }
+          New-Item -Path windows-download/LAME-3.100 -ItemType Directory | Out-Null
+          Copy-Item -LiteralPath lame-build/COPYING,lame-build/LICENSE,lame-build/README,archive-source/LAME-3.100/SOURCE-SHA256.txt -Destination windows-download/LAME-3.100 -ErrorAction Stop
+          Copy-Item -Path 'sf-build/install/bin/*.dll' -Destination windows-download -ErrorAction Stop
+          Copy-Item -LiteralPath archive-source/SoundFont-Licenses -Destination windows-download -Recurse
           $drumSamples = Join-Path (Split-Path -Parent $metadata.executable) 'Drum Samples'
           Copy-Item -LiteralPath $drumSamples -Destination windows-download -Recurse -ErrorAction Stop
       - name: Upload Windows x64 download
@@ -78,3 +130,4 @@ jobs:
         if: steps.download.outputs.artifact-url != ''
         run: |
           Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Value '[Download ${{ steps.release.outputs.artifact }}.zip](${{ steps.download.outputs.artifact-url }})'
+

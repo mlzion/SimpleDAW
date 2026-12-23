@@ -1,0 +1,36 @@
+
+## Windows SoundFont build and library replacement
+
+For this build use the following steps in place of the default configure command
+above. Install x64 Python 3.12 and the Windows tools listed above. From the
+extracted archive root in a fresh x64 VS 2022 developer PowerShell run
+
+    python -m pip install meson==1.7.2 ninja==1.11.1.4
+    python SimpleDAW/scripts/windows/soundfont.py build . sf-build
+    python SimpleDAW/scripts/windows/lame.py build LAME-3.100 lame-build
+    cmake -S SimpleDAW -B build -G "Visual Studio 17 2022" -A x64 -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON -DSIMPLEDAW_ASIO_SDK:PATH= -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DFETCHCONTENT_SOURCE_DIR_JUCE=$PWD/JUCE" "-DFETCHCONTENT_SOURCE_DIR_TRACKTION=$PWD/Tracktion" "-DSIMPLEDAW_FLUIDSYNTH_ROOT=$PWD/sf-build/install" -DSIMPLEDAW_ENABLE_SOUNDFONT=ON -DSIMPLEDAW_TEST_SOUNDFONT=ON "-DSIMPLEDAW_LAME_EXECUTABLE=$PWD/lame-build/lame.exe"
+    cmake --build build --config Release --parallel 2
+
+Obtain tests/fixtures/SimpleDAW_Test.sf2 from the SimpleDAW Git revision recorded in SOURCE-REVISIONS.txt. The fixture is intentionally excluded from this archive. Verify its SHA-256 against SimpleDAW/tests/fixtures/SimpleDAW_Test.sha256. After building dependencies and the application, copy the fixture to a Unicode-named directory and set SIMPLEDAW_TEST_SF2 to its absolute path. Run:
+
+    ctest --test-dir build -C Release --no-tests=error --output-on-failure
+    ./SimpleDAW/scripts/Verify-Portable.ps1 -BuildDirectory build -MsvcRuntime MD -SoundFont
+
+Expect 23 tests. Retain the DLLs and lame.exe beside the executable.
+
+SimpleDAW dynamically links FluidSynth 2.4.4 (LGPL-2.1-or-later), using GLib
+2.84.4 core and GThread (LGPL-2.1-or-later) and the proxy-libintl stub at
+33934de09af6a6627eb44e310a8079df009abdbb (GNU Library GPL v2 or later).
+GLib includes static PCRE2 10.44 (BSD terms in PCRE2-LICENCE), with Meson
+WrapDB 10.44-2 build files (MIT). Source URLs and upstream archive SHA-256
+values are in SOURCE-REVISIONS.txt. See SoundFont-Licenses for notices.
+Original source files are included without test banks. The build script
+limits GLib's build graph and substitutes private shared library discovery
+for FluidSynth's GLib finder in temporary build copies.
+
+You may modify these libraries and reverse engineer the application for
+debugging such modifications. To replace them, rebuild from the supplied
+sources with your changes in a fresh work directory. With SimpleDAW closed,
+replace the matching DLLs beside the EXE with ABI-compatible x64 builds.
+No application rebuild or signing key is needed for compatible replacements.
+Keep the corresponding source archive and notices with the package.

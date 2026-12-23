@@ -52,7 +52,11 @@ struct Editor final : ju::Component
         window.onClick = [this] { tails.setToggleState(!window.getToggleState(), ju::dontSendNotification); };
         open.onClick = [this] {
             const auto dir = destination();
+#if JUCE_WINDOWS
+            if (!dir.isDirectory() || !dir.startAsProcess())
+#else
             if (!dir.isDirectory() || !opener.start(ju::StringArray { "xdg-open", dir.getFullPathName() }, 0))
+#endif
                 message("Cannot open destination folder");
         };
     }

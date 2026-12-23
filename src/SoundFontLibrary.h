@@ -48,7 +48,9 @@ inline juce::String soundFontFingerprint(const juce::File& file)
 
 inline juce::String soundFontRelativePath(const juce::File& file, const juce::File& root)
 {
-    return file.isAChildOf(root) ? file.getRelativePathFrom(root) : juce::String();
+    if (!file.isAChildOf(root))
+        return {};
+    return file.getRelativePathFrom(root).replaceCharacter(juce::File::getSeparatorChar(), '/');
 }
 
 inline juce::File resolveSoundFontLibrary(const juce::File& root, const juce::String& relative,

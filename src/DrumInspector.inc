@@ -136,7 +136,7 @@
         if (track)
         {
             const auto file = sampler(*track)->resolveSample(lane);
-            title += " — " + (lane[sampleProperty].toString().isEmpty() ? ju::String("No sample") : file.getFileName());
+            title += ju::String::fromUTF8(" — ") + (lane[sampleProperty].toString().isEmpty() ? ju::String("No sample") : file.getFileName());
         }
         browser.destination(title, ready);
         browser.note.setButtonText("GM note: " + (static_cast<int>(lane[noteProperty]) < 0

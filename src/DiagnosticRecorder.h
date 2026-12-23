@@ -10,7 +10,9 @@
 #include <fstream>
 #include <mutex>
 #include <thread>
-#if JUCE_LINUX
+#if JUCE_WINDOWS
+#include "WindowsTelemetry.h"
+#elif JUCE_LINUX
 #include <sys/resource.h>
 #include <unistd.h>
 #endif
@@ -154,7 +156,9 @@ private:
     void watch()
     {
         double stalledBeat = 0, lastSample = now();
-#if JUCE_LINUX
+#if JUCE_WINDOWS
+        auto baseline = windowsTelemetry::processSeconds();
+#elif JUCE_LINUX
         rusage baseline {};
         getrusage(RUSAGE_SELF, &baseline);
 #endif
@@ -172,9 +176,20 @@ private:
                 stalledBeat = beat;
                 event(gui, "Message-thread stall detected (time since last heartbeat)", time - beat);
             }
-#if JUCE_LINUX
+#if JUCE_LINUX || JUCE_WINDOWS
             if (enabled(utilisation) && time - lastSample >= 1000)
             {
+#if JUCE_WINDOWS
+                const auto seconds = windowsTelemetry::processSeconds();
+                const auto peak = windowsTelemetry::peakWorkingSetKiB();
+                if (baseline >= 0 && seconds >= baseline && peak >= 0)
+                {
+                    const auto percent = 100000.0 * (seconds - baseline) / (time - lastSample);
+                    event(utilisation, "Process CPU % of one core=" + ju::String(percent, 2)
+                                      + " peak RSS KiB=" + ju::String(static_cast<ju::int64>(peak)));
+                }
+                baseline = seconds;
+#else
                 rusage usage {};
                 if (getrusage(RUSAGE_SELF, &usage) == 0)
                 {
@@ -187,6 +202,7 @@ private:
                                       + " peak RSS KiB=" + ju::String(static_cast<ju::int64>(usage.ru_maxrss)));
                     baseline = usage;
                 }
+#endif
                 lastSample = time;
             }
 #endif

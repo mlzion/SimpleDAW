@@ -3,22 +3,37 @@
 #include <algorithm>
 #include <cstdlib>
 #include <iostream>
+#ifdef _WIN32
+#include <filesystem>
+#endif
 
 int main()
 {
+    const auto fail = [](int code, const char* reason) {
+        std::cerr << "SoundFont renderer: " << reason << " (code " << code << ")\n";
+        return code;
+    };
+#ifdef _WIN32
+    const auto* wide = _wgetenv(L"SIMPLEDAW_TEST_SF2");
+    if (!wide)
+        return fail(77, "SIMPLEDAW_TEST_SF2 is not set");
+    const auto utf8 = std::filesystem::path(wide).u8string();
+    const std::string path(utf8.begin(), utf8.end());
+#else
     const auto* path = std::getenv("SIMPLEDAW_TEST_SF2");
     if (!path)
-        return 77;
+        return fail(77, "SIMPLEDAW_TEST_SF2 is not set");
+#endif
     using Context = simpleDaw::SoundFontRenderContext;
     Context renderer(48000, 512);
     const int bank = renderer.loadLibrary(path);
     if (bank < 0 || renderer.loadLibrary(path) != bank || renderer.libraryCount() != 1)
-        return 1;
+        return fail(1, "Library load, reuse or count failed");
     for (int track = 0; track < Context::maxTracks; ++track)
         if (!renderer.select(track, {bank, 0, 0}))
-            return 2;
+            return fail(2, "Instrument selection failed");
     if (renderer.select(23, {bank, 9999, 0}))
-        return 3;
+        return fail(3, "Invalid bank selection unexpectedly succeeded");
 
     std::array<std::array<std::array<float, 512>, 2>, Context::maxTracks> samples {};
     Context::StereoOutputs stereo {};
@@ -32,24 +47,24 @@ int main()
     Context::MidiInputs midi;
     midi[23] = held;
     if (!renderer.render(512, midi, stereo) || renderer.activeVoices() == 0)
-        return 4;
+        return fail(4, "Render failed or sustained voice missing");
 
     const auto nonzero = [](float sample) { return sample != 0.0f; };
     for (std::size_t track = 0; track < samples.size(); ++track)
         for (const auto& channel : samples[track])
         {
             if (std::any_of(channel.begin(), channel.begin() + 64, nonzero))
-                return 5;
+                return fail(5, "Audio present before scheduled note onset");
             const bool audible = std::any_of(channel.begin() + 64, channel.end(), nonzero);
             if (audible != (track == 23))
-                return 6;
+                return fail(6, "Stereo output isolation or audibility failed");
         }
 
     if (!renderer.select(23, {bank, 0, 4}) || renderer.activeVoices() == 0)
-        return 7;
+        return fail(7, "Patch switch failed or held voice lost");
     renderer.panic(23);
     if (!renderer.render(512, {}, stereo) || renderer.activeVoices() != 0)
-        return 8;
+        return fail(8, "Panic failed to clear active voices");
 
     std::cout << "One loaded bank, 24 instrument slots, isolated track-24 stereo output, sustained patch switch and panic passed\n";
 }

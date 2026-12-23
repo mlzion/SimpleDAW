@@ -88,7 +88,7 @@ private:
     void updateTitle()
     {
         const auto name = ownerTrack.isValid() ? ownerTrack.getProperty(te::IDs::name).toString() : ju::String("Master");
-        setName(name + " — " + pluginName);
+        setName(name + ju::String::fromUTF8(" — ") + pluginName);
     }
 
     void valueTreePropertyChanged(ju::ValueTree& tree, const ju::Identifier& property) override

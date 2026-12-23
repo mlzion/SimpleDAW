@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 #pragma once
 #include <cmath>
-#if JUCE_LINUX
+#if JUCE_WINDOWS
+#include "WindowsTelemetry.h"
+#elif JUCE_LINUX
 #include <sched.h>
 #include <time.h>
 #endif
@@ -105,7 +107,7 @@ public:
         g.setFont(ju::FontOptions(14.0f, ju::Font::bold));
         const auto colour = load >= 90 ? ju::Colours::red : load >= 70 ? ju::Colours::yellow : ju::Colours::limegreen;
         g.setColour(load < 0 ? ju::Colours::white : colour);
-        g.drawText(load < 0 ? ju::String("CPU —") : "CPU " + ju::String(load, 1) + "%",
+        g.drawText(load < 0 ? ju::String::fromUTF8("CPU —") : "CPU " + ju::String(load, 1) + "%",
                    cpu.removeFromLeft(90), ju::Justification::centredLeft);
         if (diagnosticRecording)
         {
@@ -154,18 +156,28 @@ private:
 
     void sample(double now)
     {
-#if JUCE_LINUX
+#if JUCE_LINUX || JUCE_WINDOWS
         if (now - lastSample < 500)
             return;
+#if JUCE_WINDOWS
+        const auto seconds = windowsTelemetry::processSeconds();
+        if (seconds < 0)
+            return;
+#else
         timespec t {};
         if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) != 0)
             return;
         const double seconds = static_cast<double>(t.tv_sec) + t.tv_nsec * 1.0e-9;
+#endif
         if (lastSample > 0)
         {
+#if JUCE_WINDOWS
+            const auto cores = windowsTelemetry::processorCount();
+#else
             cpu_set_t mask;
             const auto cores = sched_getaffinity(0, sizeof(mask), &mask) == 0
                 ? CPU_COUNT(&mask) : ju::SystemStats::getNumCpus();
+#endif
             load = utilisation(seconds - lastSeconds, (now - lastSample) / 1000.0, cores);
             repaint();
         }

@@ -15,6 +15,7 @@ scratch=$(mktemp -d)
 trap 'rm -rf -- "$scratch"' EXIT
 mkdir -p "$out"
 git -C "$root" archive --prefix=SimpleDAW/ "$source_rev" | tar -x -C "$scratch"
+rm -- "$scratch/SimpleDAW/tests/fixtures/SimpleDAW_Test.sf2"
 git -C "$juce" archive --prefix=JUCE/ "$juce_rev" | tar -x -C "$scratch"
 git -C "$tracktion" archive --prefix=Tracktion/ "$tracktion_rev" | tar -x -C "$scratch"
 printf 'SimpleDAW %s\nJUCE %s\nTracktion %s\n' "$source_rev" "$juce_rev" "$tracktion_rev" > "$scratch/SOURCE-REVISIONS.txt"

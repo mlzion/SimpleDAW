@@ -234,34 +234,88 @@
                 return false;
             source->setMute(false);
 
-#if JUCE_LINUX
+#if JUCE_LINUX || JUCE_WINDOWS
             options.mp3 = true;
             options.metronome = options.countIn = false;
             options.mode = Mode::mix;
-            const auto mp3 = root.getChildFile("Filtered mix.mp3");
+            const auto unicodeRoot = root.getChildFile(ju::String::fromUTF8("MP3 \xe6\xbc\x94\xe5\xa5\x8f"));
+            if (!check(unicodeRoot.createDirectory().wasOk() && encoder().existsAsFile(),
+                       "bundled LAME and Unicode destination available"))
+                return false;
+            const auto verifyMp3 = [&](const ju::File& file, int rate, int bitrate, bool mono) {
+                ju::FileInputStream stream(file);
+                unsigned char header[10] {};
+                if (stream.read(header, 10) != 10)
+                    return false;
+                ju::int64 offset = 0;
+                if (header[0] == 'I' && header[1] == 'D' && header[2] == '3')
+                {
+                    for (int i = 6; i < 10; ++i)
+                        if (header[i] & 0x80) return false;
+                    offset = 10 + (header[6] << 21) + (header[7] << 14)
+                                + (header[8] << 7) + header[9];
+                    if (header[3] == 4 && (header[5] & 0x10)) offset += 10;
+                }
+                constexpr int rates[] { 44100, 48000, 32000 };
+                constexpr int kbps[] { 0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0 };
+                if (!stream.setPosition(offset) || stream.read(header, 4) != 4
+                    || header[0] != 0xff || (header[1] & 0xfe) != 0xfa
+                    || ((header[2] >> 2) & 3) == 3
+                    || rates[(header[2] >> 2) & 3] != rate
+                    || kbps[header[2] >> 4] != bitrate
+                    || ((header[3] & 0xc0) == 0xc0) != mono)
+                    return false;
+                const auto decoded = file.getSiblingFile(file.getFileNameWithoutExtension() + "-decoded.wav");
+                ju::ChildProcess decoder;
+                if (!decoder.start(ju::StringArray { encoder().getFullPathName(), "--silent", "--decode",
+                                                     file.getFullPathName(), decoded.getFullPathName() }))
+                    return false;
+                if (!decoder.waitForProcessToFinish(15000))
+                {
+                    decoder.kill();
+                    decoder.waitForProcessToFinish(5000);
+                    return false;
+                }
+                if (decoder.getExitCode() != 0)
+                    return false;
+                std::unique_ptr<ju::AudioFormatReader> decodedReader(
+                    format.createReaderFor(decoded.createInputStream().release(), true));
+                // 250 ms selected window plus 100 ms padding; allow two MPEG frames
+                // for encoder/decoder delay and padding differences.
+                if (!decodedReader || decodedReader->sampleRate != rate
+                    || decodedReader->numChannels != (mono ? 1u : 2u)
+                    || std::abs(decodedReader->lengthInSamples - std::llround(rate * 0.35)) > 2304)
+                    return false;
+                ju::AudioBuffer<float> data(static_cast<int>(decodedReader->numChannels),
+                                            static_cast<int>(decodedReader->lengthInSamples));
+                if (!decodedReader->read(&data, 0, data.getNumSamples(), 0, true, true))
+                    return false;
+                float peak = 0;
+                for (int c = 0; c < data.getNumChannels(); ++c)
+                    for (int n = 0; n < data.getNumSamples(); ++n)
+                    {
+                        const auto value = data.getSample(c, n);
+                        if (!std::isfinite(value)) return false;
+                        peak = std::max(peak, std::abs(value));
+                    }
+                return peak > 0.001f;
+            };
+            const auto mp3 = unicodeRoot.getChildFile("Filtered mix.mp3");
             const auto mix = plan(edit, scope, options, mp3);
-            if (!check(mix.size() == 1 && encoder().existsAsFile()
-                       && audioExport::render(edit, mix, options, false, 1, clipped).wasOk(),
-                       "encode using adjacent LAME"))
+            if (!check(mix.size() == 1 && audioExport::render(edit, mix, options, false, 1, clipped).wasOk()
+                       && verifyMp3(mp3, 48000, 320, true), "48 kHz 320 kbps mono MP3 encode and decode"))
                 return false;
-            // MPEG-1 Layer III, 320 kbps index 14, 48 kHz index 1, mono.
-            ju::FileInputStream stream(mp3);
-            unsigned char header[4] {};
-            if (!check(stream.read(header, 4) == 4 && header[0] == 0xff && (header[1] & 0xfe) == 0xfa
-                       && (header[2] & 0xfc) == 0xe4 && (header[3] & 0xc0) == 0xc0,
-                       "default MP3 header"))
+            options.rate = 32000;
+            options.bitrate = 96;
+            options.mono = false;
+            const auto low = unicodeRoot.getChildFile("Low rate stereo.mp3");
+            const auto lowMix = plan(edit, scope, options, low);
+            if (!check(lowMix.size() == 1 && audioExport::render(edit, lowMix, options, false, 1, clipped).wasOk()
+                       && verifyMp3(low, 32000, 96, false), "32 kHz 96 kbps stereo MP3 encode and decode"))
                 return false;
-            const auto decoded = root.getChildFile("Decoded.wav");
-            ju::ChildProcess decoder;
-            if (!check(decoder.start(ju::StringArray { encoder().getFullPathName(), "--silent", "--decode",
-                                                       mp3.getFullPathName(), decoded.getFullPathName() })
-                       && decoder.waitForProcessToFinish(5000), "decode exported MP3"))
-                return false;
-            std::unique_ptr<ju::AudioFormatReader> decodedReader(format.createReaderFor(decoded.createInputStream().release(), true));
-            if (!check(decodedReader && decodedReader->sampleRate == 48000 && decodedReader->lengthInSamples > 12000
-                       && decodedReader->read(&click, 0, 2400, 2400, true, true) && click.getMagnitude(0, 2400) > 0.001f,
-                       "decoded MP3 contains filtered audio"))
-                return false;
+            options.rate = 48000;
+            options.bitrate = 320;
+            options.mono = true;
             const auto pending = root.getChildFile("Pending.mp3");
             auto batch = mix;
             batch.front().file = pending;
@@ -287,6 +341,7 @@
                 return false;
             options.mode = Mode::tracks;
             options.bitrate = 192;
+            options.rate = 44100;
             options.mono = false;
             scope.tracks.insert(drum->itemID);
             scope.clips.insert(drum->getClips().getFirst()->itemID);
@@ -295,7 +350,7 @@
             between.proceed = [](auto, float, int index, int) { return index < 2; };
             if (!check(batch.size() == 2 && audioExport::render(edit, batch, options, false, 1, clipped, between)
                        .getErrorMessage() == "Export cancelled" && batch.front().file.getSize() > 0
-                       && batch.front().file.hasFileExtension("mp3") && !batch.back().file.exists(),
+                       && verifyMp3(batch.front().file, 44100, 192, false) && !batch.back().file.exists(),
                        "batch cancellation retains only completed files"))
                 return false;
             std::fprintf(stderr, "Bundled MP3 encode, decode, cancellation and file protection passed\n");

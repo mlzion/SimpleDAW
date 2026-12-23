@@ -101,7 +101,7 @@
         }
         const auto result = prepareResourceDirectories(root);
         if (result.failed())
-            report(result.getErrorMessage() + " — retry or choose another root in Settings.");
+            report(result.getErrorMessage() + ju::String::fromUTF8(" — retry or choose another root in Settings."));
         return result.wasOk();
     }
 

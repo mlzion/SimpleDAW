@@ -793,7 +793,7 @@ public:
         inspectorLoopCount.setJustificationType(ju::Justification::centred);
         inspectorLoopCount.setColour(ju::Label::backgroundColourId, ju::Colour(0xff161d23));
         inspectorLoopCount.setColour(ju::Label::outlineColourId, ju::Colour(0xff67818f));
-        inspectorLoopCount.setTooltip("Clip loop repeat count (1–" + ju::String(maxLoopCount) + "). Click to edit.");
+        inspectorLoopCount.setTooltip(ju::String::fromUTF8("Clip loop repeat count (1–") + ju::String(maxLoopCount) + "). Click to edit.");
         inspectorLoopCount.onEditorShow = [this] {
             auto* clip = selectedClip();
             loopTarget = clip ? clip->state : ju::ValueTree{};
@@ -2196,14 +2196,23 @@ public:
         const ju::ScopeGuard cleanup { [&] { folder.deleteRecursively(); } };
         const auto project = folder.getChildFile("instrument.tracktionedit");
         const auto movedRoot = folder.getChildFile("resources");
-        const auto relocated = movedRoot.getChildFile("SoundFonts").getChildFile("Portable.sf2");
+        const auto libraryRoot = movedRoot.getChildFile("SoundFonts");
+        const auto relativeBank = ju::String::fromUTF8("Piano 演奏/Portable.sf2");
+        const auto relocated = libraryRoot.getChildFile(relativeBank);
+        const auto restoreBank = [&] {
+#if JUCE_WINDOWS
+            return bank.copyFileTo(relocated); // Standard users may not create symbolic links.
+#else
+            return bank.createSymbolicLink(relocated, false);
+#endif
+        };
         if (relocated.getParentDirectory().createDirectory().failed()
-            || !bank.createSymbolicLink(relocated, false))
+            || !restoreBank())
             return false;
         const auto hash = simpleDaw::soundFontFingerprint(bank);
-        if (hash.isEmpty()
-            || simpleDaw::resolveSoundFontLibrary(relocated.getParentDirectory(), "Portable.sf2", {}, hash) != relocated
-            || simpleDaw::resolveSoundFontLibrary(relocated.getParentDirectory(), "Portable.sf2", {}, "invalid") != ju::File())
+        if (hash.isEmpty() || simpleDaw::soundFontRelativePath(relocated, libraryRoot) != relativeBank
+            || simpleDaw::resolveSoundFontLibrary(libraryRoot, relativeBank, {}, hash) != relocated
+            || simpleDaw::resolveSoundFontLibrary(libraryRoot, relativeBank, {}, "invalid") != ju::File())
             return false;
         MainGui gui(engine, folder.getChildFile("settings.xml"));
         gui.setProject(te::createEmptyEdit(engine, project), project);
@@ -2216,7 +2225,7 @@ public:
         const auto id = track->itemID;
         const auto oldPath = folder.getChildFile("old-machine.sf2").getFullPathName();
         track->state.setProperty("simpleDawSoundFontFile", oldPath, nullptr);
-        track->state.setProperty("simpleDawSoundFontRelative", "Portable.sf2", nullptr);
+        track->state.setProperty("simpleDawSoundFontRelative", relativeBank, nullptr);
         track->state.setProperty("simpleDawSoundFontSHA256", hash, nullptr);
         track->state.setProperty("simpleDawSoundFontBank", 0, nullptr);
         track->state.setProperty("simpleDawSoundFontProgram", 0, nullptr);
@@ -2231,7 +2240,7 @@ public:
             return false;
         const auto otherID = other->itemID;
         other->state.setProperty("simpleDawSoundFontFile", oldPath, nullptr);
-        other->state.setProperty("simpleDawSoundFontRelative", "Portable.sf2", nullptr);
+        other->state.setProperty("simpleDawSoundFontRelative", relativeBank, nullptr);
         other->state.setProperty("simpleDawSoundFontSHA256", hash, nullptr);
         other->state.setProperty("simpleDawSoundFontProgram", 4, nullptr);
         auto otherClip = te::insertMIDIClip(*other, "Second SoundFont instrument",
@@ -2291,7 +2300,7 @@ public:
             return false;
         gui.edit->restartPlayback();
         const auto missing = folder.getChildFile("missing.wav");
-        if (!renderFixtureWave(*gui.edit, missing) || peak(missing) != 0.0f || !bank.createSymbolicLink(relocated, false))
+        if (!renderFixtureWave(*gui.edit, missing) || peak(missing) != 0.0f || !restoreBank())
             return false;
         const auto restored = folder.getChildFile("restored.wav");
         if (!renderFixtureWave(*gui.edit, restored) || peak(restored) <= 0.001f)
@@ -4814,7 +4823,11 @@ private:
             case devices: configureDevices(); break;
             case monitoringReport: showMonitoringReport(); break;
             case about: ju::AlertWindow::showMessageBoxAsync(ju::MessageBoxIconType::InfoIcon,
-                "About SimpleDAW", ju::String(applicationTitle) + "\nJUCE and Tracktion Engine"); break;
+                "About SimpleDAW", ju::String(applicationTitle)
+#if JUCE_WINDOWS
+                + " Basic Alpha 1"
+#endif
+                + "\nJUCE and Tracktion Engine"); break;
             case playStop: if (countInPending() || (edit && edit->getTransport().isPlaying())) stop(); else play(); break;
             case startRecording: record(); break;
             default: return false;

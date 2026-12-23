@@ -527,11 +527,10 @@ private:
         if (!child || !child->hasTagName(kind))
             return;
         const auto path = child->getStringAttribute("file");
-        if (!juce::File::isAbsolutePath(path))
-            return;
         auto resolved = resolveSoundFontLibrary(root, child->getStringAttribute("relative"), path,
                                                 child->getStringAttribute("sha256"));
-        if (resolved == juce::File() && child->getStringAttribute("sha256").isNotEmpty())
+        if (resolved == juce::File()
+            && (!juce::File::isAbsolutePath(path) || child->getStringAttribute("sha256").isNotEmpty()))
         {
             status.setText("Preset library missing or changed. Browse to relink.", juce::dontSendNotification);
             return;
