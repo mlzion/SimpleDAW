@@ -7,13 +7,16 @@ extracted archive root in a fresh x64 VS 2022 developer PowerShell run
 
     python -m pip install meson==1.7.2 ninja==1.11.1.4
     python SimpleDAW/scripts/windows/soundfont.py build . sf-build
-    cmake -S SimpleDAW -B build -G "Visual Studio 17 2022" -A x64 -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON -DSIMPLEDAW_ASIO_SDK:PATH= -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DFETCHCONTENT_SOURCE_DIR_JUCE=$PWD/JUCE" "-DFETCHCONTENT_SOURCE_DIR_TRACKTION=$PWD/Tracktion" "-DSIMPLEDAW_FLUIDSYNTH_ROOT=$PWD/sf-build/install" -DSIMPLEDAW_ENABLE_SOUNDFONT=ON -DSIMPLEDAW_TEST_SOUNDFONT=ON
+    python SimpleDAW/scripts/windows/lame.py build LAME-3.100 lame-build
+    cmake -S SimpleDAW -B build -G "Visual Studio 17 2022" -A x64 -DSIMPLEDAW_MSVC_DYNAMIC_RUNTIME=ON -DSIMPLEDAW_ASIO_SDK:PATH= -DFETCHCONTENT_FULLY_DISCONNECTED=ON "-DFETCHCONTENT_SOURCE_DIR_JUCE=$PWD/JUCE" "-DFETCHCONTENT_SOURCE_DIR_TRACKTION=$PWD/Tracktion" "-DSIMPLEDAW_FLUIDSYNTH_ROOT=$PWD/sf-build/install" -DSIMPLEDAW_ENABLE_SOUNDFONT=ON -DSIMPLEDAW_TEST_SOUNDFONT=ON "-DSIMPLEDAW_LAME_EXECUTABLE=$PWD/lame-build/lame.exe"
     cmake --build build --config Release --parallel 2
 
-Set SIMPLEDAW_TEST_SF2 to the absolute path of your local FluidR3_GM.sf2 before
-running CTest. Pass -SoundFont to Verify-Portable.ps1 for DLL verification.
-No SoundFont is included. See the archived Windows workflow for
-the test input URL and checksum. Retain the DLLs beside the executable.
+Obtain tests/fixtures/SimpleDAW_Test.sf2 from the SimpleDAW Git revision recorded in SOURCE-REVISIONS.txt. The fixture is intentionally excluded from this archive. Verify its SHA-256 against SimpleDAW/tests/fixtures/SimpleDAW_Test.sha256. After building dependencies and the application, copy the fixture to a Unicode-named directory and set SIMPLEDAW_TEST_SF2 to its absolute path. Run:
+
+    ctest --test-dir build -C Release --no-tests=error --output-on-failure
+    ./SimpleDAW/scripts/Verify-Portable.ps1 -BuildDirectory build -MsvcRuntime MD -SoundFont
+
+Expect 23 tests. Retain the DLLs and lame.exe beside the executable.
 
 SimpleDAW dynamically links FluidSynth 2.4.4 (LGPL-2.1-or-later), using GLib
 2.84.4 core and GThread (LGPL-2.1-or-later) and the proxy-libintl stub at
